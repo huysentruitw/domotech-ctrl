@@ -243,7 +243,6 @@ int main()
     RUN_TEST(ModuleCollection_TryGetModuleByAddress_ReturnsNullIfNotExists);
     RUN_TEST(ModuleCollection_Iterator_IteratesAllModules);
     RUN_TEST(ModuleCollection_Add_AppendsToExistingModules);
-
     RUN_TEST(ModuleCollection_Remove_RemovesModuleAndSaves);
     RUN_TEST(ModuleCollection_Remove_UnknownAddress_ReturnsFalse);
     RUN_TEST(ModuleCollection_Clear_RemovesModulesAndFile);

@@ -3,6 +3,7 @@
 
 #include <Filters/SwitchFilter.h>
 #include <PinFactory.h>
+#include "../../Helpers/NodePins.h"
 
 void setUp(void)
 {
@@ -20,8 +21,8 @@ void SwitchFilter_Constructor_CreatesPins()
     SwitchFilter filter;
 
     // Act
-    auto inputPins = filter.GetInputPins();
-    auto outputPins = filter.GetOutputPins();
+    auto inputPins = GetInputPins(filter);
+    auto outputPins = GetOutputPins(filter);
 
     // Assert
     TEST_ASSERT_EQUAL(2, inputPins.size());
@@ -47,8 +48,8 @@ void SwitchFilter_ToggleInput_ChangesControlOutput()
 {
     // Arrange
     SwitchFilter filter;
-    auto inputPins = filter.GetInputPins();
-    auto outputPins = filter.GetOutputPins();
+    auto inputPins = GetInputPins(filter);
+    auto outputPins = GetOutputPins(filter);
 
     auto togglePin = inputPins[0].lock();
     auto controlPin = outputPins[0].lock();
@@ -87,8 +88,8 @@ void SwitchFilter_FeedbackInput_ForwardsToFeedbackOutput()
 {
     // Arrange
     SwitchFilter filter;
-    auto inputPins = filter.GetInputPins();
-    auto outputPins = filter.GetOutputPins();
+    auto inputPins = GetInputPins(filter);
+    auto outputPins = GetOutputPins(filter);
 
     auto togglePin = inputPins[0].lock();
     auto feedbackInputPin = inputPins[1].lock();
@@ -113,6 +114,28 @@ void SwitchFilter_FeedbackInput_ForwardsToFeedbackOutput()
     TEST_ASSERT_EQUAL(DigitalValue(false), feedbackOutputPin->GetStateAs<DigitalValue>());
 }
 
+void SwitchFilter_GetPin_ReturnsPinByDirectionAndIndex()
+{
+    // Arrange
+    SwitchFilter filter;
+
+    // Act & Assert
+    TEST_ASSERT_EQUAL(2, filter.GetPinCount(PinDirection::Input));
+    TEST_ASSERT_EQUAL(2, filter.GetPinCount(PinDirection::Output));
+    TEST_ASSERT_TRUE(filter.GetPin(PinDirection::Input, 0).lock() == filter.GetToggleInputPin().lock());
+    TEST_ASSERT_TRUE(filter.GetPin(PinDirection::Output, 1).lock() == filter.GetFeedbackOutputPin().lock());
+}
+
+void SwitchFilter_GetPin_OutOfRange_ReturnsEmpty()
+{
+    // Arrange
+    SwitchFilter filter;
+
+    // Act & Assert
+    TEST_ASSERT_TRUE(filter.GetPin(PinDirection::Input, 2).expired());
+    TEST_ASSERT_TRUE(filter.GetPin(PinDirection::Output, 2).expired());
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -121,5 +144,8 @@ int main()
     RUN_TEST(SwitchFilter_ToggleInput_ChangesControlOutput);
     RUN_TEST(SwitchFilter_FeedbackInput_ForwardsToFeedbackOutput);
 
+    RUN_TEST(SwitchFilter_GetPin_ReturnsPinByDirectionAndIndex);
+    RUN_TEST(SwitchFilter_GetPin_OutOfRange_ReturnsEmpty);
+    
     return UNITY_END();
 }

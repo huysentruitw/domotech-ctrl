@@ -2,6 +2,7 @@
 #include <memory>
 
 #include <Filters/DimmerFilter.h>
+#include "../../Helpers/NodePins.h"
 
 void setUp(void)
 {
@@ -19,8 +20,8 @@ void DimmerFilter_Constructor_CreatesPins()
     DimmerFilter filter;
 
     // Act
-    auto inputPins = filter.GetInputPins();
-    auto outputPins = filter.GetOutputPins();
+    auto inputPins = GetInputPins(filter);
+    auto outputPins = GetOutputPins(filter);
 
     // Assert
     TEST_ASSERT_EQUAL(1, inputPins.size());
@@ -43,8 +44,8 @@ void DimmerFilter_ToggleInput_ChangesControlOutput()
 {
     // Arrange
     DimmerFilter filter;
-    auto inputPins = filter.GetInputPins();
-    auto outputPins = filter.GetOutputPins();
+    auto inputPins = GetInputPins(filter);
+    auto outputPins = GetOutputPins(filter);
 
     auto togglePin = inputPins[0].lock();
     auto controlPin = outputPins[0].lock();
@@ -71,8 +72,8 @@ void DimmerFilter_LongPress_DimmsUpward()
 {
     // Arrange
     DimmerFilter filter;
-    auto inputPins = filter.GetInputPins();
-    auto outputPins = filter.GetOutputPins();
+    auto inputPins = GetInputPins(filter);
+    auto outputPins = GetOutputPins(filter);
 
     auto togglePin = inputPins[0].lock();
     auto controlPin = outputPins[0].lock();

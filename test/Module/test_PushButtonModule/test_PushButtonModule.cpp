@@ -3,6 +3,7 @@
 
 #include <Modules/PushButtonModule.h>
 #include "../../Mocks/MockBus.h"
+#include "../../Helpers/NodePins.h"
 
 void setUp(void)
 {
@@ -25,7 +26,7 @@ void PushButtonModule_CreateFromInitialData_InitializesCorrectly()
     auto module = PushButtonModule::CreateFromInitialData(bus, address, initialData);
     
     // Assert
-    auto outputPins = module->GetOutputPins();
+    auto outputPins = GetOutputPins(*module);
     TEST_ASSERT_EQUAL(4, outputPins.size());
     
     // Verify each pin is initially set to false
@@ -91,7 +92,7 @@ void PushButtonModule_Process_SuccessfulPoll_ButtonsPressed()
     TEST_ASSERT_TRUE(response.BoostPriority);
     
     // Verify button pin states
-    auto outputPins = module.GetOutputPins();
+    auto outputPins = GetOutputPins(module);
     TEST_ASSERT_EQUAL(DigitalValue(true), outputPins[0].lock()->GetStateAs<DigitalValue>()); // Button 0 should be pressed
     for (size_t i = 1; i < outputPins.size(); i++)
     {
@@ -139,7 +140,7 @@ void PushButtonModule_Process_ButtonsReleased()
     TEST_ASSERT_FALSE(secondProcessResponse.BoostPriority);
     
     // Verify all buttons are released
-    auto outputPins = module.GetOutputPins();
+    auto outputPins = GetOutputPins(module);
     for (const auto& weakPin : outputPins)
     {
         TEST_ASSERT_EQUAL(DigitalValue(false), weakPin.lock()->GetStateAs<DigitalValue>());

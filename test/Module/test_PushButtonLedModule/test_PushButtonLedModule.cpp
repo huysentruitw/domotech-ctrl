@@ -3,6 +3,7 @@
 
 #include <Modules/PushButtonLedModule.h>
 #include "../../Mocks/MockBus.h"
+#include "../../Helpers/NodePins.h"
 
 void setUp(void)
 {
@@ -25,8 +26,8 @@ void PushButtonLedModule_CreateFromInitialData_InitializesCorrectly()
     auto module = PushButtonLedModule::CreateFromInitialData(bus, address, initialData);
 
     // Assert
-    auto outputPins = module->GetOutputPins();
-    auto inputPins  = module->GetInputPins();
+    auto outputPins = GetOutputPins(*module);
+    auto inputPins  = GetInputPins(*module);
 
     TEST_ASSERT_EQUAL(4, outputPins.size());
     TEST_ASSERT_EQUAL(4, inputPins.size());
@@ -92,7 +93,7 @@ void PushButtonLedModule_Process_ButtonsPressed()
     TEST_ASSERT_TRUE(r.Success);
     TEST_ASSERT_TRUE(r.BoostPriority);
 
-    auto pins = module.GetOutputPins();
+    auto pins = GetOutputPins(module);
     TEST_ASSERT_EQUAL(DigitalValue(true), pins[0].lock()->GetStateAs<DigitalValue>());
     TEST_ASSERT_EQUAL(DigitalValue(false), pins[1].lock()->GetStateAs<DigitalValue>());
     TEST_ASSERT_EQUAL(DigitalValue(false), pins[2].lock()->GetStateAs<DigitalValue>());
@@ -134,7 +135,7 @@ void PushButtonLedModule_Process_ButtonsReleased()
     TEST_ASSERT_TRUE(r2.Success);
     TEST_ASSERT_FALSE(r2.BoostPriority);
 
-    auto pins = module.GetOutputPins();
+    auto pins = GetOutputPins(module);
     for (const auto& weakPin : pins)
         TEST_ASSERT_EQUAL(DigitalValue(false), weakPin.lock()->GetStateAs<DigitalValue>());
 }
@@ -212,7 +213,7 @@ void PushButtonLedModule_UpdateLed_TurnOn()
     bus.ClearCalls();
 
     // Act — simulate LED input pin change
-    auto ledPin = module.GetInputPins()[0].lock();
+    auto ledPin = GetInputPins(module)[0].lock();
     ledPin->SetState(DigitalValue(true));
 
     // Assert
@@ -230,7 +231,7 @@ void PushButtonLedModule_UpdateLed_TurnOff()
 
     PushButtonLedModule module(bus, address, numButtons);
 
-    auto ledPin = module.GetInputPins()[0].lock();
+    auto ledPin = GetInputPins(module)[0].lock();
     ledPin->SetState(DigitalValue(true));
     bus.ClearCalls();
  

@@ -3,6 +3,7 @@
 
 #include <Modules/RelaisModule.h>
 #include "../../Mocks/MockBus.h"
+#include "../../Helpers/NodePins.h"
 
 void setUp(void)
 {
@@ -25,8 +26,8 @@ void RelaisModule_CreateFromInitialData_InitializesCorrectly()
     auto module = RelaisModule::CreateFromInitialData(bus, address, initialData);
     
     // Assert
-    auto inputPins = module->GetInputPins();
-    auto outputPins = module->GetOutputPins();
+    auto inputPins = GetInputPins(*module);
+    auto outputPins = GetOutputPins(*module);
     
     TEST_ASSERT_EQUAL(4, inputPins.size());
     TEST_ASSERT_EQUAL(4, outputPins.size());
@@ -146,7 +147,7 @@ void RelaisModule_Process_SubsequentExchange_WithFeedbackStateChange()
     TEST_ASSERT_EQUAL(address, bus.LastExchangeAddress);
 
     // Verify feedback pins state
-    auto outputPins = module.GetOutputPins();
+    auto outputPins = GetOutputPins(module);
     TEST_ASSERT_EQUAL(DigitalValue(true), outputPins[0].lock()->GetStateAs<DigitalValue>());  // First relais ON
     TEST_ASSERT_EQUAL(DigitalValue(true), outputPins[1].lock()->GetStateAs<DigitalValue>());  // Second relais ON
     TEST_ASSERT_EQUAL(DigitalValue(false), outputPins[2].lock()->GetStateAs<DigitalValue>()); // Third relais OFF
@@ -195,7 +196,7 @@ void RelaisModule_UpdateRelaisState()
     RelaisModule module(bus, address, numberOfRelais);
     
     // Get input pin and set its state to trigger UpdateRelaisState
-    auto inputPins = module.GetInputPins();
+    auto inputPins = GetInputPins(module);
     inputPins[2].lock()->SetState(DigitalValue(true)); // Set third relais to ON
     
     // Assert

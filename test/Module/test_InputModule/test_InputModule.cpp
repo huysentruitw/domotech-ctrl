@@ -3,6 +3,7 @@
 
 #include <Modules/InputModule.h>
 #include "../../Mocks/MockBus.h"
+#include "../../Helpers/NodePins.h"
 
 void setUp(void)
 {
@@ -25,7 +26,7 @@ void InputModule_CreateFromInitialData_InitializesCorrectly()
     auto module = InputModule::CreateFromInitialData(bus, address, initialData);
 
     // Assert
-    auto outputPins = module->GetOutputPins();
+    auto outputPins = GetOutputPins(*module);
     TEST_ASSERT_EQUAL(3, outputPins.size());
 
     for (const auto& weakPin : outputPins)
@@ -85,7 +86,7 @@ void InputModule_Process_SuccessfulPoll_NoInputsActive()
     // Assert
     TEST_ASSERT_TRUE(result.Success);
 
-    auto pins = module.GetOutputPins();
+    auto pins = GetOutputPins(module);
     for (const auto& weakPin : pins)
         TEST_ASSERT_EQUAL(DigitalValue(false), weakPin.lock()->GetStateAs<DigitalValue>());
 }
@@ -114,7 +115,7 @@ void InputModule_Process_SuccessfulPoll_InputsActive()
     // Assert
     TEST_ASSERT_TRUE(result.Success);
 
-    auto pins = module.GetOutputPins();
+    auto pins = GetOutputPins(module);
     TEST_ASSERT_EQUAL(DigitalValue(true), pins[0].lock()->GetStateAs<DigitalValue>());
     for (size_t i = 1; i < pins.size(); i++)
         TEST_ASSERT_EQUAL(DigitalValue(false), pins[i].lock()->GetStateAs<DigitalValue>());

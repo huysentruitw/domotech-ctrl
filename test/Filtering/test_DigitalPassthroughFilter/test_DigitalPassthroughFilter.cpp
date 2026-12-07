@@ -2,6 +2,7 @@
 #include <memory>
 
 #include <Filters/DigitalPassthroughFilter.h>
+#include "../../Helpers/NodePins.h"
 
 void setUp(void)
 {
@@ -19,8 +20,8 @@ void DigitalPassthroughFilter_Constructor_CreatesPins()
     DigitalPassthroughFilter filter;
 
     // Act
-    auto inputPins = filter.GetInputPins();
-    auto outputPins = filter.GetOutputPins();
+    auto inputPins = GetInputPins(filter);
+    auto outputPins = GetOutputPins(filter);
 
     // Assert
     TEST_ASSERT_EQUAL(1, inputPins.size());
@@ -41,8 +42,8 @@ void DigitalPassthroughFilter_InputChangesOutput()
 {
     // Arrange
     DigitalPassthroughFilter filter;
-    auto inputPin = filter.GetInputPins()[0].lock();
-    auto outputPin = filter.GetOutputPins()[0].lock();
+    auto inputPin = GetInputPins(filter)[0].lock();
+    auto outputPin = GetOutputPins(filter)[0].lock();
 
     // Act: Set input to true
     inputPin->SetState(DigitalValue(true));

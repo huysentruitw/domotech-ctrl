@@ -3,6 +3,7 @@
 
 #include <Filters/LightFilter.h>
 #include <PinFactory.h>
+#include "../../Helpers/NodePins.h"
 
 void setUp(void)
 {
@@ -20,8 +21,8 @@ void LightFilter_Constructor_CreatesPins()
     LightFilter filter;
 
     // Act
-    auto inputPins = filter.GetInputPins();
-    auto outputPins = filter.GetOutputPins();
+    auto inputPins = GetInputPins(filter);
+    auto outputPins = GetOutputPins(filter);
 
     // Assert
     TEST_ASSERT_EQUAL(2, inputPins.size());
@@ -47,8 +48,8 @@ void LightFilter_ToggleInput_ChangesControlOutput()
 {
     // Arrange
     LightFilter filter;
-    auto inputPins = filter.GetInputPins();
-    auto outputPins = filter.GetOutputPins();
+    auto inputPins = GetInputPins(filter);
+    auto outputPins = GetOutputPins(filter);
 
     auto togglePin = inputPins[0].lock();
     auto controlPin = outputPins[0].lock();
@@ -87,8 +88,8 @@ void LightFilter_FeedbackInput_ForwardsToFeedbackOutput()
 {
     // Arrange
     LightFilter filter;
-    auto inputPins = filter.GetInputPins();
-    auto outputPins = filter.GetOutputPins();
+    auto inputPins = GetInputPins(filter);
+    auto outputPins = GetOutputPins(filter);
 
     auto togglePin = inputPins[0].lock();
     auto feedbackInputPin = inputPins[1].lock();

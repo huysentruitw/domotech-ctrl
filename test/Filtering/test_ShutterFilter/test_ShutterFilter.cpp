@@ -2,6 +2,7 @@
 #include <memory>
 
 #include <Filters/ShutterFilter.h>
+#include "../../Helpers/NodePins.h"
 
 void setUp(void)
 {
@@ -19,8 +20,8 @@ void ShutterFilter_Constructor_CreatesPins()
     ShutterFilter filter;
 
     // Act
-    auto inputPins = filter.GetInputPins();
-    auto outputPins = filter.GetOutputPins();
+    auto inputPins = GetInputPins(filter);
+    auto outputPins = GetOutputPins(filter);
 
     // Assert
     TEST_ASSERT_EQUAL(5, inputPins.size());
@@ -58,8 +59,8 @@ void ShutterFilter_OpenInput_ShortPress_ChangesOpenOutputAndRemains()
 {
     // Arrange
     ShutterFilter filter;
-    auto inputPins = filter.GetInputPins();
-    auto outputPins = filter.GetOutputPins();
+    auto inputPins = GetInputPins(filter);
+    auto outputPins = GetOutputPins(filter);
 
     auto openPin = inputPins[0].lock();
     auto openOutput = outputPins[0].lock();
@@ -81,8 +82,8 @@ void ShutterFilter_OpenInput_LongPress_ChangesOpenOutputAndStops()
 {
     // Arrange
     ShutterFilter filter;
-    auto inputPins = filter.GetInputPins();
-    auto outputPins = filter.GetOutputPins();
+    auto inputPins = GetInputPins(filter);
+    auto outputPins = GetOutputPins(filter);
 
     auto openPin = inputPins[0].lock();
     auto openOutput = outputPins[0].lock();
@@ -105,8 +106,8 @@ void ShutterFilter_CloseInput_ShortPress_ChangesCloseOutputAndRemains()
 {
     // Arrange
     ShutterFilter filter;
-    auto inputPins = filter.GetInputPins();
-    auto outputPins = filter.GetOutputPins();
+    auto inputPins = GetInputPins(filter);
+    auto outputPins = GetOutputPins(filter);
 
     auto closePin = inputPins[1].lock();
     auto closeOutput = outputPins[1].lock();
@@ -128,8 +129,8 @@ void ShutterFilter_CloseInput_LongPress_ChangesCloseOutputAndStops()
 {
     // Arrange
     ShutterFilter filter;
-    auto inputPins = filter.GetInputPins();
-    auto outputPins = filter.GetOutputPins();
+    auto inputPins = GetInputPins(filter);
+    auto outputPins = GetOutputPins(filter);
 
     auto closePin = inputPins[1].lock();
     auto closeOutput = outputPins[1].lock();

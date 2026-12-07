@@ -23,6 +23,8 @@ Manager::Manager(IStorage& storage, IBridge& bridge) noexcept
 
 void Manager::Start() noexcept
 {
+    LockGuard guard(m_syncRoot); // The bridge may already subscribe to devices registered below
+
     m_busDriver.Init();
 
     m_modules.LoadFromFile(

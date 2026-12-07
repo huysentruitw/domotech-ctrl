@@ -62,7 +62,7 @@ extern "C" void app_main()
     ESP_LOGI("MAIN", "Started!");
 
     systemClock.Init();
-    homeAssistantBridge.Init(secrets.HaMqttUri, secrets.HaMqttUser, secrets.HaMqttPass);
+    homeAssistantBridge.Init(secrets.HaMqttUri, secrets.HaMqttUser, secrets.HaMqttPass, &manager.GetSyncRoot());
     manager.Start();
 
     xTaskCreate(

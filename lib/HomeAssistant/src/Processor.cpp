@@ -13,8 +13,23 @@
 
 #define TAG "HA_PROC"
 
-Processor::Processor(IMqttClient& client, IEventBus& eventBus) noexcept
+namespace
+{
+    // Holds the (optional) lock that guards the filter/pin graph
+    class GraphLockGuard final
+    {
+    public:
+        explicit GraphLockGuard(const Lock* lock) noexcept : m_lock(lock) { if (m_lock) m_lock->Take(); }
+        ~GraphLockGuard() noexcept { if (m_lock) m_lock->Release(); }
+
+    private:
+        const Lock* const m_lock;
+    };
+}
+
+Processor::Processor(IMqttClient& client, IEventBus& eventBus, const Lock* graphLock) noexcept
     : m_syncRoot()
+    , m_graphLock(graphLock)
     , m_mqttClient(client)
     , m_eventBus(eventBus)
 {
@@ -121,7 +136,9 @@ void Processor::OnMqttData(const BridgeEvent& event) noexcept
 
     std::string_view id = rest.substr(0, slashPos);
     std::string_view subtopic = rest.substr(slashPos + 1);
-        
+
+    // Commands change filter and pin state, which the process task also does
+    GraphLockGuard guard(m_graphLock);
     if (auto device = TryGetDeviceById(id))
         device->ProcessCommand(subtopic, payload);
 }
@@ -130,18 +147,16 @@ void Processor::OnCompleteDeviceRegistration(const BridgeEvent& event) noexcept
 {
     std::string_view id(event.Id, event.IdLength);
     ESP_LOGI(TAG, "OnCompleteDeviceRegistration (Id: %.*s)", (int)id.length(), id.data());
-    if (auto device = TryGetDeviceById(id))
-    {
-        device->SubscribeToStateChanges();
-        PublishDeviceDiscovery(*device);
-        PublishDeviceState(*device);
-    }
+    PublishDevice(id);
 }
 
 void Processor::OnUnregisterDevice(const BridgeEvent& event) noexcept
 {
     std::string_view id(event.Id, event.IdLength);
     ESP_LOGI(TAG, "OnUnregisterDevice (Id: %.*s)", (int)id.length(), id.data());
+
+    // Destroying a device detaches its tap pins from the filter: do it under the graph lock
+    GraphLockGuard graphGuard(m_graphLock);
     if (auto device = TryGetDeviceById(id))
     {
         PublishDeviceRemoval(*device);
@@ -173,13 +188,7 @@ void Processor::OnPublishNextDiscovery() noexcept
             hasMore = !m_discoveryQueue.empty();
         }
 
-        if (auto device = TryGetDeviceById(id))
-        {
-            // Idempotent; covers a device whose CompleteDeviceRegistration event was dropped
-            device->SubscribeToStateChanges();
-            PublishDeviceDiscovery(*device);
-            PublishDeviceState(*device);
-        }
+        PublishDevice(id);
 
         if (!hasMore)
             return;
@@ -205,16 +214,38 @@ void Processor::OnShutdown() noexcept
     ESP_LOGI(TAG, "OnShutdown");
 }
 
-void Processor::PublishDeviceDiscovery(const IDevice& device) noexcept
+void Processor::PublishDevice(std::string_view id) noexcept
 {
-    std::string_view id = device.GetId();
-    ESP_LOGI(TAG, "PublishDeviceDiscovery (Id: %.*s)", (int)id.length(), id.data());
+    ESP_LOGI(TAG, "PublishDevice (Id: %.*s)", (int)id.length(), id.data());
 
     char topic[64];
     char payload[640];
-    device.BuildDiscoveryTopic(topic, sizeof(topic));
-    device.BuildDiscoveryPayload(payload, sizeof(payload));
+    StateMessageList states;
+
+    {
+        // Subscribing connects pins and building states reads them: hold the graph lock, and
+        // drop our device reference before releasing it so the device is never destroyed outside it
+        GraphLockGuard guard(m_graphLock);
+        auto device = TryGetDeviceById(id);
+        if (!device)
+            return;
+
+        // Idempotent; also covers a device whose CompleteDeviceRegistration event was dropped
+        device->SubscribeToStateChanges();
+
+        if (!device->BuildDiscoveryTopic(topic, sizeof(topic)) || !device->BuildDiscoveryPayload(payload, sizeof(payload)))
+        {
+            ESP_LOGW(TAG, "Discovery for %.*s does not fit", (int)id.length(), id.data());
+            return;
+        }
+
+        device->BuildStateMessages(states);
+    }
+
+    // Publish without holding the graph lock
     m_mqttClient.Publish(topic, payload, false);
+    for (size_t i = 0; i < states.Count(); i++)
+        m_mqttClient.Publish(states[i].Topic, states[i].Payload, states[i].Retain);
 }
 
 void Processor::PublishDeviceRemoval(const IDevice& device) noexcept
@@ -225,17 +256,6 @@ void Processor::PublishDeviceRemoval(const IDevice& device) noexcept
     char topic[64];
     device.BuildDiscoveryTopic(topic, sizeof(topic));
     m_mqttClient.Publish(topic, "", true);
-}
-
-void Processor::PublishDeviceState(const IDevice& device) noexcept
-{
-    std::string_view id = device.GetId();
-    ESP_LOGI(TAG, "PublishDeviceState (Id: %.*s)", (int)id.length(), id.data());
-
-    StateMessageList list;
-    device.BuildStateMessages(list);
-    for (size_t i = 0; i < list.Count(); i++)
-        m_mqttClient.Publish(list[i].Topic, list[i].Payload, list[i].Retain);
 }
 
 std::shared_ptr<IDevice> Processor::TryGetDeviceById(std::string_view id) const noexcept

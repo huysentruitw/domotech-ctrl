@@ -10,7 +10,8 @@
   ],
   "dependencies": {
     "ApplicationAbstractions": "*",
-    "Filtering": "*"
+    "Filtering": "*",
+    "Locking": "*"
   },
   "srcDir": "src",
   "build": {

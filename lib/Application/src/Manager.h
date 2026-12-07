@@ -28,6 +28,10 @@ public:
 
     CreateFilterResult CreateFilter(std::string_view id, std::string_view typeName, std::string_view connections) noexcept;
 
+    // Guards all modules, filters and their pins. Anything that touches them from another task
+    // (e.g. the Home Assistant bridge) must hold it.
+    const Lock& GetSyncRoot() const noexcept { return m_syncRoot; }
+
 private:
     Lock m_syncRoot;
     IStorage& m_storage;

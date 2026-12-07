@@ -13,6 +13,7 @@ MqttClient::MqttClient(const char* uri, const char* username, const char* passwo
 {
     esp_mqtt_client_config_t config = {};
     config.broker.address.uri = uri;
+    config.session.protocol_ver = MQTT_PROTOCOL_V_3_1_1;
     config.credentials.username = username;
     config.credentials.authentication.password = password;
 

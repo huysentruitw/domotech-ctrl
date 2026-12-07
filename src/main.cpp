@@ -8,7 +8,9 @@
 #include "SystemClock.h"
 #include "WebServer.h"
 
+#include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_rom_sys.h"
 #include "nvs_flash.h"
 
 #include <freertos/timers.h>
@@ -38,9 +40,19 @@ void Every100MsTimerCallback(TimerHandle_t xTimer)
     manager.Every100Ms();
 }
 
+// Runs inside the allocator: esp_rom_printf doesn't allocate, unlike ESP_LOGx
+void OnAllocationFailed(size_t size, uint32_t caps, const char* functionName)
+{
+    esp_rom_printf("Allocation of %u bytes failed in %s (caps 0x%x, free %u, largest block %u)\n",
+        (unsigned)size, functionName ? functionName : "?", (unsigned)caps,
+        (unsigned)heap_caps_get_free_size(caps), (unsigned)heap_caps_get_largest_free_block(caps));
+}
+
 extern "C" void app_main()
 {
-    ESP_ERROR_CHECK(nvs_flash_init());  // Required for Wi-Fi
+    heap_caps_register_failed_alloc_callback(OnAllocationFailed);
+
+ESP_ERROR_CHECK(nvs_flash_init());  // Required for Wi-Fi
     wifi.Init();
 
     Secrets secrets = {};

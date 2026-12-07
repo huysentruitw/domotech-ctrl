@@ -1,5 +1,7 @@
 #include "NumberUtilities.h"
 
+#include <limits>
+
 std::string NumberUtilities::ToHex4(uint16_t value) noexcept
 {
     static constexpr char lut[] = "0123456789ABCDEF";
@@ -52,12 +54,10 @@ std::optional<int> NumberUtilities::ParseInt(std::string_view sv, int base) noex
         if (digit >= base)
             return std::nullopt;
 
-        // Overflow‑safe accumulation
-        int next = value * base + digit;
-        if (next < value)
+        if (value > (std::numeric_limits<int>::max() - digit) / base)
             return std::nullopt; // overflow
 
-        value = next;
+        value = value * base + digit;
     }
 
     return value * sign;

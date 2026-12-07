@@ -61,11 +61,45 @@ void FilterFactory_GetKnownFiltersIni()
     TEST_ASSERT_EQUAL_STRING(expectedIniContent.c_str(), iniContent.c_str());
 }
 
+void FilterFactory_ForEachKnownFilterIni_StopsWhenCallbackReturnsFalse()
+{
+    // Arrange
+    int calls = 0;
+
+    // Act
+    const bool completed = FilterFactory::ForEachKnownFilterIni([&](std::string_view ini)
+    {
+        calls++;
+        TEST_ASSERT_TRUE(ini.starts_with("["));
+        return false;
+    });
+
+    // Assert
+    TEST_ASSERT_FALSE(completed);
+    TEST_ASSERT_EQUAL(1, calls);
+}
+
+void FilterFactory_ForEachKnownFilterIni_VisitsAllSixFilters()
+{
+    // Arrange
+    int calls = 0;
+
+    // Act
+    const bool completed = FilterFactory::ForEachKnownFilterIni([&](std::string_view) { calls++; return true; });
+
+    // Assert
+    TEST_ASSERT_TRUE(completed);
+    TEST_ASSERT_EQUAL(6, calls);
+}
+
 int main()
 {
     UNITY_BEGIN();
     
     RUN_TEST(FilterFactory_GetKnownFiltersIni);
+    
+    RUN_TEST(FilterFactory_ForEachKnownFilterIni_StopsWhenCallbackReturnsFalse);
+    RUN_TEST(FilterFactory_ForEachKnownFilterIni_VisitsAllSixFilters);
     
     return UNITY_END();
 }

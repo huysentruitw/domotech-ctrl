@@ -1,7 +1,7 @@
 #pragma once
 
+#include <cstddef>
 #include <ctime>
-#include <string>
 
 class SystemClock final
 {
@@ -11,7 +11,8 @@ public:
     void Init() const noexcept;
 
     struct tm GetCurrentTime() const noexcept;
-    void WriteCurrentTime(std::string& output) const noexcept;
+    // Writes the current local time as "YYYY-MM-DD HH:MM:SS" and returns its length (0 if it doesn't fit)
+    size_t WriteCurrentTime(char* buffer, size_t bufferSize) const noexcept;
 
 private:
     const char* m_posixTimeZone;

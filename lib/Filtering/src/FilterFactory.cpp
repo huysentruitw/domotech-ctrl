@@ -20,14 +20,33 @@ std::unique_ptr<Filter> FilterFactory::TryCreateFilterByTypeName(std::string_vie
 
 std::string FilterFactory::GetKnownFiltersIni() noexcept
 {
-    IniWriter iniWriter;
+    std::string content;
 
-    SwitchFilter().WriteDescriptor(iniWriter);
-    LightFilter().WriteDescriptor(iniWriter);
-    DimmerFilter().WriteDescriptor(iniWriter);
-    ShutterFilter().WriteDescriptor(iniWriter);
-    ClimateFilter().WriteDescriptor(iniWriter);
-    DigitalPassthroughFilter().WriteDescriptor(iniWriter);
+    ForEachKnownFilterIni([&](std::string_view ini)
+    {
+        if (!content.empty())
+            content.push_back('\n'); // Same blank line IniWriter puts between sections
+        content.append(ini);
+        return true;
+    });
 
-    return iniWriter.GetContent();
+    return content;
+}
+
+bool FilterFactory::ForEachKnownFilterIni(const std::function<bool(std::string_view ini)>& onFilterIni) noexcept
+{
+    // Only one temporary filter and its descriptor exist at a time
+    auto describe = [&](const Filter& filter)
+    {
+        IniWriter iniWriter;
+        filter.WriteDescriptor(iniWriter);
+        return onFilterIni(iniWriter.GetContent());
+    };
+
+    return describe(SwitchFilter())
+        && describe(LightFilter())
+        && describe(DimmerFilter())
+        && describe(ShutterFilter())
+        && describe(ClimateFilter())
+        && describe(DigitalPassthroughFilter());
 }

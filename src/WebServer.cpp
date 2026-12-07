@@ -7,6 +7,9 @@
 
 #include "esp_http_server.h"
 
+#include <algorithm>
+#include <cinttypes>
+#include <cstdio>
 #include <string>
 
 struct WebServerContext
@@ -22,53 +25,66 @@ esp_err_t index_handler(httpd_req_t *req)
 {
     const auto* context = (WebServerContext*)req->user_ctx;
 
-    std::string response = "Domotech CTRL\n\n";
+    // Formatted on the stack: no heap allocations on the page that reports free memory
+    char response[256];
+    size_t length = 0;
 
-    response.append("Version: ");
-    response.append(context->version);
-    response.append("\n");
+    auto append = [&](int written)
+    {
+        if (written > 0)
+            length = std::min(length + (size_t)written, sizeof(response) - 1);
+    };
 
-    response.append("Free memory: ");
-    response.append(std::to_string(esp_get_free_heap_size()));
-    response.append("bytes\n");
+    append(snprintf(response, sizeof(response),
+        "Domotech CTRL\n\nVersion: %.*s\nFree memory: %" PRIu32 " bytes\n",
+        (int)context->version.length(), context->version.data(),
+        (uint32_t)esp_get_free_heap_size()));
 
     int8_t rssi = context->wifi->GetRssi();
     if (rssi > INT8_MIN)
     {
-        response.append("Wifi RSSI: ");
-        response.append(std::to_string(rssi));
-        response.append("dBm, quality: ");
-        const auto quality = Wifi::RssiToQuality(rssi);
-        response.append(std::to_string(quality));
-        response.append("%\n");
+        append(snprintf(response + length, sizeof(response) - length,
+            "Wifi RSSI: %ddBm, quality: %d%%\n", (int)rssi, (int)Wifi::RssiToQuality(rssi)));
     }
 
-    response.append("Current time: ");
-    context->systemClock->WriteCurrentTime(response);
+    append(snprintf(response + length, sizeof(response) - length, "Current time: "));
+    length += context->systemClock->WriteCurrentTime(response + length, sizeof(response) - length);
 
     httpd_resp_set_hdr(req, "Connection", "close");
     httpd_resp_set_type(req, "text/plain");
-    httpd_resp_sendstr(req, response.c_str());
+    httpd_resp_send(req, response, length);
     return ESP_OK;
 }
 
 esp_err_t known_filters_handler(httpd_req_t *req)
 {
-    const auto ini = FilterFactory::GetKnownFiltersIni();
     httpd_resp_set_hdr(req, "Connection", "close");
     httpd_resp_set_type(req, "text/plain");
-    httpd_resp_sendstr(req, ini.c_str());
-    return ESP_OK;
+
+    // Stream one filter descriptor at a time instead of building the whole document
+    bool first = true;
+    const bool ok = FilterFactory::ForEachKnownFilterIni([&](std::string_view ini)
+    {
+        if (!first && httpd_resp_send_chunk(req, "\n", 1) != ESP_OK)
+            return false;
+
+        first = false;
+        return httpd_resp_send_chunk(req, ini.data(), ini.size()) == ESP_OK;
+    });
+
+    httpd_resp_send_chunk(req, nullptr, 0);
+    return ok ? ESP_OK : ESP_FAIL;
 }
 
 esp_err_t configuration_rescan_handler(httpd_req_t *req)
 {
     const auto* context = (WebServerContext*)req->user_ctx;
     const auto result = context->manager->RescanModules();
-    std::string response = "Found " + std::to_string(result.NumberOfDetectedModules) + " module(s)";
+    char response[32];
+    snprintf(response, sizeof(response), "Found %u module(s)", (unsigned)result.NumberOfDetectedModules);
     httpd_resp_set_hdr(req, "Connection", "close");
     httpd_resp_set_type(req, "text/plain");
-    httpd_resp_sendstr(req, response.c_str());
+    httpd_resp_sendstr(req, response);
     return ESP_OK;
 }
 
@@ -124,10 +140,11 @@ esp_err_t configuration_create_filter_handler(httpd_req_t *req)
     reader.Feed(body, received);
     reader.Finalize();
 
-    std::string response = "Created " + std::to_string(numberOfFiltersCreated) + " filter(s)";
+    char response[32];
+    snprintf(response, sizeof(response), "Created %u filter(s)", (unsigned)numberOfFiltersCreated);
     httpd_resp_set_hdr(req, "Connection", "close");
     httpd_resp_set_type(req, "text/plain");
-    httpd_resp_sendstr(req, response.c_str());
+    httpd_resp_sendstr(req, response);
     return ESP_OK;
 }
 

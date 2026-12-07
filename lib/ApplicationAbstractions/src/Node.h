@@ -23,8 +23,6 @@ public:
     }
 
 protected:
-    // The node owns its pins here, once. Derived classes index into these vectors instead of
-    // keeping their own copies, which saved a heap block and 8 bytes per pin per node.
     std::vector<std::shared_ptr<Pin>> m_inputPins;
     std::vector<std::shared_ptr<Pin>> m_outputPins;
 

@@ -35,12 +35,12 @@ public:
 
 private:
     Type m_type;
-    uint8_t m_keyLength;
-    uint8_t m_valueLength;
-    char m_key[64];
-    char m_value[16];
+    uint8_t m_deviceIdOrTopicLength;
+    uint8_t m_payloadLength;
+    char m_deviceIdOrTopic[64];
+    char m_payload[16];
 
-    static BridgeEvent Create(Type type, std::string_view key, std::string_view value) noexcept;
+    static BridgeEvent Create(Type type, std::string_view deviceIdOrTopic, std::string_view payload) noexcept;
 };
 
 static_assert(std::is_trivially_copyable_v<BridgeEvent>);

@@ -9,7 +9,7 @@ BridgeEvent BridgeEvent::MqttConnected() noexcept
 
 std::optional<BridgeEvent> BridgeEvent::MqttData(std::string_view topic, std::string_view payload) noexcept
 {
-    if (topic.length() > sizeof(m_key) || payload.length() > sizeof(m_value))
+    if (topic.length() > sizeof(m_deviceIdOrTopic) || payload.length() > sizeof(m_payload))
         return std::nullopt;
 
     return Create(Type::MqttData, topic, payload);
@@ -47,26 +47,26 @@ BridgeEvent::Type BridgeEvent::GetType() const noexcept
 
 std::string_view BridgeEvent::GetDeviceId() const noexcept
 {
-    return std::string_view(m_key, m_keyLength);
+    return std::string_view(m_deviceIdOrTopic, m_deviceIdOrTopicLength);
 }
 
 std::string_view BridgeEvent::GetTopic() const noexcept
 {
-    return std::string_view(m_key, m_keyLength);
+    return std::string_view(m_deviceIdOrTopic, m_deviceIdOrTopicLength);
 }
 
 std::string_view BridgeEvent::GetPayload() const noexcept
 {
-    return std::string_view(m_value, m_valueLength);
+    return std::string_view(m_payload, m_payloadLength);
 }
 
-BridgeEvent BridgeEvent::Create(Type type, std::string_view key, std::string_view value) noexcept
+BridgeEvent BridgeEvent::Create(Type type, std::string_view deviceIdOrTopic, std::string_view payload) noexcept
 {
     BridgeEvent event{};
     event.m_type = type;
-    event.m_keyLength = static_cast<uint8_t>(std::min(key.length(), sizeof(event.m_key)));
-    std::copy_n(key.data(), event.m_keyLength, event.m_key);
-    event.m_valueLength = static_cast<uint8_t>(std::min(value.length(), sizeof(event.m_value)));
-    std::copy_n(value.data(), event.m_valueLength, event.m_value);
+    event.m_deviceIdOrTopicLength = static_cast<uint8_t>(std::min(deviceIdOrTopic.length(), sizeof(event.m_deviceIdOrTopic)));
+    std::copy_n(deviceIdOrTopic.data(), event.m_deviceIdOrTopicLength, event.m_deviceIdOrTopic);
+    event.m_payloadLength = static_cast<uint8_t>(std::min(payload.length(), sizeof(event.m_payload)));
+    std::copy_n(payload.data(), event.m_payloadLength, event.m_payload);
     return event;
 }

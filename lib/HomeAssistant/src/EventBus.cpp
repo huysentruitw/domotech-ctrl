@@ -39,7 +39,6 @@ void EventBus::TaskEntry(void* arg) noexcept
 {
     static_cast<EventBus*>(arg)->Task();
 
-    // A FreeRTOS task function must never return; delete ourselves once the loop ends
     vTaskDelete(NULL);
 }
 

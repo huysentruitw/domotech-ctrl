@@ -54,7 +54,7 @@ bool Wifi::SwitchToStationMode(std::string_view ssid, std::string_view password,
 
     if ((bits & WIFI_CONNECTED_BIT) == 0)
     {
-        ESP_LOGW("WIFI", "WiFi STA timeout while connecting to %s (%s)", config.sta.ssid, config.sta.password);
+        ESP_LOGW("WIFI", "WiFi STA timeout while connecting to %s", config.sta.ssid);
         return false;
     }
 
@@ -83,7 +83,7 @@ bool Wifi::SwitchToAccessPointMode(std::string_view ssid, std::string_view passw
 
     m_mode = WifiMode::AccessPoint;
 
-    ESP_LOGI("WIFI", "AP started, SSID: %s, pw: %s", config.ap.ssid, config.ap.password);
+    ESP_LOGI("WIFI", "AP started, SSID: %s", config.ap.ssid);
     return true;
 }
 

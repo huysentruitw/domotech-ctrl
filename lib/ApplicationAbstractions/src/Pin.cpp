@@ -20,10 +20,6 @@ Pin::~Pin()
         }
     }
 
-    // Input pin going away: drop our (now expired) entry from the output's list right away.
-    // Pins are created with make_shared, so the pin's memory is only released once the last
-    // weak_ptr to it is gone; leaving the entry until the output's next state change would
-    // keep this allocation alive indefinitely.
     if (auto output = m_connectedOutputPin.lock())
     {
         auto& inputs = output->m_connectedInputPins;
@@ -139,8 +135,7 @@ bool Pin::IsConnected() const noexcept
 
 void Pin::NotifyConnectedInputPins(const PinState& newState) noexcept
 {
-    // Index based: an observer may connect or destroy pins while we notify, which would
-    // invalidate iterators into m_connectedInputPins
+    // Index based: an observer may connect or destroy pins while we notify, which would invalidate iterators into m_connectedInputPins
     for (size_t i = 0; i < m_connectedInputPins.size();)
     {
         if (auto input = m_connectedInputPins[i].lock())

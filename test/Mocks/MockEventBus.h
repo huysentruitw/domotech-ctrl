@@ -27,8 +27,7 @@ public:
     {
         for (const auto& event : m_events)
         {
-            // Compare the Type field value directly
-            if (static_cast<int>(event.Type) == typeValue)
+            if (static_cast<int>(event.GetType()) == typeValue)
                 return true;
         }
         return false;

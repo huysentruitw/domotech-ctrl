@@ -35,8 +35,8 @@ void Processor_RegisterDevice_EnqueuesCompleteDeviceRegistrationEvent()
     // Assert
     TEST_ASSERT_EQUAL(1, mockEventBus.GetEventCount());
     const auto& event = mockEventBus.GetLastEvent();
-    TEST_ASSERT_EQUAL(BridgeEvent::Type::CompleteDeviceRegistration, event.Type);
-    TEST_ASSERT_EQUAL(13, event.IdLength); // "test-device-1"
+    TEST_ASSERT_EQUAL(BridgeEvent::Type::CompleteDeviceRegistration, event.GetType());
+    TEST_ASSERT_TRUE(event.GetDeviceId() == "test-device-1");
 }
 
 // Test: UnregisterDevice enqueues UnregisterDevice event
@@ -51,8 +51,8 @@ void Processor_UnregisterDevice_EnqueuesUnregisterDeviceEvent()
     // Assert
     TEST_ASSERT_EQUAL(1, mockEventBus.GetEventCount());
     const auto& event = mockEventBus.GetLastEvent();
-    TEST_ASSERT_EQUAL(BridgeEvent::Type::UnregisterDevice, event.Type);
-    TEST_ASSERT_EQUAL(13, event.IdLength);
+    TEST_ASSERT_EQUAL(BridgeEvent::Type::UnregisterDevice, event.GetType());
+    TEST_ASSERT_TRUE(event.GetDeviceId() == "test-device-1");
 }
 
 // Test: Process MqttConnected subscribes to topic
@@ -60,8 +60,7 @@ void Processor_ProcessMqttConnected_SubscribesToTopic()
 {
     // Arrange
     Processor processor(mockMqttClient, mockEventBus, mockGraph);
-    BridgeEvent event{};
-    event.Type = BridgeEvent::Type::MqttConnected;
+    const BridgeEvent event = BridgeEvent::MqttConnected();
 
     // Act
     processor.Process(event);
@@ -80,8 +79,7 @@ void Processor_ProcessMqttConnected_WithRegisteredDevices_EnqueuesDiscovery()
     processor.RegisterDevice(device);
     mockEventBus.ClearEvents();
 
-    BridgeEvent connectedEvent{};
-    connectedEvent.Type = BridgeEvent::Type::MqttConnected;
+    const BridgeEvent connectedEvent = BridgeEvent::MqttConnected();
 
     // Act
     processor.Process(connectedEvent);
@@ -105,13 +103,11 @@ void Processor_ProcessCompleteDeviceRegistration_PublishesDiscoveryAndState()
     mockMqttClient.ClearAll();
 
     // Process one discovery cycle through MqttConnected 
-    BridgeEvent connEvent{};
-    connEvent.Type = BridgeEvent::Type::MqttConnected;
+    const BridgeEvent connEvent = BridgeEvent::MqttConnected();
     processor.Process(connEvent);
 
     // Act - Process the discovery publish that was queued
-    BridgeEvent nextEvent{};
-    nextEvent.Type = BridgeEvent::Type::PublishNextDiscovery;
+    const BridgeEvent nextEvent = BridgeEvent::PublishNextDiscovery();
     processor.Process(nextEvent);
 
     // Assert - Check that discovery was published
@@ -129,12 +125,7 @@ void Processor_ProcessMqttData_RoutesCommandToDevice()
     auto device = std::make_shared<MockDevice>("my-switch");
     processor.RegisterDevice(device);
 
-    BridgeEvent dataEvent{};
-    dataEvent.Type = BridgeEvent::Type::MqttData;
-    std::strcpy(dataEvent.Topic, "domo/dev/my-switch/set");
-    dataEvent.TopicLength = 22;
-    std::strcpy(dataEvent.Payload, "ON");
-    dataEvent.PayloadLength = 2;
+    const BridgeEvent dataEvent = *BridgeEvent::MqttData("domo/dev/my-switch/set", "ON");
 
     // Act
     processor.Process(dataEvent);
@@ -153,12 +144,7 @@ void Processor_ProcessMqttData_IgnoresWrongPrefix()
     auto device = std::make_shared<MockDevice>("my-switch");
     processor.RegisterDevice(device);
 
-    BridgeEvent dataEvent{};
-    dataEvent.Type = BridgeEvent::Type::MqttData;
-    std::strcpy(dataEvent.Topic, "wrong/prefix/my-switch/set");
-    dataEvent.TopicLength = 26;
-    std::strcpy(dataEvent.Payload, "ON");
-    dataEvent.PayloadLength = 2;
+    const BridgeEvent dataEvent = *BridgeEvent::MqttData("wrong/prefix/my-switch/set", "ON");
 
     // Act
     processor.Process(dataEvent);
@@ -175,10 +161,7 @@ void Processor_ProcessMqttData_IgnoresNoSubtopic()
     auto device = std::make_shared<MockDevice>("my-switch");
     processor.RegisterDevice(device);
 
-    BridgeEvent dataEvent{};
-    dataEvent.Type = BridgeEvent::Type::MqttData;
-    std::strcpy(dataEvent.Topic, "domo/dev/my-switch");
-    dataEvent.TopicLength = 18;
+    const BridgeEvent dataEvent = *BridgeEvent::MqttData("domo/dev/my-switch", "");
 
     // Act
     processor.Process(dataEvent);
@@ -192,15 +175,10 @@ void Processor_ProcessPublishState_PublishesToMqtt()
 {
     // Arrange
     Processor processor(mockMqttClient, mockEventBus, mockGraph);
+    processor.RegisterDevice(std::make_shared<MockDevice>("lamp"));
     mockMqttClient.ClearAll();
 
-    BridgeEvent stateEvent{};
-    stateEvent.Type = BridgeEvent::Type::PublishState;
-    std::strcpy(stateEvent.Topic, "domo/dev/lamp/state");
-    stateEvent.TopicLength = 19;
-    std::strcpy(stateEvent.Payload, "OFF");
-    stateEvent.PayloadLength = 3;
-    stateEvent.Retain = true;
+    const BridgeEvent stateEvent = BridgeEvent::PublishState("lamp");
 
     // Act
     processor.Process(stateEvent);
@@ -209,8 +187,24 @@ void Processor_ProcessPublishState_PublishesToMqtt()
     TEST_ASSERT_EQUAL(1, mockMqttClient.GetPublicationCount());
     const auto& pub = mockMqttClient.GetPublicationAt(0);
     TEST_ASSERT_EQUAL_STRING("domo/dev/lamp/state", pub.topic.c_str());
-    TEST_ASSERT_EQUAL_STRING("OFF", pub.payload.c_str());
+    TEST_ASSERT_EQUAL_STRING("ON", pub.payload.c_str());
     TEST_ASSERT_TRUE(pub.retain);
+}
+
+// Test: PublishState of an unknown device publishes nothing
+void Processor_ProcessPublishState_UnknownDevice_PublishesNothing()
+{
+    // Arrange
+    Processor processor(mockMqttClient, mockEventBus, mockGraph);
+    mockMqttClient.ClearAll();
+
+    const BridgeEvent stateEvent = BridgeEvent::PublishState("lamp");
+
+    // Act
+    processor.Process(stateEvent);
+
+    // Assert
+    TEST_ASSERT_EQUAL(0, mockMqttClient.GetPublicationCount());
 }
 
 // Test: Process UnregisterDevice removes device and publishes removal
@@ -223,10 +217,7 @@ void Processor_ProcessUnregisterDevice_RemovesDeviceAndPublishes()
     mockEventBus.ClearEvents();
     mockMqttClient.ClearAll();
 
-    BridgeEvent unreg{};
-    unreg.Type = BridgeEvent::Type::UnregisterDevice;
-    std::strcpy(unreg.Id, "old-device");
-    unreg.IdLength = 10;
+    const BridgeEvent unreg = BridgeEvent::UnregisterDevice("old-device");
 
     // Act
     processor.Process(unreg);
@@ -249,13 +240,11 @@ void Processor_ProcessPublishNextDiscovery_PublishesDiscovery()
     auto device = std::make_shared<MockDevice>("lamp-1");
     processor.RegisterDevice(device);
 
-    BridgeEvent connEvent{};
-    connEvent.Type = BridgeEvent::Type::MqttConnected;
+    const BridgeEvent connEvent = BridgeEvent::MqttConnected();
     processor.Process(connEvent);
     mockMqttClient.ClearAll();
 
-    BridgeEvent nextEvent{};
-    nextEvent.Type = BridgeEvent::Type::PublishNextDiscovery;
+    const BridgeEvent nextEvent = BridgeEvent::PublishNextDiscovery();
 
     // Act
     processor.Process(nextEvent);
@@ -275,13 +264,11 @@ void Processor_ProcessPublishNextDiscovery_Multiple_EnqueuesMoreEvents()
     processor.RegisterDevice(device1);
     processor.RegisterDevice(device2);
 
-    BridgeEvent connEvent{};
-    connEvent.Type = BridgeEvent::Type::MqttConnected;
+    const BridgeEvent connEvent = BridgeEvent::MqttConnected();
     processor.Process(connEvent);
     mockEventBus.ClearEvents();
 
-    BridgeEvent nextEvent{};
-    nextEvent.Type = BridgeEvent::Type::PublishNextDiscovery;
+    const BridgeEvent nextEvent = BridgeEvent::PublishNextDiscovery();
 
     // Act
     processor.Process(nextEvent);
@@ -306,13 +293,11 @@ void Processor_MultipleDeviceRegistrations_AllPublish()
     mockMqttClient.ClearAll();
 
     // Connect to trigger discovery
-    BridgeEvent connEvent{};
-    connEvent.Type = BridgeEvent::Type::MqttConnected;
+    const BridgeEvent connEvent = BridgeEvent::MqttConnected();
     processor.Process(connEvent);
 
     // Process first discovery
-    BridgeEvent nextEvent{};
-    nextEvent.Type = BridgeEvent::Type::PublishNextDiscovery;
+    const BridgeEvent nextEvent = BridgeEvent::PublishNextDiscovery();
     processor.Process(nextEvent);
 
     // Process second discovery
@@ -336,12 +321,7 @@ void Processor_RegisterDevice_SameIdTwice_ReplacesDevice()
     processor.RegisterDevice(newDevice);
     oldDevice.reset();
 
-    BridgeEvent dataEvent{};
-    dataEvent.Type = BridgeEvent::Type::MqttData;
-    std::strcpy(dataEvent.Topic, "domo/dev/my-switch/set");
-    dataEvent.TopicLength = 22;
-    std::strcpy(dataEvent.Payload, "ON");
-    dataEvent.PayloadLength = 2;
+    const BridgeEvent dataEvent = *BridgeEvent::MqttData("domo/dev/my-switch/set", "ON");
 
     // Act
     processor.Process(dataEvent);
@@ -360,12 +340,10 @@ void Processor_ProcessPublishNextDiscovery_PublishesEachDeviceOnce()
     processor.RegisterDevice(device1);
     processor.RegisterDevice(device2);
 
-    BridgeEvent connEvent{};
-    connEvent.Type = BridgeEvent::Type::MqttConnected;
+    const BridgeEvent connEvent = BridgeEvent::MqttConnected();
     processor.Process(connEvent);
 
-    BridgeEvent nextEvent{};
-    nextEvent.Type = BridgeEvent::Type::PublishNextDiscovery;
+    const BridgeEvent nextEvent = BridgeEvent::PublishNextDiscovery();
 
     // Act
     mockEventBus.ClearEvents();
@@ -424,12 +402,7 @@ void Processor_ProcessMqttData_RunsCommandWithGraphLocked()
     auto device = std::make_shared<GraphCheckingDevice>("lamp", mockGraph);
     processor.RegisterDevice(device);
 
-    BridgeEvent data{};
-    data.Type = BridgeEvent::Type::MqttData;
-    std::strcpy(data.Topic, "domo/dev/lamp/set");
-    data.TopicLength = std::strlen(data.Topic);
-    std::strcpy(data.Payload, "ON");
-    data.PayloadLength = 2;
+    const BridgeEvent data = *BridgeEvent::MqttData("domo/dev/lamp/set", "ON");
 
     // Act
     processor.Process(data);
@@ -448,10 +421,8 @@ void Processor_RegistrationAndDiscovery_TouchDeviceWithGraphLocked()
     processor.RegisterDevice(device);
     const BridgeEvent registration = mockEventBus.GetLastEvent();
 
-    BridgeEvent connected{};
-    connected.Type = BridgeEvent::Type::MqttConnected;
-    BridgeEvent nextDiscovery{};
-    nextDiscovery.Type = BridgeEvent::Type::PublishNextDiscovery;
+    const BridgeEvent connected = BridgeEvent::MqttConnected();
+    const BridgeEvent nextDiscovery = BridgeEvent::PublishNextDiscovery();
 
     // Act
     processor.Process(registration);
@@ -462,6 +433,25 @@ void Processor_RegistrationAndDiscovery_TouchDeviceWithGraphLocked()
     TEST_ASSERT_EQUAL(1, device->GetSubscribeToStateChangesCount());
     TEST_ASSERT_TRUE(device->AllCallsLocked);
     TEST_ASSERT_TRUE(mockMqttClient.HasPublicationWithTopic("homeassistant/switch/lamp/config"));
+    TEST_ASSERT_TRUE(mockMqttClient.HasPublicationWithTopic("domo/dev/lamp/state"));
+}
+
+// Test: PublishState builds the state messages with the graph locked
+void Processor_ProcessPublishState_BuildsStatesWithGraphLocked()
+{
+    // Arrange
+    Processor processor(mockMqttClient, mockEventBus, mockGraph);
+    auto device = std::make_shared<GraphCheckingDevice>("lamp", mockGraph);
+    processor.RegisterDevice(device);
+    mockMqttClient.ClearAll();
+
+    const BridgeEvent stateEvent = BridgeEvent::PublishState("lamp");
+
+    // Act
+    processor.Process(stateEvent);
+
+    // Assert
+    TEST_ASSERT_TRUE(device->AllCallsLocked);
     TEST_ASSERT_TRUE(mockMqttClient.HasPublicationWithTopic("domo/dev/lamp/state"));
 }
 
@@ -478,6 +468,7 @@ int main(void)
     RUN_TEST(Processor_ProcessMqttData_IgnoresWrongPrefix);
     RUN_TEST(Processor_ProcessMqttData_IgnoresNoSubtopic);
     RUN_TEST(Processor_ProcessPublishState_PublishesToMqtt);
+    RUN_TEST(Processor_ProcessPublishState_UnknownDevice_PublishesNothing);
     RUN_TEST(Processor_ProcessUnregisterDevice_RemovesDeviceAndPublishes);
     RUN_TEST(Processor_ProcessPublishNextDiscovery_PublishesDiscovery);
     RUN_TEST(Processor_ProcessPublishNextDiscovery_Multiple_EnqueuesMoreEvents);
@@ -486,6 +477,7 @@ int main(void)
     RUN_TEST(Processor_ProcessPublishNextDiscovery_PublishesEachDeviceOnce);
     RUN_TEST(Processor_ProcessMqttData_RunsCommandWithGraphLocked);
     RUN_TEST(Processor_RegistrationAndDiscovery_TouchDeviceWithGraphLocked);
+    RUN_TEST(Processor_ProcessPublishState_BuildsStatesWithGraphLocked);
 
     return UNITY_END();
 }

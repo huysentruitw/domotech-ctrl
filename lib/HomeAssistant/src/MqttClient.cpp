@@ -64,22 +64,17 @@ void MqttClient::ForwardEvent(esp_mqtt_event_handle_t handle) noexcept
 {
     ESP_LOGI(TAG, "Event %s", ToString(handle->event_id));
 
-    BridgeEvent event{};
-
     switch (static_cast<int>(handle->event_id))
     {
         case MQTT_EVENT_CONNECTED:
-            event.Type = BridgeEvent::Type::MqttConnected;
-            m_eventBus.EnqueueEvent(event);
+            m_eventBus.EnqueueEvent(BridgeEvent::MqttConnected());
             break;
 
         case MQTT_EVENT_DATA:
-            event.Type = BridgeEvent::Type::MqttData;
-            event.TopicLength = std::min((size_t)handle->topic_len, (size_t)sizeof(event.Topic));
-            memcpy(event.Topic, handle->topic, event.TopicLength);
-            event.PayloadLength = std::min((size_t)handle->data_len, (size_t)sizeof(event.Payload));
-            memcpy(event.Payload, handle->data, event.PayloadLength);
-            m_eventBus.EnqueueEvent(event);
+            if (auto event = BridgeEvent::MqttData(std::string_view(handle->topic, handle->topic_len), std::string_view(handle->data, handle->data_len)))
+                m_eventBus.EnqueueEvent(*event);
+            else
+                ESP_LOGW(TAG, "Ignoring MQTT message with oversized topic or payload");
             break;
     }
 }

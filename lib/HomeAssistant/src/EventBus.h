@@ -3,6 +3,8 @@
 #include "IEventBus.h"
 #include "IEventProcessor.h"
 
+#include <memory>
+
 #ifndef NATIVE_BUILD
 
 #include "EventQueue.h"

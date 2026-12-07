@@ -14,9 +14,7 @@ EventBus::EventBus() noexcept
 
 EventBus::~EventBus() noexcept
 {
-    BridgeEvent event{};
-    event.Type = BridgeEvent::Type::Shutdown;
-    EnqueueEvent(event);
+    EnqueueEvent(BridgeEvent::Shutdown());
     vTaskDelay(pdMS_TO_TICKS(10));
 }
 
@@ -28,7 +26,7 @@ void EventBus::Start(std::shared_ptr<IEventProcessor> eventProcessor) noexcept
 
 void EventBus::EnqueueEvent(const BridgeEvent& event) noexcept
 {
-    ESP_LOGI(TAG, "EnqueueEvent (Type: %d)", (int)event.Type);
+    ESP_LOGI(TAG, "EnqueueEvent (Type: %d)", (int)event.GetType());
 
     m_queue.Push(event);
 
@@ -55,7 +53,7 @@ void EventBus::Task() noexcept
             if (auto eventProcessor = m_eventProcessor.lock())
                 eventProcessor->Process(event);
 
-            if (event.Type == BridgeEvent::Type::Shutdown)
+            if (event.GetType() == BridgeEvent::Type::Shutdown)
             {
                 ESP_LOGI(TAG, "Shutdown");
                 return;

@@ -2,7 +2,7 @@
 
 #include <EventQueue.h>
 
-#include <cstdio>
+#include <string>
 
 void setUp(void)
 {
@@ -14,17 +14,12 @@ void tearDown(void)
 
 static BridgeEvent MakeEvent(int number)
 {
-    BridgeEvent event{};
-    event.Type = BridgeEvent::Type::PublishState;
-    event.PayloadLength = snprintf(event.Payload, sizeof(event.Payload), "%d", number);
-    return event;
+    return BridgeEvent::PublishState(std::to_string(number));
 }
 
 static int NumberOf(const BridgeEvent& event)
 {
-    int number = -1;
-    sscanf(event.Payload, "%d", &number);
-    return number;
+    return std::stoi(std::string(event.GetDeviceId()));
 }
 
 void EventQueue_TryPop_Empty_ReturnsFalse()

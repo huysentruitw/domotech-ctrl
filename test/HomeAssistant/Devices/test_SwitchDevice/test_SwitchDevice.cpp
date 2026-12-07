@@ -128,6 +128,26 @@ void SwitchDevice_ProcessCommand_HandlesSetCommand()
     TEST_ASSERT_TRUE(true);
 }
 
+// Test: a state change enqueues a PublishState event carrying only the device id
+void SwitchDevice_StateChange_EnqueuesPublishStateWithId()
+{
+    // Arrange
+    auto filter = std::make_shared<SwitchFilter>("test");
+    auto eventBus = std::make_shared<MockEventBus>();
+    SwitchDevice device("my-switch", filter, eventBus);
+    device.SubscribeToStateChanges();
+    eventBus->ClearEvents();
+
+    // Act
+    filter->SetState(DigitalValue(true));
+
+    // Assert
+    TEST_ASSERT_EQUAL(1, eventBus->GetEventCount());
+    const auto& event = eventBus->GetLastEvent();
+    TEST_ASSERT_EQUAL(BridgeEvent::Type::PublishState, event.GetType());
+    TEST_ASSERT_TRUE(event.GetDeviceId() == "my-switch");
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -139,6 +159,8 @@ int main(void)
     RUN_TEST(SwitchDevice_BuildStateMessages_ReturnsStateMessage);
     RUN_TEST(SwitchDevice_SubscribeToStateChanges_Succeeds);
     RUN_TEST(SwitchDevice_ProcessCommand_HandlesSetCommand);
+
+    RUN_TEST(SwitchDevice_StateChange_EnqueuesPublishStateWithId);
 
     return UNITY_END();
 }

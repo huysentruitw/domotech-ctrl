@@ -2,7 +2,6 @@
 
 #include <LockGuard.h>
 
-#include <cstring>
 
 #ifndef NATIVE_BUILD
     #include "esp_log.h"
@@ -32,27 +31,19 @@ void Processor::RegisterDevice(const std::shared_ptr<IDevice>& device) noexcept
         m_devices.emplace(id, DeviceEntry{ device });
     }
 
-    BridgeEvent event{};
-    event.Type = BridgeEvent::Type::CompleteDeviceRegistration;
-    event.IdLength = std::min(id.length(), (size_t)sizeof(event.Id));
-    memcpy(event.Id, id.data(), event.IdLength);
-    m_eventBus.EnqueueEvent(event);
+    m_eventBus.EnqueueEvent(BridgeEvent::CompleteDeviceRegistration(id));
 }
 
 void Processor::UnregisterDevice(std::string_view id) noexcept
 {
     ESP_LOGI(TAG, "UnregisterDevice (Id: %.*s)", (int)id.length(), id.data());
 
-    BridgeEvent event{};
-    event.Type = BridgeEvent::Type::UnregisterDevice;
-    event.IdLength = std::min(id.length(), (size_t)sizeof(event.Id));
-    memcpy(event.Id, id.data(), event.IdLength);
-    m_eventBus.EnqueueEvent(event);
+    m_eventBus.EnqueueEvent(BridgeEvent::UnregisterDevice(id));
 }
 
 void Processor::Process(const BridgeEvent& event) noexcept
 {
-    switch (event.Type)
+    switch (event.GetType())
     {
         case BridgeEvent::Type::MqttConnected:
             OnMqttConnected();
@@ -93,15 +84,13 @@ void Processor::OnMqttConnected() noexcept
             entry.discoveryPending = true;
     }
 
-    BridgeEvent event{};
-    event.Type = BridgeEvent::Type::PublishNextDiscovery;
-    m_eventBus.EnqueueEvent(event);
+    m_eventBus.EnqueueEvent(BridgeEvent::PublishNextDiscovery());
 }
 
 void Processor::OnMqttData(const BridgeEvent& event) noexcept
 {
-    std::string_view topic(event.Topic, event.TopicLength);
-    std::string_view payload(event.Payload, event.PayloadLength);
+    std::string_view topic = event.GetTopic();
+    std::string_view payload = event.GetPayload();
     ESP_LOGI(TAG, "OnMqttData (Topic: %.*s, Payload: %.*s)", (int)topic.length(), topic.data(), (int)payload.length(), payload.data());
 
     constexpr std::string_view prefix = "domo/dev/";
@@ -127,7 +116,7 @@ void Processor::OnMqttData(const BridgeEvent& event) noexcept
 
 void Processor::OnCompleteDeviceRegistration(const BridgeEvent& event) noexcept
 {
-    std::string_view id(event.Id, event.IdLength);
+    std::string_view id = event.GetDeviceId();
     ESP_LOGI(TAG, "OnCompleteDeviceRegistration (Id: %.*s)", (int)id.length(), id.data());
     if (auto device = TryGetDeviceById(id))
         PublishDevice(*device, true);
@@ -135,7 +124,7 @@ void Processor::OnCompleteDeviceRegistration(const BridgeEvent& event) noexcept
 
 void Processor::OnUnregisterDevice(const BridgeEvent& event) noexcept
 {
-    std::string_view id(event.Id, event.IdLength);
+    std::string_view id = event.GetDeviceId();
     ESP_LOGI(TAG, "OnUnregisterDevice (Id: %.*s)", (int)id.length(), id.data());
     if (auto device = TryGetDeviceById(id))
     {
@@ -177,18 +166,22 @@ void Processor::OnPublishNextDiscovery() noexcept
         PublishDevice(*device, false);
 
     if (hasMore)
-    {
-        BridgeEvent event{};
-        event.Type = BridgeEvent::Type::PublishNextDiscovery;
-        m_eventBus.EnqueueEvent(event);
-    }
+        m_eventBus.EnqueueEvent(BridgeEvent::PublishNextDiscovery());
 }
 
 void Processor::OnPublishState(const BridgeEvent& event) noexcept
 {
-    std::string_view id(event.Id, event.IdLength);
+    std::string_view id = event.GetDeviceId();
     ESP_LOGI(TAG, "OnPublishState (Id: %.*s)", (int)id.length(), id.data());
-    m_mqttClient.Publish(event.Topic, event.Payload, event.Retain);
+
+    StateMessageList states;
+    m_graph.RunWithGraphLocked([&]
+    {
+        if (auto device = TryGetDeviceById(id))
+            device->BuildStateMessages(states);
+    });
+
+    PublishStates(states);
 }
 
 void Processor::OnShutdown() noexcept

@@ -98,21 +98,5 @@ void CoverDevice::OnPinStateChanged(const Pin& pin) noexcept
     if (!m_tapOpen || !m_tapClose)
         return;
 
-    auto eventBus = TryGetEventBus();
-    if (!eventBus)
-        return;
-
-    std::string_view id = GetId();
-    const char* payload = m_tapOpen->GetStateAs<DigitalValue>()
-        ? "OPENING"
-        : m_tapClose->GetStateAs<DigitalValue>()
-            ? "CLOSING"
-            : "STOPPED";
-
-    BridgeEvent event{};
-    event.Type = BridgeEvent::Type::PublishState;
-    event.TopicLength = snprintf(event.Topic, sizeof(event.Topic), "domo/dev/%.*s/state", (int)id.size(), id.data());
-    event.PayloadLength = snprintf(event.Payload, sizeof(event.Payload), "%s", payload);
-    event.Retain = false;
-    eventBus->EnqueueEvent(event);
+    EnqueuePublishState();
 }

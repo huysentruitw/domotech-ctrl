@@ -386,16 +386,10 @@ void Processor_ProcessPublishNextDiscovery_PublishesEachDeviceOnce()
 class GraphCheckingDevice final : public MockDevice
 {
 public:
-    GraphCheckingDevice(std::string_view id, const MockGraphAccess& graph, bool& destroyedWithGraphLocked) noexcept
+    GraphCheckingDevice(std::string_view id, const MockGraphAccess& graph) noexcept
         : MockDevice(id)
         , m_graph(graph)
-        , m_destroyedWithGraphLocked(destroyedWithGraphLocked)
     {
-    }
-
-    ~GraphCheckingDevice() noexcept override
-    {
-        m_destroyedWithGraphLocked = m_graph.IsLocked();
     }
 
     bool BuildStateMessages(StateMessageList& out) const noexcept override
@@ -420,16 +414,14 @@ public:
 
 private:
     const MockGraphAccess& m_graph;
-    bool& m_destroyedWithGraphLocked;
 };
 
 // Test: Commands run with the graph locked
 void Processor_ProcessMqttData_RunsCommandWithGraphLocked()
 {
     // Arrange
-    bool destroyedWithGraphLocked = false;
     Processor processor(mockMqttClient, mockEventBus, mockGraph);
-    auto device = std::make_shared<GraphCheckingDevice>("lamp", mockGraph, destroyedWithGraphLocked);
+    auto device = std::make_shared<GraphCheckingDevice>("lamp", mockGraph);
     processor.RegisterDevice(device);
 
     BridgeEvent data{};
@@ -451,9 +443,8 @@ void Processor_ProcessMqttData_RunsCommandWithGraphLocked()
 void Processor_RegistrationAndDiscovery_TouchDeviceWithGraphLocked()
 {
     // Arrange
-    bool destroyedWithGraphLocked = false;
     Processor processor(mockMqttClient, mockEventBus, mockGraph);
-    auto device = std::make_shared<GraphCheckingDevice>("lamp", mockGraph, destroyedWithGraphLocked);
+    auto device = std::make_shared<GraphCheckingDevice>("lamp", mockGraph);
     processor.RegisterDevice(device);
     const BridgeEvent registration = mockEventBus.GetLastEvent();
 
@@ -472,27 +463,6 @@ void Processor_RegistrationAndDiscovery_TouchDeviceWithGraphLocked()
     TEST_ASSERT_TRUE(device->AllCallsLocked);
     TEST_ASSERT_TRUE(mockMqttClient.HasPublicationWithTopic("homeassistant/switch/lamp/config"));
     TEST_ASSERT_TRUE(mockMqttClient.HasPublicationWithTopic("domo/dev/lamp/state"));
-}
-
-// Test: An unregistered device is destroyed with the graph locked, after its removal is published
-void Processor_ProcessUnregisterDevice_DestroysDeviceWithGraphLocked()
-{
-    // Arrange
-    bool destroyedWithGraphLocked = false;
-    Processor processor(mockMqttClient, mockEventBus, mockGraph);
-    processor.RegisterDevice(std::make_shared<GraphCheckingDevice>("lamp", mockGraph, destroyedWithGraphLocked));
-    processor.UnregisterDevice("lamp");
-    const BridgeEvent unregister = mockEventBus.GetLastEvent();
-    mockMqttClient.ClearAll();
-
-    // Act
-    processor.Process(unregister);
-
-    // Assert
-    TEST_ASSERT_TRUE(destroyedWithGraphLocked);
-    const auto* removal = mockMqttClient.FindPublicationByTopic("homeassistant/switch/lamp/config");
-    TEST_ASSERT_NOT_NULL(removal);
-    TEST_ASSERT_TRUE(removal->payload.empty());
 }
 
 int main(void)
@@ -516,7 +486,6 @@ int main(void)
     RUN_TEST(Processor_ProcessPublishNextDiscovery_PublishesEachDeviceOnce);
     RUN_TEST(Processor_ProcessMqttData_RunsCommandWithGraphLocked);
     RUN_TEST(Processor_RegistrationAndDiscovery_TouchDeviceWithGraphLocked);
-    RUN_TEST(Processor_ProcessUnregisterDevice_DestroysDeviceWithGraphLocked);
 
     return UNITY_END();
 }

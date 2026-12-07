@@ -10,6 +10,7 @@ Pin::Pin(const PinDirection direction, const PinState defaultState, IPinObserver
 
 Pin::~Pin()
 {
+    // Output pin going away: detach and reset every connected input
     for (auto it = m_connectedInputPins.begin(); it != m_connectedInputPins.end(); ++it)
     {
         if (auto input = it->lock())
@@ -17,6 +18,18 @@ Pin::~Pin()
             input->m_connectedOutputPin.reset(); // Clear the connection
             input->SetState(input->m_defaultState);
         }
+    }
+
+    // Input pin going away: drop our (now expired) entry from the output's list right away.
+    // Pins are created with make_shared, so the pin's memory is only released once the last
+    // weak_ptr to it is gone; leaving the entry until the output's next state change would
+    // keep this allocation alive indefinitely.
+    if (auto output = m_connectedOutputPin.lock())
+    {
+        auto& inputs = output->m_connectedInputPins;
+        inputs.erase(
+            std::remove_if(inputs.begin(), inputs.end(), [](const std::weak_ptr<Pin>& p) { return p.expired(); }),
+            inputs.end());
     }
 }
 
@@ -126,17 +139,19 @@ bool Pin::IsConnected() const noexcept
 
 void Pin::NotifyConnectedInputPins(const PinState& newState) noexcept
 {
-    for (auto it = m_connectedInputPins.begin(); it != m_connectedInputPins.end();)
+    // Index based: an observer may connect or destroy pins while we notify, which would
+    // invalidate iterators into m_connectedInputPins
+    for (size_t i = 0; i < m_connectedInputPins.size();)
     {
-        if (auto input = it->lock())
+        if (auto input = m_connectedInputPins[i].lock())
         {
             input->SetState(newState);
-            ++it;
+            ++i;
         }
         else
         {
             // Remove expired input pointers
-            it = m_connectedInputPins.erase(it);
+            m_connectedInputPins.erase(m_connectedInputPins.begin() + i);
         }
     }
 }

@@ -83,18 +83,6 @@ esp_err_t configuration_create_filter_handler(httpd_req_t *req)
 {
     const auto* context = (WebServerContext*)req->user_ctx;
 
-    char body[256];
-    int received = httpd_req_recv(req, body, sizeof(body) - 1);
-    if (received <= 0)
-    {
-        httpd_resp_set_hdr(req, "Connection", "close");
-        httpd_resp_set_type(req, "text/plain");
-        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to receive body");
-        return ESP_FAIL;
-    }
-
-    body[received] = '\0'; // Terminate
-
     bool inFilterSection;
     std::string id;
     std::string type;
@@ -128,7 +116,25 @@ esp_err_t configuration_create_filter_handler(httpd_req_t *req)
             connections.clear();
         }
     });
-    reader.Feed(body, received);
+
+    char chunk[128];
+    size_t remaining = req->content_len;
+    while (remaining > 0)
+    {
+        const int received = httpd_req_recv(req, chunk, std::min(remaining, sizeof(chunk)));
+        if (received == HTTPD_SOCK_ERR_TIMEOUT)
+            continue;
+
+        if (received <= 0)
+        {
+            httpd_resp_set_hdr(req, "Connection", "close");
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Failed to receive body");
+            return ESP_FAIL;
+        }
+
+        reader.Feed(chunk, received);
+        remaining -= received;
+    }
     reader.Finalize();
 
     std::string response = "Created " + std::to_string(numberOfFiltersCreated) + " filter(s)";

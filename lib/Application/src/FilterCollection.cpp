@@ -5,6 +5,80 @@
 #include <IniReader.h>
 #include <IniWriter.h>
 
+namespace
+{
+    using FilterSectionFn = FunctionRef<void(std::string_view id, std::string_view typeName, std::string_view connections)>;
+
+    bool ForEachFilterInFile(IStorage& storage, std::string_view fileName, FilterSectionFn onFilter) noexcept
+    {
+        IniReader iniReader;
+
+        std::string id;
+        std::string typeName;
+        std::string connections;
+
+        auto finalizeFilter = [&]()
+        {
+            if (!id.empty() && !typeName.empty() && !connections.empty())
+                onFilter(id, typeName, connections);
+
+            id.clear();
+            typeName.clear();
+            connections.clear();
+        };
+
+        iniReader.OnSection([&](std::string_view)
+        {
+            finalizeFilter();
+        });
+
+        iniReader.OnKeyValue([&](std::string_view section, std::string_view key, std::string_view value)
+        {
+            if (section != "Filter")
+                return;
+
+            if (key == "Id") id = value;
+            else if (key == "Type") typeName = value;
+            else if (key == "Connections") connections = value;
+        });
+
+        if (!storage.ReadFileInChunks(
+            fileName,
+            [&](const char* chunk, size_t chunkSize)
+            {
+                iniReader.Feed(chunk, chunkSize);
+                return true;
+            }))
+        {
+            return false;
+        }
+
+        iniReader.Finalize();
+        finalizeFilter();
+        return true;
+    }
+
+    void WriteFilterSection(IniWriter& iniWriter, std::string_view id, std::string_view typeName, std::string_view connections) noexcept
+    {
+        iniWriter.WriteSection("Filter");
+        iniWriter.WriteKeyValue("Id", id);
+        iniWriter.WriteKeyValue("Type", typeName);
+        iniWriter.WriteKeyValue("Connections", connections);
+    }
+
+    bool IsConnectedTo(std::string_view connections, uint8_t moduleAddress) noexcept
+    {
+        const auto mappings = TryParseConnections<8>(connections);
+        for (size_t i = 0; mappings && i < mappings->Count(); i++)
+        {
+            if ((*mappings)[i].RemoteModule.Address == moduleAddress)
+                return true;
+        }
+
+        return false;
+    }
+}
+
 FilterCollection::FilterCollection(IStorage& storage, std::string_view fileName) noexcept
     : m_storage(storage)
     , m_fileName(fileName)
@@ -13,61 +87,26 @@ FilterCollection::FilterCollection(IStorage& storage, std::string_view fileName)
 
 bool FilterCollection::LoadFromFile(FilterFactoryFn factory) noexcept
 {
-    IniReader iniReader;
+    std::vector<std::shared_ptr<Filter>> pendingFilters;
 
-    std::string id;
-    std::string typeName;
-    std::string connections;
-
-    std::vector<FilterEntry> pendingFilterEntries;
-
-    auto finalizeFilter = [&]()
-    {
-        if (!id.empty() && !typeName.empty() && !connections.empty())
+    const bool loaded = ForEachFilterInFile(m_storage, m_fileName,
+        [&](std::string_view id, std::string_view typeName, std::string_view connections)
         {
             if (auto filter = factory(id, typeName, connections))
-                pendingFilterEntries.push_back(FilterEntry { std::move(filter), std::move(connections) });
-        }
+                pendingFilters.push_back(std::move(filter));
+        });
 
-        id.clear();
-        typeName.clear();
-        connections.clear();
-    };
-
-    iniReader.OnSection([&](std::string_view)
-    {
-        finalizeFilter();
-    });
-
-    iniReader.OnKeyValue([&](std::string_view section, std::string_view key, std::string_view value)
-    {
-        if (section != "Filter")
-            return;
-
-        if (key == "Id") id = value;
-        else if (key == "Type") typeName = value;
-        else if (key == "Connections") connections = value;
-    });
-
-    if (!m_storage.ReadFileInChunks(
-        m_fileName,
-        [&](const char* chunk, size_t chunkSize)
-        {
-            iniReader.Feed(chunk, chunkSize);
-            return true;
-        }))
-    {
+    if (!loaded)
         return false;
-    }
-
-    iniReader.Finalize();
-    finalizeFilter();
 
     m_filters.clear();
-    m_filters.reserve(pendingFilterEntries.size());
+    m_filters.reserve(pendingFilters.size());
 
-    for (auto& entry : pendingFilterEntries)
-        m_filters.try_emplace(entry.filter->GetId(), std::move(entry));
+    for (auto& filter : pendingFilters)
+    {
+        const std::string_view id = filter->GetId();
+        m_filters.try_emplace(id, std::move(filter));
+    }
 
     return true;
 }
@@ -81,52 +120,49 @@ bool FilterCollection::Clear() noexcept
 
 std::shared_ptr<Filter> FilterCollection::AddFilter(std::unique_ptr<Filter> filter, std::string_view connections) noexcept
 {
-    const auto& id = filter->GetId();
-    if (TryGetFilterById(id))
+    if (TryGetFilterById(filter->GetId()))
         return nullptr; // Filter with the same id already exists
 
     if (!AppendFilterToFile(m_fileName, *filter, connections))
         return nullptr; // Could not append filter to file
 
-    std::shared_ptr owned = std::move(filter);
-    m_filters.emplace(std::string(id), FilterEntry { owned, std::string(connections) });
+    std::shared_ptr<Filter> owned = std::move(filter);
+    const std::string_view id = owned->GetId();
+    m_filters.emplace(id, owned);
     return owned;
 }
 
 bool FilterCollection::RemoveFilter(std::string_view id) noexcept
 {
-    auto it = m_filters.find(id);
+    const auto it = m_filters.find(id);
     if (it == m_filters.end())
         return false;
 
-    m_filters.erase(it);
+    const bool removedFromFile = RemoveFromFile(
+        [&](std::string_view filterId, std::string_view) { return filterId == id; });
 
-    return SaveToFile();
+    m_filters.erase(it);
+    return removedFromFile;
 }
 
 std::vector<std::shared_ptr<Filter>> FilterCollection::RemoveFiltersConnectedTo(uint8_t moduleAddress) noexcept
 {
     std::vector<std::shared_ptr<Filter>> removedFilters;
 
-    for (auto it = m_filters.begin(); it != m_filters.end();)
-    {
-        const auto mappings = TryParseConnections<8>(it->second.connections);
-        bool isConnected = false;
-        for (size_t i = 0; mappings && i < mappings->Count() && !isConnected; i++)
-            isConnected = (*mappings)[i].RemoteModule.Address == moduleAddress;
-
-        if (!isConnected)
+    RemoveFromFile(
+        [&](std::string_view id, std::string_view connections)
         {
-            ++it;
-            continue;
-        }
+            if (!IsConnectedTo(connections, moduleAddress))
+                return false;
 
-        removedFilters.push_back(std::move(it->second.filter));
-        it = m_filters.erase(it);
-    }
+            if (const auto it = m_filters.find(id); it != m_filters.end())
+            {
+                removedFilters.push_back(std::move(it->second));
+                m_filters.erase(it);
+            }
 
-    if (!removedFilters.empty())
-        SaveToFile();
+            return true;
+        });
 
     return removedFilters;
 }
@@ -137,31 +173,39 @@ std::shared_ptr<Filter> FilterCollection::TryGetFilterById(std::string_view id) 
     if (it == m_filters.end())
         return nullptr;
 
-    return it->second.filter;
+    return it->second;
 }
 
-bool FilterCollection::SaveToFile() const noexcept
+bool FilterCollection::RemoveFromFile(FilterPredicateFn shouldRemove) const noexcept
 {
-    if (m_filters.empty())
-    {
-        m_storage.RemoveFile(m_fileName); // ignore result
+    IniWriter iniWriter;
+    bool removedAny = false;
+    bool keptAny = false;
+
+    const bool read = ForEachFilterInFile(m_storage, m_fileName,
+        [&](std::string_view id, std::string_view typeName, std::string_view connections)
+        {
+            if (shouldRemove(id, connections))
+            {
+                removedAny = true;
+                return;
+            }
+
+            WriteFilterSection(iniWriter, id, typeName, connections);
+            keptAny = true;
+        });
+
+    if (!read)
+        return false;
+
+    if (!removedAny)
         return true;
-    }
+
+    if (!keptAny)
+        return m_storage.RemoveFile(m_fileName);
 
     const std::string tempFileName = std::string(m_fileName) + ".tmp";
-
-    m_storage.RemoveFile(tempFileName); // ignore result
-
-    for (auto& entry : m_filters)
-    {
-        if (!AppendFilterToFile(tempFileName, *entry.second.filter, entry.second.connections))
-        {
-            m_storage.RemoveFile(tempFileName);
-            return false;
-        }
-    }
-
-    if (!m_storage.RenameFile(tempFileName, m_fileName))
+    if (!m_storage.WriteFile(tempFileName, iniWriter.GetContent()) || !m_storage.RenameFile(tempFileName, m_fileName))
     {
         m_storage.RemoveFile(tempFileName);
         return false;
@@ -173,13 +217,9 @@ bool FilterCollection::SaveToFile() const noexcept
 bool FilterCollection::AppendFilterToFile(std::string_view fileName, const Filter& filter, std::string_view connections) const noexcept
 {
     IniWriter iniWriter;
-    iniWriter.WriteSection("Filter");
-    iniWriter.WriteKeyValue("Id", filter.GetId());
-    iniWriter.WriteKeyValue("Type", GetFilterTypeName(filter.GetType()));
-    iniWriter.WriteKeyValue("Connections", connections);
-    
+    WriteFilterSection(iniWriter, filter.GetId(), GetFilterTypeName(filter.GetType()), connections);
+
     std::string content = iniWriter.GetContent();
-    content.reserve(content.size() + 1);
     content.push_back('\n');
     return m_storage.AppendFile(fileName, content);
 }

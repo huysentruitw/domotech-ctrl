@@ -16,7 +16,10 @@
 class Processor final : public IEventProcessor
 {
 public:
-    Processor(IMqttClient& mqttClient, IEventBus& eventBus) noexcept;
+    // graphLock guards the filter/pin graph (the Manager's lock). Device commands, subscriptions,
+    // state reads and device destruction run under it, because the process task changes the same
+    // pins concurrently. May be null when nothing else touches the graph (tests).
+    Processor(IMqttClient& mqttClient, IEventBus& eventBus, const Lock* graphLock = nullptr) noexcept;
 
     void RegisterDevice(const std::shared_ptr<IDevice>& device) noexcept;
     void UnregisterDevice(std::string_view id) noexcept;
@@ -25,6 +28,7 @@ public:
 
 private:
     const Lock m_syncRoot;
+    const Lock* const m_graphLock;
     IMqttClient& m_mqttClient;
     IEventBus& m_eventBus;
     std::unordered_map<std::string, std::shared_ptr<IDevice>, StringHash, std::equal_to<>> m_devices;
@@ -38,9 +42,8 @@ private:
     void OnPublishState(const BridgeEvent& event) noexcept;
     void OnShutdown() noexcept;
 
-    void PublishDeviceDiscovery(const IDevice& device) noexcept;
+    void PublishDevice(std::string_view id) noexcept;
     void PublishDeviceRemoval(const IDevice& device) noexcept;
-    void PublishDeviceState(const IDevice& device) noexcept;
 
     std::shared_ptr<IDevice> TryGetDeviceById(std::string_view id) const noexcept;
 };

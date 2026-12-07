@@ -24,12 +24,12 @@
 
 #define TAG "HA_BRIDGE"
 
-void HomeAssistantBridge::Init(const char* uri, const char* username, const char* password) noexcept
+void HomeAssistantBridge::Init(const char* uri, const char* username, const char* password, const Lock* graphLock) noexcept
 {
     ESP_LOGI(TAG, "Init");
     m_eventBus = std::make_shared<EventBus>();
     m_mqttClient = std::make_shared<MqttClient>(uri, username, password, *m_eventBus);
-    m_processor = std::make_shared<Processor>(*m_mqttClient, *m_eventBus);
+    m_processor = std::make_shared<Processor>(*m_mqttClient, *m_eventBus, graphLock);
 
     m_mqttClient->Connect();
     m_eventBus->Start(m_processor);

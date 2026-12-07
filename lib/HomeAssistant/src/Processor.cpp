@@ -8,7 +8,6 @@
     #include "esp_log.h"
 #else
     #define ESP_LOGI(...) {}
-    #define ESP_LOGW(...) {}
 #endif
 
 #define TAG "HA_PROC"
@@ -28,15 +27,15 @@ void Processor::RegisterDevice(const std::shared_ptr<IDevice>& device) noexcept
     // Already add the device to the map, so we don't have to pass the pointer over the FreeRTOS queue
     {
         LockGuard guard(m_syncRoot);
-        m_devices.emplace(id, device);
+        m_devices.erase(id);
+        m_devices.emplace(id, DeviceEntry{ device });
     }
 
     BridgeEvent event{};
     event.Type = BridgeEvent::Type::CompleteDeviceRegistration;
     event.IdLength = std::min(id.length(), (size_t)sizeof(event.Id));
     memcpy(event.Id, id.data(), event.IdLength);
-    if (!m_eventBus.EnqueueEvent(event))
-        ESP_LOGW(TAG, "Registration of %.*s postponed until the next MQTT connect", (int)id.length(), id.data());
+    m_eventBus.EnqueueEvent(event);
 }
 
 void Processor::UnregisterDevice(std::string_view id) noexcept
@@ -86,20 +85,16 @@ void Processor::OnMqttConnected() noexcept
 
     {
         LockGuard guard(m_syncRoot);
-        while (!m_discoveryQueue.empty())
-            m_discoveryQueue.pop();
-
         if (m_devices.empty())
             return;
 
-        for (auto& [id, _] : m_devices)
-            m_discoveryQueue.emplace(id);
+        for (auto& [_, entry] : m_devices)
+            entry.discoveryPending = true;
     }
 
     BridgeEvent event{};
     event.Type = BridgeEvent::Type::PublishNextDiscovery;
-    if (!m_eventBus.EnqueueEvent(event))
-        OnPublishNextDiscovery(); // Queue full: publish inline rather than never
+    m_eventBus.EnqueueEvent(event);
 }
 
 void Processor::OnMqttData(const BridgeEvent& event) noexcept
@@ -157,39 +152,38 @@ void Processor::OnPublishNextDiscovery() noexcept
 {
     ESP_LOGI(TAG, "OnPublishNextDiscovery");
 
-    while (true)
+    bool hasMore = false;
+    std::shared_ptr<IDevice> device;
+
     {
-        bool hasMore;
-        std::string id;
-
+        LockGuard guard(m_syncRoot);
+        for (auto& [_, entry] : m_devices)
         {
-            LockGuard guard(m_syncRoot);
-            if (m_discoveryQueue.empty())
-                return;
+            if (!entry.discoveryPending)
+                continue;
 
-            id = m_discoveryQueue.front();
-            m_discoveryQueue.pop();
+            if (device)
+            {
+                hasMore = true;
+                break;
+            }
 
-            hasMore = !m_discoveryQueue.empty();
+            entry.discoveryPending = false;
+            device = entry.device;
         }
+    }
 
-        if (auto device = TryGetDeviceById(id))
-        {
-            // Idempotent; covers a device whose CompleteDeviceRegistration event was dropped
-            device->SubscribeToStateChanges();
-            PublishDeviceDiscovery(*device);
-            PublishDeviceState(*device);
-        }
+    if (device)
+    {
+        PublishDeviceDiscovery(*device);
+        PublishDeviceState(*device);
+    }
 
-        if (!hasMore)
-            return;
-
-        // Publish one device per event so other events get handled in between.
-        // We run on the event task, so this never blocks; if the queue is full, continue inline.
+    if (hasMore)
+    {
         BridgeEvent event{};
         event.Type = BridgeEvent::Type::PublishNextDiscovery;
-        if (m_eventBus.EnqueueEvent(event))
-            return;
+        m_eventBus.EnqueueEvent(event);
     }
 }
 
@@ -242,5 +236,5 @@ std::shared_ptr<IDevice> Processor::TryGetDeviceById(std::string_view id) const 
 {
     LockGuard guard(m_syncRoot);
     auto it = m_devices.find(id);
-    return it != m_devices.end() ? it->second : nullptr;
+    return it != m_devices.end() ? it->second.device : nullptr;
 }

@@ -11,17 +11,10 @@ public:
     {
     }
 
-    bool EnqueueEvent(const BridgeEvent& event) noexcept override
+    void EnqueueEvent(const BridgeEvent& event) noexcept override
     {
-        if (Full)
-            return false;
-
         m_events.push_back(event);
-        return true;
     }
-
-    // When set, EnqueueEvent behaves like a full queue and rejects every event
-    bool Full = false;
 
     // Helper methods for testing
     size_t GetEventCount() const noexcept
@@ -54,7 +47,6 @@ public:
     void ClearEvents() noexcept
     {
         m_events.clear();
-        Full = false;
     }
 
 private:

@@ -6,13 +6,9 @@ DimmerModule::DimmerModule(const Bus& bus, const uint8_t address, const uint8_t 
     : Module(bus, address, ModuleType::Dimmer)
     , m_numberOfChannels(numberOfChannels)
 {
-    m_dimmerControlPins.reserve(m_numberOfChannels);
+    m_inputPins.reserve(m_numberOfChannels);
     for (uint8_t i = 0; i < m_numberOfChannels; ++i)
-        m_dimmerControlPins.emplace_back(PinFactory::CreateInputPin<DimmerControlValue>(this));
-
-    m_inputPins.reserve(m_dimmerControlPins.size());
-    for (const auto& pin : m_dimmerControlPins)
-        m_inputPins.emplace_back(pin);
+        m_inputPins.emplace_back(PinFactory::CreateInputPin<DimmerControlValue>(this));
 }
 
 std::unique_ptr<DimmerModule> DimmerModule::CreateFromInitialData(const Bus& bus, const uint8_t address, const uint16_t initialData) noexcept
@@ -33,7 +29,7 @@ ProcessResponse DimmerModule::Process() noexcept
 
 void DimmerModule::OnPinStateChanged(const Pin& pin) noexcept
 {
-    int8_t index = FindIndex(pin, m_dimmerControlPins);
+    int8_t index = FindIndex(pin, m_inputPins);
     if (index >= 0)
         UpdateChannel(index, pin.GetStateAs<DimmerControlValue>());
 }

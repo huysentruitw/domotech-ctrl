@@ -2,6 +2,7 @@
 
 #include <FilterFactory.h>
 #include <IniReader.h>
+#include <NumberUtilities.h>
 
 #include "KeyVault.h"
 
@@ -68,14 +69,56 @@ esp_err_t known_filters_handler(httpd_req_t *req)
     return ESP_OK;
 }
 
-esp_err_t configuration_rescan_handler(httpd_req_t *req)
+esp_err_t configuration_detect_modules_handler(httpd_req_t *req)
 {
     const auto* context = (WebServerContext*)req->user_ctx;
-    const auto result = context->manager->RescanModules();
-    std::string response = "Found " + std::to_string(result.NumberOfDetectedModules) + " module(s)";
+    const auto result = context->manager->DetectModules();
+    std::string response = "Found " + std::to_string(result.NumberOfDetectedModules) + " new module(s)";
     httpd_resp_set_hdr(req, "Connection", "close");
     httpd_resp_set_type(req, "text/plain");
     httpd_resp_sendstr(req, response.c_str());
+    return ESP_OK;
+}
+
+esp_err_t configuration_forget_module_handler(httpd_req_t *req)
+{
+    const auto* context = (WebServerContext*)req->user_ctx;
+    httpd_resp_set_hdr(req, "Connection", "close");
+
+    char query[32];
+    char addressText[8];
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) != ESP_OK
+        || httpd_query_key_value(query, "address", addressText, sizeof(addressText)) != ESP_OK)
+    {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Missing address");
+        return ESP_FAIL;
+    }
+
+    const auto address = NumberUtilities::ParseInt(addressText);
+    if (!address || *address < 1 || *address > 127)
+    {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid address");
+        return ESP_FAIL;
+    }
+
+    if (!context->manager->ForgetModule((uint8_t)*address))
+    {
+        httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "Unknown module");
+        return ESP_FAIL;
+    }
+
+    httpd_resp_set_type(req, "text/plain");
+    httpd_resp_sendstr(req, "Module forgotten");
+    return ESP_OK;
+}
+
+esp_err_t configuration_forget_everything_handler(httpd_req_t *req)
+{
+    const auto* context = (WebServerContext*)req->user_ctx;
+    context->manager->ForgetEverything();
+    httpd_resp_set_hdr(req, "Connection", "close");
+    httpd_resp_set_type(req, "text/plain");
+    httpd_resp_sendstr(req, "Forgot all modules and filters");
     return ESP_OK;
 }
 
@@ -245,7 +288,7 @@ void WebServer::Start(std::string_view version, IStorage& storage, Manager& mana
     httpd_handle_t server = NULL;
 
     config.stack_size = 8192;
-    config.max_uri_handlers = 8; // Exactly the handlers registered below; raise when adding one
+    config.max_uri_handlers = 10; // Exactly the handlers registered below; raise when adding one
     config.uri_match_fn = httpd_uri_match_wildcard;
 
     if (httpd_start(&server, &config) == ESP_OK)
@@ -268,14 +311,32 @@ void WebServer::Start(std::string_view version, IStorage& storage, Manager& mana
         };
         httpd_register_uri_handler(server, &known_filters_uri);
 
-        httpd_uri_t configuration_rescan_uri =
+        httpd_uri_t configuration_detect_modules_uri =
         {
-            .uri       = "/configuration/rescan",
+            .uri       = "/configuration/detect-modules",
             .method    = HTTP_POST,
-            .handler   = configuration_rescan_handler,
+            .handler   = configuration_detect_modules_handler,
             .user_ctx  = &context,
         };
-        httpd_register_uri_handler(server, &configuration_rescan_uri);
+        httpd_register_uri_handler(server, &configuration_detect_modules_uri);
+
+        httpd_uri_t configuration_forget_module_uri =
+        {
+            .uri       = "/configuration/forget-module",
+            .method    = HTTP_POST,
+            .handler   = configuration_forget_module_handler,
+            .user_ctx  = &context,
+        };
+        httpd_register_uri_handler(server, &configuration_forget_module_uri);
+
+        httpd_uri_t configuration_forget_everything_uri =
+        {
+            .uri       = "/configuration/forget-everything",
+            .method    = HTTP_POST,
+            .handler   = configuration_forget_everything_handler,
+            .user_ctx  = &context,
+        };
+        httpd_register_uri_handler(server, &configuration_forget_everything_uri);
 
         httpd_uri_t configuration_create_filter_uri =
         {

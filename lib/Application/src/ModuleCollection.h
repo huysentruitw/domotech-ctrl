@@ -20,7 +20,9 @@ public:
     ModuleCollection(IStorage& storage, std::string_view fileName) noexcept;
 
     bool LoadFromFile(ModuleFactoryFn factory) noexcept;
-    bool Emplace(std::vector<std::unique_ptr<Module>> modules) noexcept;
+    bool Add(std::vector<std::unique_ptr<Module>> modules) noexcept;
+    bool Remove(uint8_t address) noexcept;
+    void Clear() noexcept;
 
     size_t Count() const noexcept;
     std::shared_ptr<Module> TryGetModuleByAddress(uint8_t address) const noexcept;

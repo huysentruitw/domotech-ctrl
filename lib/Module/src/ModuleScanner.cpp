@@ -12,12 +12,15 @@ ModuleScanner::ModuleScanner(Bus& bus) noexcept
 {
 }
 
-std::vector<std::unique_ptr<Module>> ModuleScanner::DetectModules() const noexcept
+std::vector<std::unique_ptr<Module>> ModuleScanner::DetectModules(FunctionRef<bool(uint8_t /*address*/)> skipAddress) const noexcept
 {
     std::vector<std::unique_ptr<Module>> foundModules;
     
     for (uint8_t address = 1; address < 128; address++)
     {
+        if (skipAddress(address))
+            continue;
+
         auto response = m_bus.Exchange(address, 0, true);
 
         if (!response.Success || !response.RespondedWithTypeAndData)

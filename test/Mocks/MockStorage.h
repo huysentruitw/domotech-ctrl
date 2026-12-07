@@ -104,6 +104,7 @@ public:
 
         // Remove old entry
         m_testFiles.erase(it);
+        return true;
     }
 
     bool EnumerateFiles(FunctionRef<bool(std::string_view)> onFile) const noexcept override

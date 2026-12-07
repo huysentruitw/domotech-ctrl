@@ -29,5 +29,5 @@ std::string FilterFactory::GetKnownFiltersIni() noexcept
     ClimateFilter().WriteDescriptor(iniWriter);
     DigitalPassthroughFilter().WriteDescriptor(iniWriter);
 
-    return iniWriter.GetContent();
+    return iniWriter.Release();
 }

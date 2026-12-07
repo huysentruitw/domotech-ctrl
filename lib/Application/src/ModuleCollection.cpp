@@ -91,7 +91,9 @@ std::shared_ptr<Module> ModuleCollection::TryGetModuleByAddress(uint8_t address)
 
 bool ModuleCollection::SaveToFile() const noexcept
 {
-    IniWriter iniWriter;
+    // Each section is at most ~70 bytes ("[Module]", the longest type name, a 3-digit address and
+    // 4 hex digits); reserving up front avoids the repeated reallocate-and-copy of a growing string
+    IniWriter iniWriter(m_modules.size() * 72);
 
     for (const auto& module : m_modules)
     {

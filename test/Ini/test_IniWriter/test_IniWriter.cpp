@@ -150,6 +150,33 @@ void test_IniWriter_ComplexDocument()
     TEST_ASSERT_EQUAL_STRING(expected, content.c_str());
 }
 
+void IniWriter_Release_MovesContentAndResets()
+{
+    // Arrange
+    IniWriter writer;
+    writer.WriteSection("A");
+    writer.WriteKeyValue("Key", "Value");
+
+    // Act
+    std::string content = writer.Release();
+
+    // Assert
+    TEST_ASSERT_EQUAL_STRING("[A]\nKey=Value\n", content.c_str());
+    TEST_ASSERT_TRUE(writer.GetContent().empty());
+
+    writer.WriteSection("B");
+    TEST_ASSERT_EQUAL_STRING("[B]\n", writer.GetContent().c_str());
+}
+
+void IniWriter_Default_DoesNotPreallocate()
+{
+    // Arrange & Act
+    IniWriter writer;
+
+    // Assert: no up-front 1 KB reservation
+    TEST_ASSERT_TRUE(writer.GetContent().capacity() < 64);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -162,5 +189,8 @@ int main(void)
     RUN_TEST(test_IniWriter_MultipleKeyValues);
     RUN_TEST(test_IniWriter_ComplexDocument);
 
+    RUN_TEST(IniWriter_Release_MovesContentAndResets);
+    RUN_TEST(IniWriter_Default_DoesNotPreallocate);
+    
     return UNITY_END();
 }

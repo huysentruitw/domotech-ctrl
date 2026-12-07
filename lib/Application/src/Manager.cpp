@@ -131,16 +131,16 @@ std::unique_ptr<Filter> Manager::CreateAndConnectFilter(std::string_view id, std
         if (remoteModule == nullptr)
             return fail(CreateFilterStatus::UnknownRemoteModule, i);
 
-        const auto& filterPins = mapping.LocalPin.Direction == PinDirection::Input ? filter->GetInputPins() : filter->GetOutputPins();
-        if (mapping.LocalPin.Index >= filterPins.size())
+        const auto filterPin = filter->GetPin(mapping.LocalPin.Direction, mapping.LocalPin.Index);
+        if (filterPin.expired())
             return fail(CreateFilterStatus::LocalPinIndexOutOfRange, i);
 
-        const auto& remotePins = mapping.RemotePin.Direction == PinDirection::Input ? remoteModule->GetInputPins() : remoteModule->GetOutputPins();
-        if (mapping.RemotePin.Index >= remotePins.size())
+        const auto remotePin = remoteModule->GetPin(mapping.RemotePin.Direction, mapping.RemotePin.Index);
+        if (remotePin.expired())
             return fail(CreateFilterStatus::RemotePinIndexOutOfRange, i);
 
-        const auto inputPin = mapping.LocalPin.Direction == PinDirection::Input ? filterPins[mapping.LocalPin.Index] : remotePins[mapping.RemotePin.Index];
-        const auto outputPin = mapping.LocalPin.Direction == PinDirection::Input ? remotePins[mapping.RemotePin.Index] : filterPins[mapping.LocalPin.Index];
+        const auto& inputPin = mapping.LocalPin.Direction == PinDirection::Input ? filterPin : remotePin;
+        const auto& outputPin = mapping.LocalPin.Direction == PinDirection::Input ? remotePin : filterPin;
 
         if (!Pin::Connect(inputPin, outputPin))
             return fail(CreateFilterStatus::PinConnectionFailed, i);

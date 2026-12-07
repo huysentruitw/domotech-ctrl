@@ -19,7 +19,6 @@ public:
 
 private:
     const uint8_t m_numberOfChannels;
-    std::vector<std::shared_ptr<Pin>> m_dimmerControlPins;
 
     void OnPinStateChanged(const Pin& pin) noexcept override;
     void UpdateChannel(const uint8_t channelIndex, const DimmerControlValue newValue) noexcept;

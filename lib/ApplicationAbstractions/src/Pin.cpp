@@ -18,6 +18,14 @@ Pin::~Pin()
             input->SetState(input->m_defaultState);
         }
     }
+
+    if (auto output = m_connectedOutputPin.lock())
+    {
+        auto& inputs = output->m_connectedInputPins;
+        inputs.erase(
+            std::remove_if(inputs.begin(), inputs.end(), [](const std::weak_ptr<Pin>& p) { return p.expired(); }),
+            inputs.end());
+    }
 }
 
 std::string_view Pin::GetName() const noexcept
@@ -126,17 +134,18 @@ bool Pin::IsConnected() const noexcept
 
 void Pin::NotifyConnectedInputPins(const PinState& newState) noexcept
 {
-    for (auto it = m_connectedInputPins.begin(); it != m_connectedInputPins.end();)
+    // Index based: an observer may connect or destroy pins while we notify, which would invalidate iterators into m_connectedInputPins
+    for (size_t i = 0; i < m_connectedInputPins.size();)
     {
-        if (auto input = it->lock())
+        if (auto input = m_connectedInputPins[i].lock())
         {
             input->SetState(newState);
-            ++it;
+            ++i;
         }
         else
         {
             // Remove expired input pointers
-            it = m_connectedInputPins.erase(it);
+            m_connectedInputPins.erase(m_connectedInputPins.begin() + i);
         }
     }
 }

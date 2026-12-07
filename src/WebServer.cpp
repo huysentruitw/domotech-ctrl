@@ -88,7 +88,7 @@ esp_err_t configuration_create_filter_handler(httpd_req_t *req)
 
     body[received] = '\0'; // Terminate
 
-    bool inFilterSection;
+    bool inFilterSection = false;
     std::string id;
     std::string type;
     std::string connections;

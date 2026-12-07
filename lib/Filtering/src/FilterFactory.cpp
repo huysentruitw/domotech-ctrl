@@ -25,7 +25,7 @@ std::string FilterFactory::GetKnownFiltersIni() noexcept
     ForEachKnownFilterIni([&](std::string_view ini)
     {
         if (!content.empty())
-            content.push_back('\n'); // Same blank line IniWriter puts between sections
+            content.push_back('\n'); // Blank line between sections
         content.append(ini);
         return true;
     });

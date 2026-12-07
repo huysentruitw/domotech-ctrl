@@ -13,7 +13,6 @@ public:
 
     void Finalize() noexcept;
 
-    // Handlers are taken by value and moved in: one std::function construction instead of two
     void OnSection(std::function<void(std::string_view /*section*/)> handler) noexcept
     {
         m_sectionHandler = std::move(handler);

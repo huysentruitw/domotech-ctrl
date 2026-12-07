@@ -92,9 +92,4 @@ extern "C" void app_main()
         manager,
         systemClock,
         wifi);
-
-    while (true)
-    {
-        vTaskDelay(pdMS_TO_TICKS(1000));
-    }
 }

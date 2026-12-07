@@ -2,6 +2,7 @@
 
 #include <functional>
 #include <string>
+#include <utility>
 
 class IniReader final
 {
@@ -12,14 +13,14 @@ public:
 
     void Finalize() noexcept;
 
-    void OnSection(const std::function<void(std::string_view /*section*/)>& handler) noexcept
+    void OnSection(std::function<void(std::string_view /*section*/)> handler) noexcept
     {
-        m_sectionHandler = handler;
+        m_sectionHandler = std::move(handler);
     }
 
-    void OnKeyValue(const std::function<void(std::string_view /*section*/, std::string_view /*key*/, std::string_view /*value*/)>& handler) noexcept
+    void OnKeyValue(std::function<void(std::string_view /*section*/, std::string_view /*key*/, std::string_view /*value*/)> handler) noexcept
     {
-        m_keyValueHandler = handler;
+        m_keyValueHandler = std::move(handler);
     }
 
 private:

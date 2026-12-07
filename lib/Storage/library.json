@@ -8,6 +8,7 @@
     "espressif32"
   ],
   "dependencies": {
+    "ApplicationAbstractions": "*",
     "Locking": "*"
   },
   "srcDir": "src",

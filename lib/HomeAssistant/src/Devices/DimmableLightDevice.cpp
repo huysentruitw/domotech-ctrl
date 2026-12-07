@@ -106,34 +106,7 @@ void DimmableLightDevice::OnPinStateChanged(const Pin& pin) noexcept
     if (!m_tap)
         return;
 
-    auto eventBus = TryGetEventBus();
-    if (!eventBus)
-        return;
-
-    std::string_view id = GetId();
-    const auto state = m_tap->GetStateAs<DimmerControlValue>();
-
-    // Emit status
-    uint8_t percentage = state.GetPercentage();
-    {
-        BridgeEvent event{};
-        event.Type = BridgeEvent::Type::PublishState;
-        event.TopicLength = snprintf(event.Topic, sizeof(event.Topic), "domo/dev/%.*s/state", (int)id.size(), id.data());
-        event.PayloadLength = snprintf(event.Payload, sizeof(event.Payload), percentage > 0 ? "ON" : "OFF");
-        event.Retain = true;
-        eventBus->EnqueueEvent(event);
-    }
-
-    // Emit brightness
-    if (percentage > 0)
-    {
-        BridgeEvent event{};
-        event.Type = BridgeEvent::Type::PublishState;
-        event.TopicLength = snprintf(event.Topic, sizeof(event.Topic), "domo/dev/%.*s/brightness", (int)id.size(), id.data());
-        event.PayloadLength = snprintf(event.Payload, sizeof(event.Payload), "%d", percentage);
-        event.Retain = true;
-        eventBus->EnqueueEvent(event);
-    }
+    EnqueuePublishState();
 }
 
 uint8_t DimmableLightDevice::ParsePercentage(std::string_view value) noexcept

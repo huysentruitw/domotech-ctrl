@@ -79,15 +79,5 @@ void LightDevice::OnPinStateChanged(const Pin& pin) noexcept
     if (!m_tap)
         return;
 
-    auto eventBus = TryGetEventBus();
-    if (!eventBus)
-        return;
-
-    std::string_view id = GetId();
-    BridgeEvent event{};
-    event.Type = BridgeEvent::Type::PublishState;
-    event.TopicLength = snprintf(event.Topic, sizeof(event.Topic), "domo/dev/%.*s/state", (int)id.length(), id.data());
-    event.PayloadLength = snprintf(event.Payload, sizeof(event.Payload), m_tap->GetStateAs<DigitalValue>() ? "ON" : "OFF");
-    event.Retain = true;
-    eventBus->EnqueueEvent(event);
+    EnqueuePublishState();
 }

@@ -1,12 +1,12 @@
 #pragma once
 
-#include <Pin.h>
+#include <cstdint>
 
-#include <cstddef>
-
+// Copied by value through the FreeRTOS event queue, so keep it small: every queue slot and every
+// event built on a stack costs sizeof(BridgeEvent).
 struct BridgeEvent
 {
-    enum class Type {
+    enum class Type : uint8_t {
         MqttConnected,
         MqttData,
         CompleteDeviceRegistration,
@@ -16,13 +16,15 @@ struct BridgeEvent
         Shutdown,
     } Type;
 
-    char Id[32];            // For CompleteDeviceRegistration, UnregisterDevice
-    size_t IdLength;        // For CompleteDeviceRegistration, UnregisterDevice
+    uint8_t IdLength;       // For CompleteDeviceRegistration, UnregisterDevice, PublishState
+    uint8_t TopicLength;    // For MqttData
+    uint8_t PayloadLength;  // For MqttData
 
-    char Topic[64];         // For MqttData & PublishState
-    size_t TopicLength;     // For MqttData & PublishState
-    char Payload[64];       // For MqttData & PublishState
-    size_t PayloadLength;   // For MqttData & PublishState
+    union
+    {
+        char Id[32];        // For CompleteDeviceRegistration, UnregisterDevice, PublishState
+        char Topic[64];     // For MqttData
+    };
 
-    bool Retain;            // For PublishState
+    char Payload[16];       // For MqttData (device commands are short: ON, CLOSE, 100, ...)
 };

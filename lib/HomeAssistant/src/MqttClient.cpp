@@ -74,10 +74,17 @@ void MqttClient::ForwardEvent(esp_mqtt_event_handle_t handle) noexcept
             break;
 
         case MQTT_EVENT_DATA:
+            // Drop messages that don't fit instead of truncating them into a different command
+            if ((size_t)handle->topic_len > sizeof(event.Topic) || (size_t)handle->data_len > sizeof(event.Payload))
+            {
+                ESP_LOGW(TAG, "Ignoring MQTT message with oversized topic or payload");
+                break;
+            }
+
             event.Type = BridgeEvent::Type::MqttData;
-            event.TopicLength = std::min((size_t)handle->topic_len, (size_t)sizeof(event.Topic));
+            event.TopicLength = static_cast<uint8_t>(handle->topic_len);
             memcpy(event.Topic, handle->topic, event.TopicLength);
-            event.PayloadLength = std::min((size_t)handle->data_len, (size_t)sizeof(event.Payload));
+            event.PayloadLength = static_cast<uint8_t>(handle->data_len);
             memcpy(event.Payload, handle->data, event.PayloadLength);
             m_eventBus.EnqueueEvent(event);
             break;

@@ -192,25 +192,42 @@ void Processor_ProcessPublishState_PublishesToMqtt()
 {
     // Arrange
     Processor processor(mockMqttClient, mockEventBus, mockGraph);
+    processor.RegisterDevice(std::make_shared<MockDevice>("lamp"));
     mockMqttClient.ClearAll();
 
     BridgeEvent stateEvent{};
     stateEvent.Type = BridgeEvent::Type::PublishState;
-    std::strcpy(stateEvent.Topic, "domo/dev/lamp/state");
-    stateEvent.TopicLength = 19;
-    std::strcpy(stateEvent.Payload, "OFF");
-    stateEvent.PayloadLength = 3;
-    stateEvent.Retain = true;
+    std::strcpy(stateEvent.Id, "lamp");
+    stateEvent.IdLength = 4;
+
+    // Act
+    processor.Process(stateEvent);
+
+    // Assert: the state messages are built by the device itself
+    TEST_ASSERT_EQUAL(1, mockMqttClient.GetPublicationCount());
+    const auto& pub = mockMqttClient.GetPublicationAt(0);
+    TEST_ASSERT_EQUAL_STRING("domo/dev/lamp/state", pub.topic.c_str());
+    TEST_ASSERT_EQUAL_STRING("ON", pub.payload.c_str());
+    TEST_ASSERT_TRUE(pub.retain);
+}
+
+// Test: PublishState of an unknown device publishes nothing
+void Processor_ProcessPublishState_UnknownDevice_PublishesNothing()
+{
+    // Arrange
+    Processor processor(mockMqttClient, mockEventBus, mockGraph);
+    mockMqttClient.ClearAll();
+
+    BridgeEvent stateEvent{};
+    stateEvent.Type = BridgeEvent::Type::PublishState;
+    std::strcpy(stateEvent.Id, "lamp");
+    stateEvent.IdLength = 4;
 
     // Act
     processor.Process(stateEvent);
 
     // Assert
-    TEST_ASSERT_EQUAL(1, mockMqttClient.GetPublicationCount());
-    const auto& pub = mockMqttClient.GetPublicationAt(0);
-    TEST_ASSERT_EQUAL_STRING("domo/dev/lamp/state", pub.topic.c_str());
-    TEST_ASSERT_EQUAL_STRING("OFF", pub.payload.c_str());
-    TEST_ASSERT_TRUE(pub.retain);
+    TEST_ASSERT_EQUAL(0, mockMqttClient.GetPublicationCount());
 }
 
 // Test: Process UnregisterDevice removes device and publishes removal
@@ -465,6 +482,28 @@ void Processor_RegistrationAndDiscovery_TouchDeviceWithGraphLocked()
     TEST_ASSERT_TRUE(mockMqttClient.HasPublicationWithTopic("domo/dev/lamp/state"));
 }
 
+// Test: PublishState builds the state messages with the graph locked
+void Processor_ProcessPublishState_BuildsStatesWithGraphLocked()
+{
+    // Arrange
+    Processor processor(mockMqttClient, mockEventBus, mockGraph);
+    auto device = std::make_shared<GraphCheckingDevice>("lamp", mockGraph);
+    processor.RegisterDevice(device);
+    mockMqttClient.ClearAll();
+
+    BridgeEvent stateEvent{};
+    stateEvent.Type = BridgeEvent::Type::PublishState;
+    std::strcpy(stateEvent.Id, "lamp");
+    stateEvent.IdLength = 4;
+
+    // Act
+    processor.Process(stateEvent);
+
+    // Assert
+    TEST_ASSERT_TRUE(device->AllCallsLocked);
+    TEST_ASSERT_TRUE(mockMqttClient.HasPublicationWithTopic("domo/dev/lamp/state"));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -478,6 +517,7 @@ int main(void)
     RUN_TEST(Processor_ProcessMqttData_IgnoresWrongPrefix);
     RUN_TEST(Processor_ProcessMqttData_IgnoresNoSubtopic);
     RUN_TEST(Processor_ProcessPublishState_PublishesToMqtt);
+    RUN_TEST(Processor_ProcessPublishState_UnknownDevice_PublishesNothing);
     RUN_TEST(Processor_ProcessUnregisterDevice_RemovesDeviceAndPublishes);
     RUN_TEST(Processor_ProcessPublishNextDiscovery_PublishesDiscovery);
     RUN_TEST(Processor_ProcessPublishNextDiscovery_Multiple_EnqueuesMoreEvents);
@@ -486,6 +526,7 @@ int main(void)
     RUN_TEST(Processor_ProcessPublishNextDiscovery_PublishesEachDeviceOnce);
     RUN_TEST(Processor_ProcessMqttData_RunsCommandWithGraphLocked);
     RUN_TEST(Processor_RegistrationAndDiscovery_TouchDeviceWithGraphLocked);
+    RUN_TEST(Processor_ProcessPublishState_BuildsStatesWithGraphLocked);
 
     return UNITY_END();
 }

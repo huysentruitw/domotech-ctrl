@@ -1,9 +1,9 @@
 #include "IniWriter.h"
 
-IniWriter::IniWriter(size_t reserve) noexcept
+IniWriter::IniWriter() noexcept
 {
-    if (reserve > 0)
-        m_content.reserve(reserve);
+    // Reserve some space to avoid reallocations
+    m_content.reserve(1024);
 }
 
 void IniWriter::WriteSection(std::string_view section) noexcept
@@ -39,6 +39,8 @@ const std::string& IniWriter::GetContent() const noexcept
 
 std::string IniWriter::Release() noexcept
 {
+    std::string content = std::move(m_content);
+    m_content.clear();
     m_isFirstSection = true;
-    return std::move(m_content);
+    return content;
 }

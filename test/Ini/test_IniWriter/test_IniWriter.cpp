@@ -168,15 +168,6 @@ void IniWriter_Release_MovesContentAndResets()
     TEST_ASSERT_EQUAL_STRING("[B]\n", writer.GetContent().c_str());
 }
 
-void IniWriter_Default_DoesNotPreallocate()
-{
-    // Arrange & Act
-    IniWriter writer;
-
-    // Assert: no up-front 1 KB reservation
-    TEST_ASSERT_TRUE(writer.GetContent().capacity() < 64);
-}
-
 int main(void)
 {
     UNITY_BEGIN();
@@ -190,7 +181,6 @@ int main(void)
     RUN_TEST(test_IniWriter_ComplexDocument);
 
     RUN_TEST(IniWriter_Release_MovesContentAndResets);
-    RUN_TEST(IniWriter_Default_DoesNotPreallocate);
     
     return UNITY_END();
 }

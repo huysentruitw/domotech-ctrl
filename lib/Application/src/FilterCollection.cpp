@@ -137,17 +137,13 @@ bool FilterCollection::SaveToFile() const noexcept
 
 bool FilterCollection::AppendFilterToFile(std::string_view fileName, const Filter& filter, std::string_view connections) const noexcept
 {
-    const auto& id = filter.GetId();
-    const auto typeName = GetFilterTypeName(filter.GetType());
-
-    // Exact size: "[Filter]\n" "Id=..\n" "Type=..\n" "Connections=..\n" "\n"
-    IniWriter iniWriter(9 + 4 + id.size() + 6 + typeName.size() + 13 + connections.size() + 1);
+    IniWriter iniWriter;
     iniWriter.WriteSection("Filter");
-    iniWriter.WriteKeyValue("Id", id);
-    iniWriter.WriteKeyValue("Type", typeName);
+    iniWriter.WriteKeyValue("Id", filter.GetId());
+    iniWriter.WriteKeyValue("Type", GetFilterTypeName(filter.GetType()));
     iniWriter.WriteKeyValue("Connections", connections);
 
-    std::string content = iniWriter.Release(); // Move, don't copy
-    content.push_back('\n'); // Separates this section from the next appended one
+    std::string content = iniWriter.Release();
+    content.push_back('\n');
     return m_storage.AppendFile(fileName, content);
 }

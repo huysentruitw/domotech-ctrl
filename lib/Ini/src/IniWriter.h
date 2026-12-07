@@ -5,8 +5,7 @@
 class IniWriter final
 {
 public:
-    // reserve: expected content size, to avoid reallocations when it is known up front
-    explicit IniWriter(size_t reserve = 0) noexcept;
+    IniWriter() noexcept;
 
     void WriteSection(std::string_view section) noexcept;
     void WriteKeyValue(std::string_view key, std::string_view value) noexcept;
@@ -14,7 +13,6 @@ public:
 
     const std::string& GetContent() const noexcept;
 
-    // Moves the content out (no copy); the writer is empty afterwards
     std::string Release() noexcept;
 
 private:

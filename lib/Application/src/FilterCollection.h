@@ -4,12 +4,14 @@
 #include <IStorage.h>
 #include <StringHash.h>
 
+#include <FunctionRef.h>
+
 #include <functional>
 #include <memory>
 #include <string>
 #include <unordered_map>
 
-using FilterFactoryFn = std::function<std::unique_ptr<Filter>(std::string_view id, std::string_view typeName, std::string_view connections)>;
+using FilterFactoryFn = FunctionRef<std::unique_ptr<Filter>(std::string_view id, std::string_view typeName, std::string_view connections)>;
 
 class FilterCollection final
 {
@@ -35,7 +37,7 @@ private:
 public:
     FilterCollection(IStorage& storage, std::string_view fileName) noexcept;
 
-    bool LoadFromFile(const FilterFactoryFn& factory) noexcept;
+    bool LoadFromFile(FilterFactoryFn factory) noexcept;
     bool Clear() noexcept;
 
     std::shared_ptr<Filter> AddFilter(std::unique_ptr<Filter> filter, std::string_view connections) noexcept;

@@ -52,7 +52,7 @@ void Processor_UnregisterDevice_EnqueuesUnregisterDeviceEvent()
     TEST_ASSERT_EQUAL(1, mockEventBus.GetEventCount());
     const auto& event = mockEventBus.GetLastEvent();
     TEST_ASSERT_EQUAL(BridgeEvent::Type::UnregisterDevice, event.Type);
-TEST_ASSERT_EQUAL_STRING("homeassistant/switch/test-device-1/config", event.Topic);
+    TEST_ASSERT_EQUAL_STRING("homeassistant/switch/test-device-1/config", event.Topic);
 }
 
 // Test: UnregisterDevice of an unknown device does nothing
@@ -110,8 +110,7 @@ void Processor_RegisterDevice_SameId_ReplacesDevice()
     TEST_ASSERT_EQUAL(1, newDevice->GetProcessCommandCount());
 }
 
-// Test: unregistering then registering the same id keeps the new device,
-// even though the UnregisterDevice event is processed afterwards
+// Test: unregistering then registering the same id keeps the new device, even though the UnregisterDevice event is processed afterwards
 void Processor_UnregisterThenRegister_SameId_KeepsNewDevice()
 {
     // Arrange

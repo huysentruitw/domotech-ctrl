@@ -242,10 +242,8 @@ int main()
     RUN_TEST(FilterCollection_Clear_RemovesAllFilters);
     RUN_TEST(FilterCollection_Iterator_IteratesAllFilters);
     RUN_TEST(FilterCollection_AddFilter_ReturnsSharedPointer);
-
     RUN_TEST(FilterCollection_RemoveFiltersConnectedTo_RemovesOnlyConnectedFilters);
     RUN_TEST(FilterCollection_RemoveFiltersConnectedTo_NoMatch_RemovesNothing);
-    
     RUN_TEST(FilterCollection_RemoveFiltersConnectedTo_LastFilter_RemovesFile);
     
     return UNITY_END();

@@ -7,9 +7,10 @@
 class MockDevice : public IDevice
 {
 public:
-    MockDevice(std::string_view id = "test-device") noexcept
+    MockDevice(std::string_view id = "test-device", std::string_view component = "switch") noexcept
         : m_id(id)
-        , m_subscribeToStateChangesCount(0)
+        , m_component(component)
+, m_subscribeToStateChangesCount(0)
         , m_processCommandCount(0)
         , m_lastCommand("")
         , m_lastSubtopic("")
@@ -23,7 +24,7 @@ public:
 
     bool BuildDiscoveryTopic(char* buffer, size_t bufferLength) const noexcept override
     {
-        const std::string topic = "homeassistant/switch/" + m_id + "/config";
+        const std::string topic = "homeassistant/" + m_component + "/" + m_id + "/config";
         if (topic.length() >= bufferLength)
             return false;
         std::strcpy(buffer, topic.c_str());
@@ -88,7 +89,8 @@ public:
 
 private:
     std::string m_id;
-    int m_subscribeToStateChangesCount;
+    std::string m_component;
+int m_subscribeToStateChangesCount;
     int m_processCommandCount;
     std::string m_lastCommand;
     std::string m_lastSubtopic;

@@ -158,9 +158,21 @@ void Processor::OnCompleteDeviceRegistration(const BridgeEvent& event) noexcept
 void Processor::OnUnregisterDevice(const BridgeEvent& event) noexcept
 {
     std::string_view id(event.Id, event.IdLength);
+    std::string_view topic(event.Topic, event.TopicLength);
     ESP_LOGI(TAG, "OnUnregisterDevice (Id: %.*s)", (int)id.length(), id.data());
 
-    // The device was already removed by UnregisterDevice; clear its retained discovery config
+    // The device was already removed by UnregisterDevice. If a new device was registered under the
+    // same id since, and it announces itself on the same discovery topic, don't clear that topic:
+    // its CompleteDeviceRegistration (queued behind this event) or a discovery run then updates the
+    // HA entity in place, instead of HA deleting the entity and creating it again.
+    if (auto device = TryGetDeviceById(id))
+    {
+        char currentTopic[sizeof(event.Topic)];
+        if (device->BuildDiscoveryTopic(currentTopic, sizeof(currentTopic)) && topic == currentTopic)
+            return;
+    }
+
+    // Clearing the discovery config tells HA to remove the entity
     m_mqttClient.Publish(event.Topic, "", true);
 }
 

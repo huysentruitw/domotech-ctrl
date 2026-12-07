@@ -23,6 +23,8 @@ Manager::Manager(IStorage& storage, IBridge& bridge) noexcept
 
 void Manager::Start() noexcept
 {
+    LockGuard guard(m_syncRoot);
+
     m_busDriver.Init();
 
     m_modules.LoadFromFile(
@@ -40,6 +42,12 @@ void Manager::Start() noexcept
 
     for (auto& filter : m_filters)
         m_bridge.RegisterAsDevice(filter);
+}
+
+void Manager::RunWithGraphLocked(FunctionRef<void()> action) noexcept
+{
+    LockGuard guard(m_syncRoot);
+    action();
 }
 
 void Manager::ProcessNext() noexcept

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <IGraphAccess.h>
 #include <Lock.h>
 
 #include "BridgeEvent.h"
@@ -15,7 +16,7 @@
 class Processor final : public IEventProcessor
 {
 public:
-    Processor(IMqttClient& mqttClient, IEventBus& eventBus) noexcept;
+    Processor(IMqttClient& mqttClient, IEventBus& eventBus, IGraphAccess& graph) noexcept;
 
     void RegisterDevice(const std::shared_ptr<IDevice>& device) noexcept;
     void UnregisterDevice(std::string_view id) noexcept;
@@ -26,6 +27,7 @@ private:
     const Lock m_syncRoot;
     IMqttClient& m_mqttClient;
     IEventBus& m_eventBus;
+    IGraphAccess& m_graph;
 
     struct DeviceEntry
     {
@@ -43,9 +45,11 @@ private:
     void OnPublishState(const BridgeEvent& event) noexcept;
     void OnShutdown() noexcept;
 
+    void PublishDevice(std::shared_ptr<IDevice> device, bool subscribe) noexcept;
     void PublishDeviceDiscovery(const IDevice& device) noexcept;
     void PublishDeviceRemoval(const IDevice& device) noexcept;
-    void PublishDeviceState(const IDevice& device) noexcept;
+    void PublishStates(const StateMessageList& states) noexcept;
+    void ReleaseDevice(std::shared_ptr<IDevice>& device) noexcept;
 
     std::shared_ptr<IDevice> TryGetDeviceById(std::string_view id) const noexcept;
 };

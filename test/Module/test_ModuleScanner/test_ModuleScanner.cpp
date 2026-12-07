@@ -211,7 +211,6 @@ int main()
     RUN_TEST(ModuleScanner_DetectModules_OneModuleFound);
     RUN_TEST(ModuleScanner_DetectModules_MultipleModulesFound);
     RUN_TEST(ModuleScanner_DetectModules_UnknownModuleTypeSkipped);
-    
     RUN_TEST(ModuleScanner_DetectModules_SkipsKnownAddresses);
     
     return UNITY_END();

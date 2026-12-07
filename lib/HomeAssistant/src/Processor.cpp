@@ -44,7 +44,7 @@ void Processor::UnregisterDevice(std::string_view id) noexcept
     BridgeEvent event{};
     event.Type = BridgeEvent::Type::UnregisterDevice;
 
-std::shared_ptr<IDevice> device;
+    std::shared_ptr<IDevice> device;
     {
         LockGuard guard(m_syncRoot);
         const auto it = m_devices.find(id);

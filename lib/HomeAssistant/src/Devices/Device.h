@@ -58,9 +58,12 @@ protected:
         return m_filter.lock();
     }
 
-    std::shared_ptr<IEventBus> TryGetEventBus() const noexcept
+    void EnqueuePublishState() const noexcept
     {
-        return m_eventBus.lock();
+        if (auto eventBus = m_eventBus.lock())
+        {
+            eventBus->EnqueueEvent(BridgeEvent::PublishState(m_id));
+        }
     }
 
 private:

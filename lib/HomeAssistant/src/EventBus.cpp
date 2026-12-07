@@ -8,31 +8,32 @@
 #define TAG "HA_LOOP"
 
 EventBus::EventBus() noexcept
+    : m_queue(20)
 {
-    m_queue = xQueueCreate(20, sizeof(BridgeEvent));
 }
 
 EventBus::~EventBus() noexcept
 {
     BridgeEvent event{};
     event.Type = BridgeEvent::Type::Shutdown;
-    xQueueSend(m_queue, &event, 0);
+    EnqueueEvent(event);
     vTaskDelay(pdMS_TO_TICKS(10));
-
-    vQueueDelete(m_queue);
-    m_queue = nullptr;
 }
 
 void EventBus::Start(std::shared_ptr<IEventProcessor> eventProcessor) noexcept
 {
     m_eventProcessor = eventProcessor;
-    xTaskCreate(&EventBus::TaskEntry, TAG, 4096, this, 5, NULL);
+    xTaskCreate(&EventBus::TaskEntry, TAG, 4096, this, 5, &m_task);
 }
 
 void EventBus::EnqueueEvent(const BridgeEvent& event) noexcept
 {
-    ESP_LOGI(TAG, "EnqueueEvent (Type: %d)", event.Type);
-    xQueueSend(m_queue, &event, portMAX_DELAY);
+    ESP_LOGI(TAG, "EnqueueEvent (Type: %d)", (int)event.Type);
+
+    m_queue.Push(event);
+
+    if (m_task)
+        xTaskNotifyGive(m_task);
 }
 
 void EventBus::TaskEntry(void* arg) noexcept
@@ -49,16 +50,19 @@ void EventBus::Task() noexcept
     ESP_LOGI(TAG, "Started");
     while (true)
     {
-        xQueueReceive(m_queue, &event, portMAX_DELAY);
-
-        if (auto eventProcessor = m_eventProcessor.lock())
-            eventProcessor->Process(event);
-
-        if (event.Type == BridgeEvent::Type::Shutdown)
+        while (m_queue.TryPop(event))
         {
-            ESP_LOGI(TAG, "Shutdown");
-            break;
+            if (auto eventProcessor = m_eventProcessor.lock())
+                eventProcessor->Process(event);
+
+            if (event.Type == BridgeEvent::Type::Shutdown)
+            {
+                ESP_LOGI(TAG, "Shutdown");
+                return;
+            }
         }
+
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
     }
 }
 

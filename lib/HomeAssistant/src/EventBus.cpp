@@ -3,14 +3,12 @@
 #include "EventBus.h"
 #include "Processor.h"
 
-#include <LockGuard.h>
-
 #include "esp_log.h"
 
 #define TAG "HA_LOOP"
 
 EventBus::EventBus() noexcept
-    : m_events(20)
+    : m_queue(20)
 {
 }
 
@@ -32,21 +30,10 @@ void EventBus::EnqueueEvent(const BridgeEvent& event) noexcept
 {
     ESP_LOGI(TAG, "EnqueueEvent (Type: %d)", (int)event.Type);
 
-    TaskHandle_t task;
-    {
-        LockGuard guard(m_syncRoot);
-        m_events.Push(event);
-        task = m_task;
-    }
+    m_queue.Push(event);
 
-    if (task)
-        xTaskNotifyGive(task);
-}
-
-bool EventBus::TryDequeueEvent(BridgeEvent& event) noexcept
-{
-    LockGuard guard(m_syncRoot);
-    return m_events.TryPop(event);
+    if (m_task)
+        xTaskNotifyGive(m_task);
 }
 
 void EventBus::TaskEntry(void* arg) noexcept
@@ -63,7 +50,7 @@ void EventBus::Task() noexcept
     ESP_LOGI(TAG, "Started");
     while (true)
     {
-        while (TryDequeueEvent(event))
+        while (m_queue.TryPop(event))
         {
             if (auto eventProcessor = m_eventProcessor.lock())
                 eventProcessor->Process(event);

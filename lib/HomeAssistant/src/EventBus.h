@@ -7,8 +7,6 @@
 
 #include "EventQueue.h"
 
-#include <Lock.h>
-
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -25,12 +23,9 @@ public:
     void EnqueueEvent(const BridgeEvent& event) noexcept override;
 
 private:
-    const Lock m_syncRoot;
-    EventQueue m_events;
+    EventQueue m_queue;
     TaskHandle_t m_task = nullptr;
     std::weak_ptr<IEventProcessor> m_eventProcessor;
-
-    bool TryDequeueEvent(BridgeEvent& event) noexcept;
 
     static void TaskEntry(void* arg) noexcept;
     void Task() noexcept;

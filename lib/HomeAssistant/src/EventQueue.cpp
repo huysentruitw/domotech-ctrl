@@ -1,5 +1,7 @@
 #include "EventQueue.h"
 
+#include <LockGuard.h>
+
 EventQueue::EventQueue(size_t initialCapacity) noexcept
     : m_events(initialCapacity > 0 ? initialCapacity : 1)
 {
@@ -7,6 +9,8 @@ EventQueue::EventQueue(size_t initialCapacity) noexcept
 
 void EventQueue::Push(const BridgeEvent& event) noexcept
 {
+    LockGuard guard(m_syncRoot);
+
     if (m_count == m_events.size())
         Grow();
 
@@ -16,6 +20,8 @@ void EventQueue::Push(const BridgeEvent& event) noexcept
 
 bool EventQueue::TryPop(BridgeEvent& event) noexcept
 {
+    LockGuard guard(m_syncRoot);
+
     if (m_count == 0)
         return false;
 
@@ -23,6 +29,18 @@ bool EventQueue::TryPop(BridgeEvent& event) noexcept
     m_head = (m_head + 1) % m_events.size();
     m_count--;
     return true;
+}
+
+size_t EventQueue::Count() const noexcept
+{
+    LockGuard guard(m_syncRoot);
+    return m_count;
+}
+
+size_t EventQueue::Capacity() const noexcept
+{
+    LockGuard guard(m_syncRoot);
+    return m_events.size();
 }
 
 void EventQueue::Grow() noexcept

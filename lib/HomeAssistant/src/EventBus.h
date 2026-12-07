@@ -5,7 +5,10 @@
 
 #ifndef NATIVE_BUILD
 
+#include "EventQueue.h"
+
 #include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 class EventBus final : public IEventBus
 {
@@ -20,7 +23,8 @@ public:
     void EnqueueEvent(const BridgeEvent& event) noexcept override;
 
 private:
-    QueueHandle_t m_queue = nullptr;
+    EventQueue m_queue;
+    TaskHandle_t m_task = nullptr;
     std::weak_ptr<IEventProcessor> m_eventProcessor;
 
     static void TaskEntry(void* arg) noexcept;

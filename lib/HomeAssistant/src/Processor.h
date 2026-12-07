@@ -1,7 +1,6 @@
 #pragma once
 
 #include <Lock.h>
-#include <StringHash.h>
 
 #include "BridgeEvent.h"
 #include "Devices/Device.h"
@@ -10,7 +9,7 @@
 #include "IMqttClient.h"
 
 #include <memory>
-#include <queue>
+#include <string_view>
 #include <unordered_map>
 
 class Processor final : public IEventProcessor
@@ -27,8 +26,14 @@ private:
     const Lock m_syncRoot;
     IMqttClient& m_mqttClient;
     IEventBus& m_eventBus;
-    std::unordered_map<std::string, std::shared_ptr<IDevice>, StringHash, std::equal_to<>> m_devices;
-    std::queue<std::string> m_discoveryQueue;
+
+    struct DeviceEntry
+    {
+        std::shared_ptr<IDevice> device;
+        bool discoveryPending = false;
+    };
+
+    std::unordered_map<std::string_view, DeviceEntry> m_devices;
 
     void OnMqttConnected() noexcept;
     void OnMqttData(const BridgeEvent& event) noexcept;

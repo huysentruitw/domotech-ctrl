@@ -27,7 +27,8 @@ void Processor::RegisterDevice(const std::shared_ptr<IDevice>& device) noexcept
     // Already add the device to the map, so we don't have to pass the pointer over the FreeRTOS queue
     {
         LockGuard guard(m_syncRoot);
-        m_devices.emplace(id, device);
+        m_devices.erase(id);
+        m_devices.emplace(id, DeviceEntry{ device });
     }
 
     BridgeEvent event{};
@@ -84,14 +85,11 @@ void Processor::OnMqttConnected() noexcept
 
     {
         LockGuard guard(m_syncRoot);
-        while (!m_discoveryQueue.empty())
-            m_discoveryQueue.pop();
-
         if (m_devices.empty())
             return;
 
-        for (auto& [id, _] : m_devices)
-            m_discoveryQueue.emplace(id);
+        for (auto& [_, entry] : m_devices)
+            entry.discoveryPending = true;
     }
 
     BridgeEvent event{};
@@ -154,21 +152,28 @@ void Processor::OnPublishNextDiscovery() noexcept
 {
     ESP_LOGI(TAG, "OnPublishNextDiscovery");
 
-    bool hasMore;
-    std::string id;
+    bool hasMore = false;
+    std::shared_ptr<IDevice> device;
 
     {
         LockGuard guard(m_syncRoot);
-        if (m_discoveryQueue.empty())
-            return;
+        for (auto& [_, entry] : m_devices)
+        {
+            if (!entry.discoveryPending)
+                continue;
 
-        id = m_discoveryQueue.front();
-        m_discoveryQueue.pop();
+            if (device)
+            {
+                hasMore = true;
+                break;
+            }
 
-        hasMore = !m_discoveryQueue.empty();
+            entry.discoveryPending = false;
+            device = entry.device;
+        }
     }
 
-    if (auto device = TryGetDeviceById(id))
+    if (device)
     {
         PublishDeviceDiscovery(*device);
         PublishDeviceState(*device);
@@ -231,5 +236,5 @@ std::shared_ptr<IDevice> Processor::TryGetDeviceById(std::string_view id) const 
 {
     LockGuard guard(m_syncRoot);
     auto it = m_devices.find(id);
-    return it != m_devices.end() ? it->second : nullptr;
+    return it != m_devices.end() ? it->second.device : nullptr;
 }

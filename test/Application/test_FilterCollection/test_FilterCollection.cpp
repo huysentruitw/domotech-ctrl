@@ -188,13 +188,14 @@ void FilterCollection_RemoveFiltersConnectedTo_RemovesOnlyConnectedFilters()
     TEST_ASSERT_NOT_NULL(collection.TryGetFilterById("filter3").get());
 
     FilterCollection reloaded(storage, "filters.ini");
-    reloaded.LoadFromFile([](std::string_view id, std::string_view, std::string_view) -> std::unique_ptr<Filter>
+    std::vector<std::string> loaded;
+    reloaded.LoadFromFile([&](std::string_view id, std::string_view, std::string_view connections) -> std::unique_ptr<Filter>
     {
+        loaded.push_back(std::string(id) + "|" + std::string(connections));
         return std::make_unique<MockFilter>(id);
     });
-    TEST_ASSERT_NULL(reloaded.TryGetFilterById("filter1").get());
-    TEST_ASSERT_NULL(reloaded.TryGetFilterById("filter2").get());
-    TEST_ASSERT_NOT_NULL(reloaded.TryGetFilterById("filter3").get());
+    TEST_ASSERT_EQUAL(1, loaded.size());
+    TEST_ASSERT_EQUAL_STRING("filter3|I0=A13:O1", loaded[0].c_str());
 }
 
 void FilterCollection_RemoveFiltersConnectedTo_NoMatch_RemovesNothing()
@@ -229,6 +230,63 @@ void FilterCollection_RemoveFiltersConnectedTo_LastFilter_RemovesFile()
     }));
 }
 
+void FilterCollection_RemoveFilter_RemovesFromMemoryAndFile()
+{
+    // Arrange
+    MockStorage storage;
+    FilterCollection collection(storage, "filters.ini");
+    collection.AddFilter(std::make_unique<MockFilter>("one"), "I0=A1:O0");
+    collection.AddFilter(std::make_unique<MockFilter>("two"), "I0=A2:O1");
+    collection.AddFilter(std::make_unique<MockFilter>("three"), "I0=A3:O2");
+
+    // Act
+    const bool removed = collection.RemoveFilter("two");
+
+    // Assert
+    TEST_ASSERT_TRUE(removed);
+    TEST_ASSERT_NULL(collection.TryGetFilterById("two").get());
+    TEST_ASSERT_NOT_NULL(collection.TryGetFilterById("one").get());
+
+    FilterCollection reloaded(storage, "filters.ini");
+    std::vector<std::string> loaded;
+    reloaded.LoadFromFile([&](std::string_view id, std::string_view typeName, std::string_view connections)
+    {
+        loaded.push_back(std::string(id) + "|" + std::string(typeName) + "|" + std::string(connections));
+        return std::unique_ptr<Filter>(std::make_unique<MockFilter>(id));
+    });
+
+    TEST_ASSERT_EQUAL(2, loaded.size());
+    TEST_ASSERT_EQUAL_STRING("one|Switch|I0=A1:O0", loaded[0].c_str());
+    TEST_ASSERT_EQUAL_STRING("three|Switch|I0=A3:O2", loaded[1].c_str());
+    TEST_ASSERT_NOT_NULL(reloaded.TryGetFilterById("three").get());
+}
+
+void FilterCollection_RemoveFilter_LastFilter_RemovesFile()
+{
+    // Arrange
+    MockStorage storage;
+    FilterCollection collection(storage, "filters.ini");
+    collection.AddFilter(std::make_unique<MockFilter>("only"), "I0=A1:O0");
+
+    // Act
+    const bool removed = collection.RemoveFilter("only");
+
+    // Assert
+    TEST_ASSERT_TRUE(removed);
+    FilterCollection reloaded(storage, "filters.ini");
+    TEST_ASSERT_FALSE(reloaded.LoadFromFile([](std::string_view, std::string_view, std::string_view) { return std::unique_ptr<Filter>(); }));
+}
+
+void FilterCollection_RemoveFilter_Unknown_ReturnsFalse()
+{
+    // Arrange
+    MockStorage storage;
+    FilterCollection collection(storage, "filters.ini");
+
+    // Act & Assert
+    TEST_ASSERT_FALSE(collection.RemoveFilter("missing"));
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -245,6 +303,9 @@ int main()
     RUN_TEST(FilterCollection_RemoveFiltersConnectedTo_RemovesOnlyConnectedFilters);
     RUN_TEST(FilterCollection_RemoveFiltersConnectedTo_NoMatch_RemovesNothing);
     RUN_TEST(FilterCollection_RemoveFiltersConnectedTo_LastFilter_RemovesFile);
+    RUN_TEST(FilterCollection_RemoveFilter_RemovesFromMemoryAndFile);
+    RUN_TEST(FilterCollection_RemoveFilter_LastFilter_RemovesFile);
+    RUN_TEST(FilterCollection_RemoveFilter_Unknown_ReturnsFalse);
     
     return UNITY_END();
 }

@@ -5,9 +5,11 @@
 #include "../../Mocks/MockEventBus.h"
 #include "../../Mocks/MockMqttClient.h"
 #include "../../Mocks/MockDevice.h"
+#include "../../Mocks/MockGraphAccess.h"
 
 static MockMqttClient mockMqttClient;
 static MockEventBus mockEventBus;
+static MockGraphAccess mockGraph;
 
 void setUp(void)
 {
@@ -24,7 +26,7 @@ void tearDown(void)
 void Processor_RegisterDevice_EnqueuesCompleteDeviceRegistrationEvent()
 {
     // Arrange
-    Processor processor(mockMqttClient, mockEventBus);
+    Processor processor(mockMqttClient, mockEventBus, mockGraph);
     auto device = std::make_shared<MockDevice>("test-device-1");
 
     // Act
@@ -41,7 +43,7 @@ void Processor_RegisterDevice_EnqueuesCompleteDeviceRegistrationEvent()
 void Processor_UnregisterDevice_EnqueuesUnregisterDeviceEvent()
 {
     // Arrange
-    Processor processor(mockMqttClient, mockEventBus);
+    Processor processor(mockMqttClient, mockEventBus, mockGraph);
 
     // Act
     processor.UnregisterDevice("test-device-1");
@@ -57,7 +59,7 @@ void Processor_UnregisterDevice_EnqueuesUnregisterDeviceEvent()
 void Processor_ProcessMqttConnected_SubscribesToTopic()
 {
     // Arrange
-    Processor processor(mockMqttClient, mockEventBus);
+    Processor processor(mockMqttClient, mockEventBus, mockGraph);
     BridgeEvent event{};
     event.Type = BridgeEvent::Type::MqttConnected;
 
@@ -73,7 +75,7 @@ void Processor_ProcessMqttConnected_SubscribesToTopic()
 void Processor_ProcessMqttConnected_WithRegisteredDevices_EnqueuesDiscovery()
 {
     // Arrange
-    Processor processor(mockMqttClient, mockEventBus);
+    Processor processor(mockMqttClient, mockEventBus, mockGraph);
     auto device = std::make_shared<MockDevice>("device-1");
     processor.RegisterDevice(device);
     mockEventBus.ClearEvents();
@@ -93,7 +95,7 @@ void Processor_ProcessMqttConnected_WithRegisteredDevices_EnqueuesDiscovery()
 void Processor_ProcessCompleteDeviceRegistration_PublishesDiscoveryAndState()
 {
     // Arrange
-    Processor processor(mockMqttClient, mockEventBus);
+    Processor processor(mockMqttClient, mockEventBus, mockGraph);
     auto device = std::make_shared<MockDevice>("device-1");
     processor.RegisterDevice(device);
     
@@ -123,7 +125,7 @@ void Processor_ProcessCompleteDeviceRegistration_PublishesDiscoveryAndState()
 void Processor_ProcessMqttData_RoutesCommandToDevice()
 {
     // Arrange
-    Processor processor(mockMqttClient, mockEventBus);
+    Processor processor(mockMqttClient, mockEventBus, mockGraph);
     auto device = std::make_shared<MockDevice>("my-switch");
     processor.RegisterDevice(device);
 
@@ -147,7 +149,7 @@ void Processor_ProcessMqttData_RoutesCommandToDevice()
 void Processor_ProcessMqttData_IgnoresWrongPrefix()
 {
     // Arrange
-    Processor processor(mockMqttClient, mockEventBus);
+    Processor processor(mockMqttClient, mockEventBus, mockGraph);
     auto device = std::make_shared<MockDevice>("my-switch");
     processor.RegisterDevice(device);
 
@@ -169,7 +171,7 @@ void Processor_ProcessMqttData_IgnoresWrongPrefix()
 void Processor_ProcessMqttData_IgnoresNoSubtopic()
 {
     // Arrange
-    Processor processor(mockMqttClient, mockEventBus);
+    Processor processor(mockMqttClient, mockEventBus, mockGraph);
     auto device = std::make_shared<MockDevice>("my-switch");
     processor.RegisterDevice(device);
 
@@ -189,7 +191,7 @@ void Processor_ProcessMqttData_IgnoresNoSubtopic()
 void Processor_ProcessPublishState_PublishesToMqtt()
 {
     // Arrange
-    Processor processor(mockMqttClient, mockEventBus);
+    Processor processor(mockMqttClient, mockEventBus, mockGraph);
     mockMqttClient.ClearAll();
 
     BridgeEvent stateEvent{};
@@ -215,7 +217,7 @@ void Processor_ProcessPublishState_PublishesToMqtt()
 void Processor_ProcessUnregisterDevice_RemovesDeviceAndPublishes()
 {
     // Arrange
-    Processor processor(mockMqttClient, mockEventBus);
+    Processor processor(mockMqttClient, mockEventBus, mockGraph);
     auto device = std::make_shared<MockDevice>("old-device");
     processor.RegisterDevice(device);
     mockEventBus.ClearEvents();
@@ -243,7 +245,7 @@ void Processor_ProcessUnregisterDevice_RemovesDeviceAndPublishes()
 void Processor_ProcessPublishNextDiscovery_PublishesDiscovery()
 {
     // Arrange
-    Processor processor(mockMqttClient, mockEventBus);
+    Processor processor(mockMqttClient, mockEventBus, mockGraph);
     auto device = std::make_shared<MockDevice>("lamp-1");
     processor.RegisterDevice(device);
 
@@ -267,7 +269,7 @@ void Processor_ProcessPublishNextDiscovery_PublishesDiscovery()
 void Processor_ProcessPublishNextDiscovery_Multiple_EnqueuesMoreEvents()
 {
     // Arrange
-    Processor processor(mockMqttClient, mockEventBus);
+    Processor processor(mockMqttClient, mockEventBus, mockGraph);
     auto device1 = std::make_shared<MockDevice>("device-1");
     auto device2 = std::make_shared<MockDevice>("device-2");
     processor.RegisterDevice(device1);
@@ -294,7 +296,7 @@ void Processor_ProcessPublishNextDiscovery_Multiple_EnqueuesMoreEvents()
 void Processor_MultipleDeviceRegistrations_AllPublish()
 {
     // Arrange
-    Processor processor(mockMqttClient, mockEventBus);
+    Processor processor(mockMqttClient, mockEventBus, mockGraph);
     auto device1 = std::make_shared<MockDevice>("switch-1");
     auto device2 = std::make_shared<MockDevice>("switch-2");
     processor.RegisterDevice(device1);
@@ -327,7 +329,7 @@ void Processor_MultipleDeviceRegistrations_AllPublish()
 void Processor_RegisterDevice_SameIdTwice_ReplacesDevice()
 {
     // Arrange
-    Processor processor(mockMqttClient, mockEventBus);
+    Processor processor(mockMqttClient, mockEventBus, mockGraph);
     auto oldDevice = std::make_shared<MockDevice>("my-switch");
     processor.RegisterDevice(oldDevice);
     auto newDevice = std::make_shared<MockDevice>("my-switch");
@@ -352,7 +354,7 @@ void Processor_RegisterDevice_SameIdTwice_ReplacesDevice()
 void Processor_ProcessPublishNextDiscovery_PublishesEachDeviceOnce()
 {
     // Arrange
-    Processor processor(mockMqttClient, mockEventBus);
+    Processor processor(mockMqttClient, mockEventBus, mockGraph);
     auto device1 = std::make_shared<MockDevice>("device-1");
     auto device2 = std::make_shared<MockDevice>("device-2");
     processor.RegisterDevice(device1);
@@ -381,6 +383,118 @@ void Processor_ProcessPublishNextDiscovery_PublishesEachDeviceOnce()
     TEST_ASSERT_EQUAL(0, mockMqttClient.GetPublicationCount());
 }
 
+class GraphCheckingDevice final : public MockDevice
+{
+public:
+    GraphCheckingDevice(std::string_view id, const MockGraphAccess& graph, bool& destroyedWithGraphLocked) noexcept
+        : MockDevice(id)
+        , m_graph(graph)
+        , m_destroyedWithGraphLocked(destroyedWithGraphLocked)
+    {
+    }
+
+    ~GraphCheckingDevice() noexcept override
+    {
+        m_destroyedWithGraphLocked = m_graph.IsLocked();
+    }
+
+    bool BuildStateMessages(StateMessageList& out) const noexcept override
+    {
+        AllCallsLocked &= m_graph.IsLocked();
+        return MockDevice::BuildStateMessages(out);
+    }
+
+    void SubscribeToStateChanges() noexcept override
+    {
+        AllCallsLocked &= m_graph.IsLocked();
+        MockDevice::SubscribeToStateChanges();
+    }
+
+    void ProcessCommand(std::string_view subtopic, std::string_view command) const noexcept override
+    {
+        AllCallsLocked &= m_graph.IsLocked();
+        MockDevice::ProcessCommand(subtopic, command);
+    }
+
+    mutable bool AllCallsLocked = true;
+
+private:
+    const MockGraphAccess& m_graph;
+    bool& m_destroyedWithGraphLocked;
+};
+
+// Test: Commands run with the graph locked
+void Processor_ProcessMqttData_RunsCommandWithGraphLocked()
+{
+    // Arrange
+    bool destroyedWithGraphLocked = false;
+    Processor processor(mockMqttClient, mockEventBus, mockGraph);
+    auto device = std::make_shared<GraphCheckingDevice>("lamp", mockGraph, destroyedWithGraphLocked);
+    processor.RegisterDevice(device);
+
+    BridgeEvent data{};
+    data.Type = BridgeEvent::Type::MqttData;
+    std::strcpy(data.Topic, "domo/dev/lamp/set");
+    data.TopicLength = std::strlen(data.Topic);
+    std::strcpy(data.Payload, "ON");
+    data.PayloadLength = 2;
+
+    // Act
+    processor.Process(data);
+
+    // Assert
+    TEST_ASSERT_EQUAL(1, device->GetProcessCommandCount());
+    TEST_ASSERT_TRUE(device->AllCallsLocked);
+}
+
+// Test: Subscribing and reading states during registration and discovery run with the graph locked
+void Processor_RegistrationAndDiscovery_TouchDeviceWithGraphLocked()
+{
+    // Arrange
+    bool destroyedWithGraphLocked = false;
+    Processor processor(mockMqttClient, mockEventBus, mockGraph);
+    auto device = std::make_shared<GraphCheckingDevice>("lamp", mockGraph, destroyedWithGraphLocked);
+    processor.RegisterDevice(device);
+    const BridgeEvent registration = mockEventBus.GetLastEvent();
+
+    BridgeEvent connected{};
+    connected.Type = BridgeEvent::Type::MqttConnected;
+    BridgeEvent nextDiscovery{};
+    nextDiscovery.Type = BridgeEvent::Type::PublishNextDiscovery;
+
+    // Act
+    processor.Process(registration);
+    processor.Process(connected);
+    processor.Process(nextDiscovery);
+
+    // Assert
+    TEST_ASSERT_EQUAL(1, device->GetSubscribeToStateChangesCount());
+    TEST_ASSERT_TRUE(device->AllCallsLocked);
+    TEST_ASSERT_TRUE(mockMqttClient.HasPublicationWithTopic("homeassistant/switch/lamp/config"));
+    TEST_ASSERT_TRUE(mockMqttClient.HasPublicationWithTopic("domo/dev/lamp/state"));
+}
+
+// Test: An unregistered device is destroyed with the graph locked, after its removal is published
+void Processor_ProcessUnregisterDevice_DestroysDeviceWithGraphLocked()
+{
+    // Arrange
+    bool destroyedWithGraphLocked = false;
+    Processor processor(mockMqttClient, mockEventBus, mockGraph);
+    processor.RegisterDevice(std::make_shared<GraphCheckingDevice>("lamp", mockGraph, destroyedWithGraphLocked));
+    processor.UnregisterDevice("lamp");
+    const BridgeEvent unregister = mockEventBus.GetLastEvent();
+    mockMqttClient.ClearAll();
+
+    // Act
+    processor.Process(unregister);
+
+    // Assert
+    TEST_ASSERT_TRUE(destroyedWithGraphLocked);
+    const auto* removal = mockMqttClient.FindPublicationByTopic("homeassistant/switch/lamp/config");
+    TEST_ASSERT_NOT_NULL(removal);
+    TEST_ASSERT_TRUE(removal->payload.empty());
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -400,6 +514,9 @@ int main(void)
     RUN_TEST(Processor_MultipleDeviceRegistrations_AllPublish);
     RUN_TEST(Processor_RegisterDevice_SameIdTwice_ReplacesDevice);
     RUN_TEST(Processor_ProcessPublishNextDiscovery_PublishesEachDeviceOnce);
+    RUN_TEST(Processor_ProcessMqttData_RunsCommandWithGraphLocked);
+    RUN_TEST(Processor_RegistrationAndDiscovery_TouchDeviceWithGraphLocked);
+    RUN_TEST(Processor_ProcessUnregisterDevice_DestroysDeviceWithGraphLocked);
 
     return UNITY_END();
 }

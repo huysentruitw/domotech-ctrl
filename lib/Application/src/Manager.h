@@ -8,6 +8,7 @@
 
 #include <Filter.h>
 #include <IBridge.h>
+#include <IGraphAccess.h>
 #include <IStorage.h>
 #include <Lock.h>
 
@@ -15,7 +16,7 @@
 #include <memory>
 #include <string_view>
 
-class Manager final
+class Manager final : public IGraphAccess
 {
 public:
     Manager(IStorage& storage, IBridge& bridge) noexcept;
@@ -29,6 +30,8 @@ public:
     void ForgetEverything() noexcept;
 
     CreateFilterResult CreateFilter(std::string_view id, std::string_view typeName, std::string_view connections) noexcept;
+
+    void RunWithGraphLocked(FunctionRef<void()> action) noexcept override;
 
 private:
     Lock m_syncRoot;

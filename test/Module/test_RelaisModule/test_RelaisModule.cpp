@@ -204,8 +204,8 @@ void RelaisModule_DestroyedThroughBasePointer_ReleasesPins()
     // Arrange
     MockBus bus;
     std::unique_ptr<Module> module = RelaisModule::CreateFromInitialData(bus, 0x20, 0x0004);
-    std::weak_ptr<Pin> inputPin = module->GetInputPins()[0];
-    std::weak_ptr<Pin> outputPin = module->GetOutputPins()[0];
+    std::weak_ptr<Pin> inputPin = module->GetPin(PinDirection::Input, 0);
+    std::weak_ptr<Pin> outputPin = module->GetPin(PinDirection::Output, 0);
 
     // Act
     std::shared_ptr<Module> shared = std::move(module); // Same conversion as ModuleCollection

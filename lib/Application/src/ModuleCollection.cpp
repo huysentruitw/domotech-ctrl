@@ -12,7 +12,7 @@ ModuleCollection::ModuleCollection(IStorage& storage, std::string_view fileName)
 {
 }
 
-bool ModuleCollection::LoadFromFile(const ModuleFactoryFn& factory) noexcept
+bool ModuleCollection::LoadFromFile(ModuleFactoryFn factory) noexcept
 {
     IniReader iniReader;
 

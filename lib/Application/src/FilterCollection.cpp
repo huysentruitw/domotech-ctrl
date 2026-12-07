@@ -9,7 +9,7 @@ FilterCollection::FilterCollection(IStorage& storage, std::string_view fileName)
 {
 }
 
-bool FilterCollection::LoadFromFile(const FilterFactoryFn& factory) noexcept
+bool FilterCollection::LoadFromFile(FilterFactoryFn factory) noexcept
 {
     IniReader iniReader;
 

@@ -38,6 +38,9 @@ void EventBus::EnqueueEvent(const BridgeEvent& event) noexcept
 void EventBus::TaskEntry(void* arg) noexcept
 {
     static_cast<EventBus*>(arg)->Task();
+
+    // A FreeRTOS task function must never return; delete ourselves once the loop ends
+    vTaskDelete(NULL);
 }
 
 void EventBus::Task() noexcept

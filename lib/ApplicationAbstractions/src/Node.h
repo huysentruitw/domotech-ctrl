@@ -2,8 +2,8 @@
 
 #include "Pin.h"
 
+#include <cstddef>
 #include <memory>
-#include <span>
 #include <string>
 #include <vector>
 
@@ -14,19 +14,20 @@ public:
 
     const std::string& GetId() const noexcept { return m_id; }
 
-    std::span<const std::weak_ptr<Pin>> GetInputPins() const noexcept
+    std::size_t GetPinCount(PinDirection direction) const noexcept
     {
-        return m_inputPins;
+        return Pins(direction).size();
     }
 
-    std::span<const std::weak_ptr<Pin>> GetOutputPins() const noexcept
+    std::weak_ptr<Pin> GetPin(PinDirection direction, std::size_t index) const noexcept
     {
-        return m_outputPins;
+        const auto& pins = Pins(direction);
+        return index < pins.size() ? pins[index] : nullptr;
     }
 
 protected:
-    std::vector<std::weak_ptr<Pin>> m_inputPins;
-    std::vector<std::weak_ptr<Pin>> m_outputPins;
+    std::vector<std::shared_ptr<Pin>> m_inputPins;
+    std::vector<std::shared_ptr<Pin>> m_outputPins;
 
     void SetId(std::string_view id) noexcept
     {
@@ -35,4 +36,9 @@ protected:
 
 private:
     std::string m_id;
+
+    const std::vector<std::shared_ptr<Pin>>& Pins(PinDirection direction) const noexcept
+    {
+        return direction == PinDirection::Input ? m_inputPins : m_outputPins;
+    }
 };

@@ -19,18 +19,15 @@ void ShutterFilter_Constructor_CreatesPins()
     ShutterFilter filter;
 
     // Act
-    auto inputPins = filter.GetInputPins();
-    auto outputPins = filter.GetOutputPins();
-
     // Assert
-    TEST_ASSERT_EQUAL(5, inputPins.size());
-    TEST_ASSERT_EQUAL(2, outputPins.size());
+    TEST_ASSERT_EQUAL(5, filter.GetPinCount(PinDirection::Input));
+    TEST_ASSERT_EQUAL(2, filter.GetPinCount(PinDirection::Output));
 
-    auto openPin = inputPins[0].lock();
-    auto closePin = inputPins[1].lock();
-    auto stopPin = inputPins[2].lock();
-    auto openFeedbackPin = inputPins[3].lock();
-    auto closeFeedbackPin = inputPins[4].lock();
+    auto openPin = filter.GetPin(PinDirection::Input, 0).lock();
+    auto closePin = filter.GetPin(PinDirection::Input, 1).lock();
+    auto stopPin = filter.GetPin(PinDirection::Input, 2).lock();
+    auto openFeedbackPin = filter.GetPin(PinDirection::Input, 3).lock();
+    auto closeFeedbackPin = filter.GetPin(PinDirection::Input, 4).lock();
 
     TEST_ASSERT_NOT_NULL(openPin.get());
     TEST_ASSERT_NOT_NULL(closePin.get());
@@ -44,8 +41,8 @@ void ShutterFilter_Constructor_CreatesPins()
     TEST_ASSERT_EQUAL(DigitalValue(false), openFeedbackPin->GetStateAs<DigitalValue>());
     TEST_ASSERT_EQUAL(DigitalValue(false), closeFeedbackPin->GetStateAs<DigitalValue>());
 
-    auto openOutput = outputPins[0].lock();
-    auto closeOutput = outputPins[1].lock();
+    auto openOutput = filter.GetPin(PinDirection::Output, 0).lock();
+    auto closeOutput = filter.GetPin(PinDirection::Output, 1).lock();
 
     TEST_ASSERT_NOT_NULL(openOutput.get());
     TEST_ASSERT_NOT_NULL(closeOutput.get());
@@ -58,11 +55,9 @@ void ShutterFilter_OpenInput_ShortPress_ChangesOpenOutputAndRemains()
 {
     // Arrange
     ShutterFilter filter;
-    auto inputPins = filter.GetInputPins();
-    auto outputPins = filter.GetOutputPins();
 
-    auto openPin = inputPins[0].lock();
-    auto openOutput = outputPins[0].lock();
+    auto openPin = filter.GetPin(PinDirection::Input, 0).lock();
+    auto openOutput = filter.GetPin(PinDirection::Output, 0).lock();
 
     // Act: Set open input to true
     openPin->SetState(DigitalValue(true));
@@ -81,11 +76,9 @@ void ShutterFilter_OpenInput_LongPress_ChangesOpenOutputAndStops()
 {
     // Arrange
     ShutterFilter filter;
-    auto inputPins = filter.GetInputPins();
-    auto outputPins = filter.GetOutputPins();
 
-    auto openPin = inputPins[0].lock();
-    auto openOutput = outputPins[0].lock();
+    auto openPin = filter.GetPin(PinDirection::Input, 0).lock();
+    auto openOutput = filter.GetPin(PinDirection::Output, 0).lock();
 
     // Act: Set open input to true
     openPin->SetState(DigitalValue(true));
@@ -105,11 +98,9 @@ void ShutterFilter_CloseInput_ShortPress_ChangesCloseOutputAndRemains()
 {
     // Arrange
     ShutterFilter filter;
-    auto inputPins = filter.GetInputPins();
-    auto outputPins = filter.GetOutputPins();
 
-    auto closePin = inputPins[1].lock();
-    auto closeOutput = outputPins[1].lock();
+    auto closePin = filter.GetPin(PinDirection::Input, 1).lock();
+    auto closeOutput = filter.GetPin(PinDirection::Output, 1).lock();
 
     // Act: Set close input to true
     closePin->SetState(DigitalValue(true));
@@ -128,11 +119,9 @@ void ShutterFilter_CloseInput_LongPress_ChangesCloseOutputAndStops()
 {
     // Arrange
     ShutterFilter filter;
-    auto inputPins = filter.GetInputPins();
-    auto outputPins = filter.GetOutputPins();
 
-    auto closePin = inputPins[1].lock();
-    auto closeOutput = outputPins[1].lock();
+    auto closePin = filter.GetPin(PinDirection::Input, 1).lock();
+    auto closeOutput = filter.GetPin(PinDirection::Output, 1).lock();
 
     // Act: Set close input to true
     closePin->SetState(DigitalValue(true));

@@ -19,7 +19,6 @@ private:
     const uint8_t m_numberOfInputs;
     bool m_stateInSync = false;
 
-    std::vector<std::shared_ptr<Pin>> m_pins;
 
     DigitalValue MapInputState(const uint8_t buttonIndex, const uint16_t data) const noexcept;
 };

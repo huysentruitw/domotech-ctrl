@@ -8,13 +8,9 @@ PushButtonModule::PushButtonModule(const Bus& bus, const uint8_t address, const 
     : Module(bus, address, ModuleType::PushButton)
     , m_numberOfButtons(numberOfButtons)
 {
-    m_buttonPins.reserve(m_numberOfButtons);
+    m_outputPins.reserve(m_numberOfButtons);
     for (uint8_t i = 0; i < m_numberOfButtons; ++i)
-        m_buttonPins.emplace_back(PinFactory::CreateOutputPin<DigitalValue>());
-
-    m_outputPins.reserve(m_buttonPins.size());
-    for (const auto& pin : m_buttonPins)
-        m_outputPins.emplace_back(pin);
+        m_outputPins.emplace_back(PinFactory::CreateOutputPin<DigitalValue>());
 }
 
 std::unique_ptr<PushButtonModule> PushButtonModule::CreateFromInitialData(const Bus& bus, const uint8_t address, const uint16_t initialData) noexcept
@@ -38,7 +34,7 @@ ProcessResponse PushButtonModule::Process() noexcept
     if (response.RespondedWithTypeAndData)
     {
         for (uint8_t i = 0; i < m_numberOfButtons; ++i)
-            m_buttonPins[i]->SetState(MapButtonState(i, response.Data));
+            m_outputPins[i]->SetState(MapButtonState(i, response.Data));
 
         m_hasPressedButtons = (response.Data & 0x0FFF) != 0;
         return { .Success = true, .BoostPriority = m_hasPressedButtons };
@@ -47,7 +43,7 @@ ProcessResponse PushButtonModule::Process() noexcept
     if (m_hasPressedButtons)
     {
         m_hasPressedButtons = false;
-        for (const auto& pin : m_buttonPins)
+        for (const auto& pin : m_outputPins)
             pin->SetState(DigitalValue(false));
     }
 

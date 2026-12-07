@@ -20,17 +20,14 @@ void LightFilter_Constructor_CreatesPins()
     LightFilter filter;
 
     // Act
-    auto inputPins = filter.GetInputPins();
-    auto outputPins = filter.GetOutputPins();
-
     // Assert
-    TEST_ASSERT_EQUAL(2, inputPins.size());
-    TEST_ASSERT_EQUAL(2, outputPins.size());
+    TEST_ASSERT_EQUAL(2, filter.GetPinCount(PinDirection::Input));
+    TEST_ASSERT_EQUAL(2, filter.GetPinCount(PinDirection::Output));
 
-    auto togglePin = inputPins[0].lock();
-    auto feedbackInputPin = inputPins[1].lock();
-    auto controlPin = outputPins[0].lock();
-    auto feedbackOutputPin = outputPins[1].lock();
+    auto togglePin = filter.GetPin(PinDirection::Input, 0).lock();
+    auto feedbackInputPin = filter.GetPin(PinDirection::Input, 1).lock();
+    auto controlPin = filter.GetPin(PinDirection::Output, 0).lock();
+    auto feedbackOutputPin = filter.GetPin(PinDirection::Output, 1).lock();
 
     TEST_ASSERT_NOT_NULL(togglePin.get());
     TEST_ASSERT_NOT_NULL(feedbackInputPin.get());
@@ -47,12 +44,10 @@ void LightFilter_ToggleInput_ChangesControlOutput()
 {
     // Arrange
     LightFilter filter;
-    auto inputPins = filter.GetInputPins();
-    auto outputPins = filter.GetOutputPins();
 
-    auto togglePin = inputPins[0].lock();
-    auto controlPin = outputPins[0].lock();
-    auto feedbackOutputPin = outputPins[1].lock();
+    auto togglePin = filter.GetPin(PinDirection::Input, 0).lock();
+    auto controlPin = filter.GetPin(PinDirection::Output, 0).lock();
+    auto feedbackOutputPin = filter.GetPin(PinDirection::Output, 1).lock();
 
     // Act: Set toggle input to true
     togglePin->SetState(DigitalValue(true));
@@ -87,12 +82,10 @@ void LightFilter_FeedbackInput_ForwardsToFeedbackOutput()
 {
     // Arrange
     LightFilter filter;
-    auto inputPins = filter.GetInputPins();
-    auto outputPins = filter.GetOutputPins();
 
-    auto togglePin = inputPins[0].lock();
-    auto feedbackInputPin = inputPins[1].lock();
-    auto feedbackOutputPin = outputPins[1].lock();
+    auto togglePin = filter.GetPin(PinDirection::Input, 0).lock();
+    auto feedbackInputPin = filter.GetPin(PinDirection::Input, 1).lock();
+    auto feedbackOutputPin = filter.GetPin(PinDirection::Output, 1).lock();
 
     auto testFeedbackPin = PinFactory::CreateOutputPin<DigitalValue>();
     Pin::Connect(feedbackInputPin, testFeedbackPin);

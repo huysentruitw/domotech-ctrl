@@ -19,16 +19,13 @@ void DimmerFilter_Constructor_CreatesPins()
     DimmerFilter filter;
 
     // Act
-    auto inputPins = filter.GetInputPins();
-    auto outputPins = filter.GetOutputPins();
-
     // Assert
-    TEST_ASSERT_EQUAL(1, inputPins.size());
-    TEST_ASSERT_EQUAL(2, outputPins.size());
+    TEST_ASSERT_EQUAL(1, filter.GetPinCount(PinDirection::Input));
+    TEST_ASSERT_EQUAL(2, filter.GetPinCount(PinDirection::Output));
 
-    auto togglePin = inputPins[0].lock();
-    auto controlPin = outputPins[0].lock();
-    auto feedbackPin = outputPins[1].lock();
+    auto togglePin = filter.GetPin(PinDirection::Input, 0).lock();
+    auto controlPin = filter.GetPin(PinDirection::Output, 0).lock();
+    auto feedbackPin = filter.GetPin(PinDirection::Output, 1).lock();
 
     TEST_ASSERT_NOT_NULL(togglePin.get());
     TEST_ASSERT_NOT_NULL(controlPin.get());
@@ -43,12 +40,10 @@ void DimmerFilter_ToggleInput_ChangesControlOutput()
 {
     // Arrange
     DimmerFilter filter;
-    auto inputPins = filter.GetInputPins();
-    auto outputPins = filter.GetOutputPins();
 
-    auto togglePin = inputPins[0].lock();
-    auto controlPin = outputPins[0].lock();
-    auto feedbackPin = outputPins[1].lock();
+    auto togglePin = filter.GetPin(PinDirection::Input, 0).lock();
+    auto controlPin = filter.GetPin(PinDirection::Output, 0).lock();
+    auto feedbackPin = filter.GetPin(PinDirection::Output, 1).lock();
 
     // Act: Short press (true then false quickly, simulating < 300ms press)
     togglePin->SetState(DigitalValue(true));
@@ -71,11 +66,9 @@ void DimmerFilter_LongPress_DimmsUpward()
 {
     // Arrange
     DimmerFilter filter;
-    auto inputPins = filter.GetInputPins();
-    auto outputPins = filter.GetOutputPins();
 
-    auto togglePin = inputPins[0].lock();
-    auto controlPin = outputPins[0].lock();
+    auto togglePin = filter.GetPin(PinDirection::Input, 0).lock();
+    auto controlPin = filter.GetPin(PinDirection::Output, 0).lock();
 
     // Start dimmer at 50%
     filter.SetState(DimmerControlValue(50, 0));

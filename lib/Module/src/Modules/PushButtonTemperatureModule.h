@@ -21,8 +21,7 @@ private:
     bool m_stateInSync = false;
     bool m_hasPressedButtons = false;
 
-    std::vector<std::shared_ptr<Pin>> m_buttonPins;
-    std::shared_ptr<Pin> m_temperaturePin;
+    const std::shared_ptr<Pin>& TemperaturePin() const noexcept { return m_outputPins[m_numberOfButtons]; }
 
     std::optional<TemperatureValue> TryRequestTemperature() noexcept;
     DigitalValue MapButtonState(const uint8_t buttonIndex, const uint16_t data) const noexcept;

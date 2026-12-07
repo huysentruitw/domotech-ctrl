@@ -6,21 +6,13 @@ TeleruptorModule::TeleruptorModule(const Bus& bus, const uint8_t address, const 
     : Module(bus, address, ModuleType::Teleruptor)
     , m_numberOfTeleruptors(numberOfTeleruptors)
 {
-    m_teleruptorPins.reserve(m_numberOfTeleruptors);
-    m_teleruptorFeedbackPins.reserve(m_numberOfTeleruptors);
+    m_inputPins.reserve(m_numberOfTeleruptors);
+    m_outputPins.reserve(m_numberOfTeleruptors);
     for (uint8_t i = 0; i < m_numberOfTeleruptors; ++i)
     {
-        m_teleruptorPins.emplace_back(PinFactory::CreateInputPin<DigitalValue>(this));
-        m_teleruptorFeedbackPins.emplace_back(PinFactory::CreateOutputPin<DigitalValue>());
+        m_inputPins.emplace_back(PinFactory::CreateInputPin<DigitalValue>(this));
+        m_outputPins.emplace_back(PinFactory::CreateOutputPin<DigitalValue>());
     }
-
-    m_inputPins.reserve(m_teleruptorPins.size());
-    for (const auto& pin : m_teleruptorPins)
-        m_inputPins.emplace_back(pin);
-
-    m_outputPins.reserve(m_teleruptorFeedbackPins.size());
-    for (const auto& pin : m_teleruptorFeedbackPins)
-        m_outputPins.emplace_back(pin);
 }
 
 std::unique_ptr<TeleruptorModule> TeleruptorModule::CreateFromInitialData(const Bus& bus, const uint8_t address, const uint16_t initialData) noexcept
@@ -45,7 +37,7 @@ ProcessResponse TeleruptorModule::Process() noexcept
     if (response.RespondedWithTypeAndData)
     {
         for (uint8_t i = 0; i < m_numberOfTeleruptors; ++i)
-            m_teleruptorFeedbackPins[i]->SetState(DigitalValue((response.Data & (1 << i)) != 0));
+            m_outputPins[i]->SetState(DigitalValue((response.Data & (1 << i)) != 0));
 
         m_feedbackStateInSync = true;
     }
@@ -55,7 +47,7 @@ ProcessResponse TeleruptorModule::Process() noexcept
 
 void TeleruptorModule::OnPinStateChanged(const Pin& pin) noexcept
 {
-    int8_t index = FindIndex(pin, m_teleruptorPins);
+    int8_t index = FindIndex(pin, m_inputPins);
     if (index >= 0)
         UpdateTeleruptor(index, pin.GetStateAs<DigitalValue>());
 }

@@ -8,17 +8,12 @@ PushButtonTemperatureModule::PushButtonTemperatureModule(const Bus& bus, const u
     : Module(bus, address, ModuleType::PushButtonWithTemperature)
     , m_numberOfButtons(numberOfButtons)
 {
-    m_buttonPins.reserve(m_numberOfButtons);
+    // Output pins: one per button, followed by the temperature
+    m_outputPins.reserve(m_numberOfButtons + 1);
     for (uint8_t i = 0; i < m_numberOfButtons; ++i)
-        m_buttonPins.emplace_back(PinFactory::CreateOutputPin<DigitalValue>());
+        m_outputPins.emplace_back(PinFactory::CreateOutputPin<DigitalValue>());
 
-    m_temperaturePin = PinFactory::CreateOutputPin<TemperatureValue>();
-
-    m_outputPins.reserve(m_buttonPins.size() + 1);
-    for (const auto& pin : m_buttonPins)
-        m_outputPins.emplace_back(pin);
-
-    m_outputPins.emplace_back(m_temperaturePin);
+    m_outputPins.emplace_back(PinFactory::CreateOutputPin<TemperatureValue>());
 }
 
 std::unique_ptr<PushButtonTemperatureModule> PushButtonTemperatureModule::CreateFromInitialData(const Bus& bus, const uint8_t address, const uint16_t initialData) noexcept
@@ -42,7 +37,7 @@ ProcessResponse PushButtonTemperatureModule::Process() noexcept
     if (response.RespondedWithTypeAndData)
     {
         for (uint8_t i = 0; i < m_numberOfButtons; ++i)
-            m_buttonPins[i]->SetState(MapButtonState(i, response.Data));
+            m_outputPins[i]->SetState(MapButtonState(i, response.Data));
 
         m_hasPressedButtons = (response.Data & 0x0FFF) != 0;
 
@@ -51,7 +46,7 @@ ProcessResponse PushButtonTemperatureModule::Process() noexcept
             // Request temperature when no buttons are pressed and exchange was initiated by module
             auto temperature = TryRequestTemperature();
             if (temperature != std::nullopt)
-                m_temperaturePin->SetState(temperature.value());
+                TemperaturePin()->SetState(temperature.value());
         }
 
         m_stateInSync = true;
@@ -61,8 +56,8 @@ ProcessResponse PushButtonTemperatureModule::Process() noexcept
     if (m_hasPressedButtons)
     {
         m_hasPressedButtons = false;
-        for (const auto& pin : m_buttonPins)
-            pin->SetState(DigitalValue(false));
+        for (uint8_t i = 0; i < m_numberOfButtons; ++i)
+            m_outputPins[i]->SetState(DigitalValue(false));
     }
 
     return { .Success = true };

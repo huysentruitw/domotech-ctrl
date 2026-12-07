@@ -12,12 +12,12 @@ class DigitalPassthroughFilter final : public Filter, private IPinObserver
 public:
     DigitalPassthroughFilter(std::string_view id = {}) noexcept;
 
-    std::weak_ptr<Pin> GetInputPin() const noexcept { return m_inputPin; }
-    std::weak_ptr<Pin> GetOutputPin() const noexcept { return m_outputPin; }
+    std::weak_ptr<Pin> GetInputPin() const noexcept { return InputPin(); }
+    std::weak_ptr<Pin> GetOutputPin() const noexcept { return OutputPin(); }
 
 private:
-    std::shared_ptr<Pin> m_inputPin;
-    std::shared_ptr<Pin> m_outputPin;
+    const std::shared_ptr<Pin>& InputPin() const noexcept { return m_inputPins[0]; }
+    const std::shared_ptr<Pin>& OutputPin() const noexcept { return m_outputPins[0]; }
 
     void OnPinStateChanged(const Pin& pin) noexcept override;
 };

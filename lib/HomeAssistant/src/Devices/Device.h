@@ -65,7 +65,6 @@ protected:
         return m_eventBus.lock();
     }
 
-    // Ask the bridge to publish this device's current state (built later via BuildStateMessages)
     void EnqueuePublishState() const noexcept
     {
         auto eventBus = TryGetEventBus();

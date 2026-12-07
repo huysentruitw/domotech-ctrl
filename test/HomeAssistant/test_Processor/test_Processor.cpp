@@ -203,7 +203,7 @@ void Processor_ProcessPublishState_PublishesToMqtt()
     // Act
     processor.Process(stateEvent);
 
-    // Assert: the state messages are built by the device itself
+    // Assert
     TEST_ASSERT_EQUAL(1, mockMqttClient.GetPublicationCount());
     const auto& pub = mockMqttClient.GetPublicationAt(0);
     TEST_ASSERT_EQUAL_STRING("domo/dev/lamp/state", pub.topic.c_str());

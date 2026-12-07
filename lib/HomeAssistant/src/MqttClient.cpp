@@ -74,7 +74,6 @@ void MqttClient::ForwardEvent(esp_mqtt_event_handle_t handle) noexcept
             break;
 
         case MQTT_EVENT_DATA:
-            // Drop messages that don't fit instead of truncating them into a different command
             if ((size_t)handle->topic_len > sizeof(event.Topic) || (size_t)handle->data_len > sizeof(event.Payload))
             {
                 ESP_LOGW(TAG, "Ignoring MQTT message with oversized topic or payload");

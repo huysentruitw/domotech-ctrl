@@ -32,6 +32,41 @@ jobs:
         # Run the tests only for native environment
         pio test -e native
 
+  sanitizers:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v7
+
+    - name: Setup Python
+      uses: actions/setup-python@v7
+      with:
+        python-version: '3.13' # Same as the other jobs
+
+    - name: Install PlatformIO
+      run: |
+        python -m pip install --upgrade pip
+        pip install platformio
+
+    - name: Run native tests with AddressSanitizer, LeakSanitizer and UndefinedBehaviorSanitizer
+      env:
+        ASAN_OPTIONS: detect_leaks=1:abort_on_error=1:check_initialization_order=1:detect_stack_use_after_return=1:log_path=${{ runner.temp }}/sanitizers/asan
+        UBSAN_OPTIONS: print_stacktrace=1:log_path=${{ runner.temp }}/sanitizers/ubsan
+      run: |
+        mkdir -p "${{ runner.temp }}/sanitizers"
+        pio test -e native-sanitizers
+
+    - name: Show sanitizer reports
+      if: failure()
+      run: |
+        for report in "${{ runner.temp }}"/sanitizers/*; do
+          [ -f "$report" ] || continue
+          echo "::group::$(basename "$report")"
+          cat "$report"
+          echo "::endgroup::"
+        done
+
   build-firmware:
     runs-on: ubuntu-latest
 

@@ -37,11 +37,13 @@ void Processor_RegisterDevice_EnqueuesCompleteDeviceRegistrationEvent()
     TEST_ASSERT_EQUAL(13, event.IdLength); // "test-device-1"
 }
 
-// Test: UnregisterDevice enqueues UnregisterDevice event
+// Test: UnregisterDevice enqueues UnregisterDevice event carrying the discovery topic
 void Processor_UnregisterDevice_EnqueuesUnregisterDeviceEvent()
 {
     // Arrange
     Processor processor(mockMqttClient, mockEventBus);
+    processor.RegisterDevice(std::make_shared<MockDevice>("test-device-1"));
+    mockEventBus.ClearEvents();
 
     // Act
     processor.UnregisterDevice("test-device-1");
@@ -51,6 +53,92 @@ void Processor_UnregisterDevice_EnqueuesUnregisterDeviceEvent()
     const auto& event = mockEventBus.GetLastEvent();
     TEST_ASSERT_EQUAL(BridgeEvent::Type::UnregisterDevice, event.Type);
     TEST_ASSERT_EQUAL(13, event.IdLength);
+    TEST_ASSERT_EQUAL_STRING("homeassistant/switch/test-device-1/config", event.Topic);
+}
+
+// Test: UnregisterDevice of an unknown device does nothing
+void Processor_UnregisterDevice_UnknownDevice_DoesNothing()
+{
+    // Arrange
+    Processor processor(mockMqttClient, mockEventBus);
+
+    // Act
+    processor.UnregisterDevice("test-device-1");
+
+    // Assert
+    TEST_ASSERT_EQUAL(0, mockEventBus.GetEventCount());
+}
+
+// Test: UnregisterDevice releases the device immediately
+void Processor_UnregisterDevice_ReleasesDevice()
+{
+    // Arrange
+    Processor processor(mockMqttClient, mockEventBus);
+    auto device = std::make_shared<MockDevice>("lamp");
+    std::weak_ptr<MockDevice> weakDevice = device;
+    processor.RegisterDevice(device);
+    device.reset();
+
+    // Act
+    processor.UnregisterDevice("lamp");
+
+    // Assert
+    TEST_ASSERT_TRUE(weakDevice.expired());
+}
+
+// Test: registering a device with an existing id replaces the old device
+void Processor_RegisterDevice_SameId_ReplacesDevice()
+{
+    // Arrange
+    Processor processor(mockMqttClient, mockEventBus);
+    auto oldDevice = std::make_shared<MockDevice>("lamp");
+    auto newDevice = std::make_shared<MockDevice>("lamp");
+    processor.RegisterDevice(oldDevice);
+    processor.RegisterDevice(newDevice);
+
+    BridgeEvent data{};
+    data.Type = BridgeEvent::Type::MqttData;
+    std::strcpy(data.Topic, "domo/dev/lamp/switch");
+    data.TopicLength = std::strlen(data.Topic);
+    std::strcpy(data.Payload, "ON");
+    data.PayloadLength = 2;
+
+    // Act
+    processor.Process(data);
+
+    // Assert
+    TEST_ASSERT_EQUAL(0, oldDevice->GetProcessCommandCount());
+    TEST_ASSERT_EQUAL(1, newDevice->GetProcessCommandCount());
+}
+
+// Test: unregistering then registering the same id keeps the new device,
+// even though the UnregisterDevice event is processed afterwards
+void Processor_UnregisterThenRegister_SameId_KeepsNewDevice()
+{
+    // Arrange
+    Processor processor(mockMqttClient, mockEventBus);
+    processor.RegisterDevice(std::make_shared<MockDevice>("lamp"));
+    mockEventBus.ClearEvents();
+
+    processor.UnregisterDevice("lamp");
+    const BridgeEvent unregisterEvent = mockEventBus.GetLastEvent();
+
+    auto newDevice = std::make_shared<MockDevice>("lamp");
+    processor.RegisterDevice(newDevice);
+
+    // Act
+    processor.Process(unregisterEvent);
+
+    BridgeEvent data{};
+    data.Type = BridgeEvent::Type::MqttData;
+    std::strcpy(data.Topic, "domo/dev/lamp/switch");
+    data.TopicLength = std::strlen(data.Topic);
+    std::strcpy(data.Payload, "ON");
+    data.PayloadLength = 2;
+    processor.Process(data);
+
+    // Assert
+    TEST_ASSERT_EQUAL(1, newDevice->GetProcessCommandCount());
 }
 
 // Test: Process MqttConnected subscribes to topic
@@ -221,10 +309,8 @@ void Processor_ProcessUnregisterDevice_RemovesDeviceAndPublishes()
     mockEventBus.ClearEvents();
     mockMqttClient.ClearAll();
 
-    BridgeEvent unreg{};
-    unreg.Type = BridgeEvent::Type::UnregisterDevice;
-    std::strcpy(unreg.Id, "old-device");
-    unreg.IdLength = 10;
+    processor.UnregisterDevice("old-device");
+    const BridgeEvent unreg = mockEventBus.GetLastEvent();
 
     // Act
     processor.Process(unreg);
@@ -329,6 +415,10 @@ int main(void)
     
     RUN_TEST(Processor_RegisterDevice_EnqueuesCompleteDeviceRegistrationEvent);
     RUN_TEST(Processor_UnregisterDevice_EnqueuesUnregisterDeviceEvent);
+    RUN_TEST(Processor_UnregisterDevice_UnknownDevice_DoesNothing);
+    RUN_TEST(Processor_UnregisterDevice_ReleasesDevice);
+    RUN_TEST(Processor_RegisterDevice_SameId_ReplacesDevice);
+    RUN_TEST(Processor_UnregisterThenRegister_SameId_KeepsNewDevice);
     RUN_TEST(Processor_ProcessMqttConnected_SubscribesToTopic);
     RUN_TEST(Processor_ProcessMqttConnected_WithRegisteredDevices_EnqueuesDiscovery);
     RUN_TEST(Processor_ProcessCompleteDeviceRegistration_PublishesDiscoveryAndState);

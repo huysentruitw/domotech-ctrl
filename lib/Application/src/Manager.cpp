@@ -65,6 +65,10 @@ RescanModulesResult Manager::RescanModules() noexcept
 {
     LockGuard guard(m_syncRoot); // Prevent ProcessNext to interrupt this scanning process 
 
+    // Remove the bridge devices first, while their filters still exist
+    for (const auto& filter : m_filters)
+        m_bridge.UnregisterAsDevice(filter);
+
     m_filters.Clear();
 
     ModuleScanner scanner(m_bus);

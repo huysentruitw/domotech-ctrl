@@ -24,10 +24,11 @@ void Processor::RegisterDevice(const std::shared_ptr<IDevice>& device) noexcept
     const std::string_view id = device->GetId();
     ESP_LOGI(TAG, "RegisterDevice (Id: %.*s)", (int)id.length(), id.data());
 
-    // Already add the device to the map, so we don't have to pass the pointer over the FreeRTOS queue
+    // Already add the device to the map, so we don't have to pass the pointer over the FreeRTOS queue.
+    // Replace any device registered under the same id: it belongs to a filter that no longer exists.
     {
         LockGuard guard(m_syncRoot);
-        m_devices.emplace(id, device);
+        m_devices.insert_or_assign(std::string(id), device);
     }
 
     BridgeEvent event{};
@@ -45,6 +46,25 @@ void Processor::UnregisterDevice(std::string_view id) noexcept
     event.Type = BridgeEvent::Type::UnregisterDevice;
     event.IdLength = std::min(id.length(), (size_t)sizeof(event.Id));
     memcpy(event.Id, id.data(), event.IdLength);
+
+    // Remove the device right away (not when the event is processed): a device registered again
+    // under the same id before the event is handled must not be removed. The event only carries
+    // the discovery topic, so HA can be told the device is gone.
+    std::shared_ptr<IDevice> device;
+    {
+        LockGuard guard(m_syncRoot);
+        const auto it = m_devices.find(id);
+        if (it == m_devices.end())
+            return;
+
+        device = std::move(it->second);
+        m_devices.erase(it);
+    }
+
+    if (!device->BuildDiscoveryTopic(event.Topic, sizeof(event.Topic)))
+        return;
+
+    event.TopicLength = strlen(event.Topic);
     m_eventBus.EnqueueEvent(event);
 }
 
@@ -139,15 +159,9 @@ void Processor::OnUnregisterDevice(const BridgeEvent& event) noexcept
 {
     std::string_view id(event.Id, event.IdLength);
     ESP_LOGI(TAG, "OnUnregisterDevice (Id: %.*s)", (int)id.length(), id.data());
-    if (auto device = TryGetDeviceById(id))
-    {
-        PublishDeviceRemoval(*device);
 
-        LockGuard guard(m_syncRoot);
-        const auto it = m_devices.find(id);
-        if (it != m_devices.end())
-            m_devices.erase(it);
-    }
+    // The device was already removed by UnregisterDevice; clear its retained discovery config
+    m_mqttClient.Publish(event.Topic, "", true);
 }
 
 void Processor::OnPublishNextDiscovery() noexcept
@@ -204,16 +218,6 @@ void Processor::PublishDeviceDiscovery(const IDevice& device) noexcept
     device.BuildDiscoveryTopic(topic, sizeof(topic));
     device.BuildDiscoveryPayload(payload, sizeof(payload));
     m_mqttClient.Publish(topic, payload, false);
-}
-
-void Processor::PublishDeviceRemoval(const IDevice& device) noexcept
-{
-    std::string_view id = device.GetId();
-    ESP_LOGI(TAG, "PublishDeviceRemoval (Id: %.*s)", (int)id.length(), id.data());
-
-    char topic[64];
-    device.BuildDiscoveryTopic(topic, sizeof(topic));
-    m_mqttClient.Publish(topic, "", true);
 }
 
 void Processor::PublishDeviceState(const IDevice& device) noexcept

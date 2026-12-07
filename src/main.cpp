@@ -22,9 +22,6 @@ SystemClock systemClock(POSIX_TIMEZONE);
 
 void ProcessTask(void *arg)
 {
-    // The 100 ms filter tick runs here instead of in a FreeRTOS timer callback: the timer task has
-    // a 2 KB stack and must never block, while a filter tick can drive the bus and publish state.
-    // Running it here also keeps all module/filter work in a single task.
     const TickType_t tickPeriod = pdMS_TO_TICKS(100);
     TickType_t lastTick = xTaskGetTickCount();
 

@@ -4,6 +4,8 @@
 
 #include "Module.h"
 
+#include <FunctionRef.h>
+
 #include <memory>
 #include <vector>
 
@@ -11,7 +13,7 @@ class ModuleScanner final
 {
 public:
     ModuleScanner(Bus& bus) noexcept;
-    std::vector<std::unique_ptr<Module>> DetectModules() const noexcept;
+    std::vector<std::unique_ptr<Module>> DetectModules(FunctionRef<bool(uint8_t /*address*/)> skipAddress = [](uint8_t) { return false; }) const noexcept;
 
 private:
     Bus& m_bus;

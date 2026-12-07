@@ -2,7 +2,7 @@
 
 #include <cstddef>
 
-struct RescanModulesResult
+struct DetectModulesResult
 {
     std::size_t NumberOfDetectedModules = 0;
 };

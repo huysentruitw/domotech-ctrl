@@ -50,7 +50,7 @@ void ModuleCollection_Constructor_FileWithContent_LoadsModules()
     TEST_ASSERT_GREATER_THAN(0, collection.Count());
 }
 
-void ModuleCollection_Emplace_AddsSingleModule()
+void ModuleCollection_Add_AddsSingleModule()
 {
     // Arrange
     MockBus bus;
@@ -59,14 +59,14 @@ void ModuleCollection_Emplace_AddsSingleModule()
     modules.push_back(std::make_unique<MockModule>(bus, ModuleType::PushButton, 1, 0x0000));
 
     // Act
-    bool result = collection.Emplace(std::move(modules));
+    bool result = collection.Add(std::move(modules));
 
     // Assert
     TEST_ASSERT_TRUE(result);
     TEST_ASSERT_EQUAL(1, collection.Count());
 }
 
-void ModuleCollection_Emplace_AddsMultipleModules()
+void ModuleCollection_Add_AddsMultipleModules()
 {
     // Arrange
     MockBus bus;
@@ -77,7 +77,7 @@ void ModuleCollection_Emplace_AddsMultipleModules()
     modules.push_back(std::make_unique<MockModule>(bus, ModuleType::Dimmer, 3, 0x0000));
 
     // Act
-    bool result = collection.Emplace(std::move(modules));
+    bool result = collection.Add(std::move(modules));
 
     // Assert
     TEST_ASSERT_TRUE(result);
@@ -91,7 +91,7 @@ void ModuleCollection_TryGetModuleByAddress_ReturnsModuleIfExists()
     ModuleCollection collection(mockStorage, "test.ini");
     std::vector<std::unique_ptr<Module>> modules;
     modules.push_back(std::make_unique<MockModule>(bus, ModuleType::PushButton, 42, 0x0000));
-    collection.Emplace(std::move(modules));
+    collection.Add(std::move(modules));
 
     // Act
     auto module = collection.TryGetModuleByAddress(42);
@@ -109,7 +109,7 @@ void ModuleCollection_TryGetModuleByAddress_ReturnsNullIfNotExists()
     ModuleCollection collection(mockStorage, "test.ini");
     std::vector<std::unique_ptr<Module>> modules;
     modules.push_back(std::make_unique<MockModule>(bus, ModuleType::PushButton, 42, 0x0000));
-    collection.Emplace(std::move(modules));
+    collection.Add(std::move(modules));
 
     // Act
     auto module = collection.TryGetModuleByAddress(99);
@@ -127,7 +127,7 @@ void ModuleCollection_Iterator_IteratesAllModules()
     modules.push_back(std::make_unique<MockModule>(bus, ModuleType::PushButton, 1, 0x0000));
     modules.push_back(std::make_unique<MockModule>(bus, ModuleType::Input, 2, 0x0000));
     modules.push_back(std::make_unique<MockModule>(bus, ModuleType::Dimmer, 3, 0x0000));
-    collection.Emplace(std::move(modules));
+    collection.Add(std::move(modules));
 
     // Act & Assert
     int count = 0;
@@ -140,7 +140,7 @@ void ModuleCollection_Iterator_IteratesAllModules()
     TEST_ASSERT_EQUAL(3, count);
 }
 
-void ModuleCollection_Emplace_ReplacesExistingModules()
+void ModuleCollection_Add_AppendsToExistingModules()
 {
     // Arrange
     MockBus bus;
@@ -149,7 +149,7 @@ void ModuleCollection_Emplace_ReplacesExistingModules()
     // Add first set of modules
     std::vector<std::unique_ptr<Module>> modules1;
     modules1.push_back(std::make_unique<MockModule>(bus, ModuleType::PushButton, 1, 0x0000));
-    collection.Emplace(std::move(modules1));
+    collection.Add(std::move(modules1));
     TEST_ASSERT_EQUAL(1, collection.Count());
 
     // Add second set of modules
@@ -158,13 +158,77 @@ void ModuleCollection_Emplace_ReplacesExistingModules()
     modules2.push_back(std::make_unique<MockModule>(bus, ModuleType::Dimmer, 3, 0x0000));
     
     // Act
-    collection.Emplace(std::move(modules2));
+    collection.Add(std::move(modules2));
 
-    // Assert - old module should be gone, new modules should be there
-    TEST_ASSERT_EQUAL(2, collection.Count());
-    TEST_ASSERT_NULL(collection.TryGetModuleByAddress(1).get());
+    // Assert
+    TEST_ASSERT_EQUAL(3, collection.Count());
+    TEST_ASSERT_NOT_NULL(collection.TryGetModuleByAddress(1).get());
     TEST_ASSERT_NOT_NULL(collection.TryGetModuleByAddress(2).get());
     TEST_ASSERT_NOT_NULL(collection.TryGetModuleByAddress(3).get());
+}
+
+void ModuleCollection_Remove_RemovesModuleAndSaves()
+{
+    // Arrange
+    MockBus bus;
+    MockStorage storage;
+    ModuleCollection collection(storage, "test.ini");
+    std::vector<std::unique_ptr<Module>> modules;
+    modules.push_back(std::make_unique<MockModule>(bus, ModuleType::PushButton, 1, 0x0000));
+    modules.push_back(std::make_unique<MockModule>(bus, ModuleType::Input, 2, 0x0000));
+    collection.Add(std::move(modules));
+
+    // Act
+    const bool result = collection.Remove(1);
+
+    // Assert
+    TEST_ASSERT_TRUE(result);
+    TEST_ASSERT_EQUAL(1, collection.Count());
+    TEST_ASSERT_NULL(collection.TryGetModuleByAddress(1).get());
+
+    ModuleCollection reloaded(storage, "test.ini");
+    reloaded.LoadFromFile([&](ModuleType type, uint8_t address, uint16_t initialData) -> std::unique_ptr<Module>
+    {
+        return std::make_unique<MockModule>(bus, type, address, initialData);
+    });
+    TEST_ASSERT_EQUAL(1, reloaded.Count());
+    TEST_ASSERT_NOT_NULL(reloaded.TryGetModuleByAddress(2).get());
+}
+
+void ModuleCollection_Remove_UnknownAddress_ReturnsFalse()
+{
+    // Arrange
+    MockBus bus;
+    ModuleCollection collection(mockStorage, "test.ini");
+    std::vector<std::unique_ptr<Module>> modules;
+    modules.push_back(std::make_unique<MockModule>(bus, ModuleType::PushButton, 1, 0x0000));
+    collection.Add(std::move(modules));
+
+    // Act
+    const bool result = collection.Remove(2);
+
+    // Assert
+    TEST_ASSERT_FALSE(result);
+    TEST_ASSERT_EQUAL(1, collection.Count());
+}
+
+void ModuleCollection_Clear_RemovesModulesAndFile()
+{
+    // Arrange
+    MockBus bus;
+    MockStorage storage;
+    ModuleCollection collection(storage, "test.ini");
+    std::vector<std::unique_ptr<Module>> modules;
+    modules.push_back(std::make_unique<MockModule>(bus, ModuleType::PushButton, 1, 0x0000));
+    collection.Add(std::move(modules));
+
+    // Act
+    collection.Clear();
+
+    // Assert
+    TEST_ASSERT_EQUAL(0, collection.Count());
+    ModuleCollection reloaded(storage, "test.ini");
+    TEST_ASSERT_FALSE(reloaded.LoadFromFile([](ModuleType, uint8_t, uint16_t) -> std::unique_ptr<Module> { return nullptr; }));
 }
 
 int main()
@@ -173,12 +237,15 @@ int main()
     
     RUN_TEST(ModuleCollection_Constructor_FileMissing_InitializesEmpty);
     RUN_TEST(ModuleCollection_Constructor_FileWithContent_LoadsModules);
-    RUN_TEST(ModuleCollection_Emplace_AddsSingleModule);
-    RUN_TEST(ModuleCollection_Emplace_AddsMultipleModules);
+    RUN_TEST(ModuleCollection_Add_AddsSingleModule);
+    RUN_TEST(ModuleCollection_Add_AddsMultipleModules);
     RUN_TEST(ModuleCollection_TryGetModuleByAddress_ReturnsModuleIfExists);
     RUN_TEST(ModuleCollection_TryGetModuleByAddress_ReturnsNullIfNotExists);
     RUN_TEST(ModuleCollection_Iterator_IteratesAllModules);
-    RUN_TEST(ModuleCollection_Emplace_ReplacesExistingModules);
-
+    RUN_TEST(ModuleCollection_Add_AppendsToExistingModules);
+    RUN_TEST(ModuleCollection_Remove_RemovesModuleAndSaves);
+    RUN_TEST(ModuleCollection_Remove_UnknownAddress_ReturnsFalse);
+    RUN_TEST(ModuleCollection_Clear_RemovesModulesAndFile);
+    
     return UNITY_END();
 }

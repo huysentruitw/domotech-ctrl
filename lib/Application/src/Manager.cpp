@@ -61,18 +61,42 @@ void Manager::Every100Ms() noexcept
         filter->Every100Ms();
 }
 
-RescanModulesResult Manager::RescanModules() noexcept
+DetectModulesResult Manager::DetectModules() noexcept
 {
     LockGuard guard(m_syncRoot); // Prevent ProcessNext to interrupt this scanning process 
 
-    m_filters.Clear();
-
     ModuleScanner scanner(m_bus);
-    auto detectedModules = scanner.DetectModules();
+    auto detectedModules = scanner.DetectModules(
+        [&](uint8_t address) { return m_modules.TryGetModuleByAddress(address) != nullptr; });
 
-    m_modules.Emplace(std::move(detectedModules));
+    const auto numberOfDetectedModules = detectedModules.size();
+    m_modules.Add(std::move(detectedModules));
 
-    return { .NumberOfDetectedModules = m_modules.Count() };
+    return { .NumberOfDetectedModules = numberOfDetectedModules };
+}
+
+bool Manager::ForgetModule(uint8_t address) noexcept
+{
+    LockGuard guard(m_syncRoot);
+
+    if (!m_modules.TryGetModuleByAddress(address))
+        return false;
+
+    for (const auto& filter : m_filters.RemoveFiltersConnectedTo(address))
+        m_bridge.UnregisterAsDevice(filter);
+
+    return m_modules.Remove(address);
+}
+
+void Manager::ForgetEverything() noexcept
+{
+    LockGuard guard(m_syncRoot);
+
+    for (const auto& filter : m_filters)
+        m_bridge.UnregisterAsDevice(filter);
+
+    m_filters.Clear();
+    m_modules.Clear();
 }
 
 CreateFilterResult Manager::CreateFilter(std::string_view id, std::string_view typeName, std::string_view connections) noexcept

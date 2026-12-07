@@ -126,7 +126,7 @@ esp_err_t configuration_create_filter_handler(httpd_req_t *req)
 {
     const auto* context = (WebServerContext*)req->user_ctx;
 
-    bool inFilterSection;
+    bool inFilterSection = false;
     std::string id;
     std::string type;
     std::string connections;

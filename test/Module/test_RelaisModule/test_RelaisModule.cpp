@@ -204,6 +204,23 @@ void RelaisModule_UpdateRelaisState()
     TEST_ASSERT_EQUAL(0x21, bus.LastExchangeData); // CMD1 (0x01) | (relaisIndex(2) << 4) = 0x21
 }
 
+void RelaisModule_DestroyedThroughBasePointer_ReleasesPins()
+{
+    // Arrange
+    MockBus bus;
+    std::unique_ptr<Module> module = RelaisModule::CreateFromInitialData(bus, 0x20, 0x0004);
+    std::weak_ptr<Pin> inputPin = module->GetInputPins()[0];
+    std::weak_ptr<Pin> outputPin = module->GetOutputPins()[0];
+
+    // Act
+    std::shared_ptr<Module> shared = std::move(module); // Same conversion as ModuleCollection
+    shared.reset();
+
+    // Assert
+    TEST_ASSERT_TRUE(inputPin.expired());
+    TEST_ASSERT_TRUE(outputPin.expired());
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -214,6 +231,7 @@ int main()
     RUN_TEST(RelaisModule_Process_SubsequentExchange_WithFeedbackStateChange);
     RUN_TEST(RelaisModule_Process_FailedPoll);
     RUN_TEST(RelaisModule_UpdateRelaisState);
+    RUN_TEST(RelaisModule_DestroyedThroughBasePointer_ReleasesPins);
     
     return UNITY_END();
 }

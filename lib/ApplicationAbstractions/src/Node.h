@@ -10,6 +10,10 @@
 class Node
 {
 public:
+    // Nodes are owned and deleted through base pointers (e.g. std::unique_ptr<Module>),
+    // so the destructor must be virtual or derived members (pins) are never released.
+    virtual ~Node() noexcept = default;
+
     const std::string& GetId() const noexcept { return m_id; }
 
     std::span<const std::weak_ptr<Pin>> GetInputPins() const noexcept

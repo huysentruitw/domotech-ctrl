@@ -5,8 +5,6 @@
 
 #include "IEventBus.h"
 
-#include <algorithm>
-#include <cstring>
 #include <memory>
 #include <string>
 #include <type_traits>
@@ -60,22 +58,12 @@ protected:
         return m_filter.lock();
     }
 
-    std::shared_ptr<IEventBus> TryGetEventBus() const noexcept
-    {
-        return m_eventBus.lock();
-    }
-
     void EnqueuePublishState() const noexcept
     {
-        auto eventBus = TryGetEventBus();
-        if (!eventBus)
-            return;
-
-        BridgeEvent event{};
-        event.Type = BridgeEvent::Type::PublishState;
-        event.IdLength = static_cast<uint8_t>(std::min(m_id.length(), sizeof(event.Id)));
-        memcpy(event.Id, m_id.data(), event.IdLength);
-        eventBus->EnqueueEvent(event);
+        if (auto eventBus = m_eventBus.lock())
+        {
+            eventBus->EnqueueEvent(BridgeEvent::PublishState(m_id));
+        }
     }
 
 private:

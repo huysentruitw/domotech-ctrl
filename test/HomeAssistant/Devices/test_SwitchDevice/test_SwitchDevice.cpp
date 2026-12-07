@@ -144,9 +144,8 @@ void SwitchDevice_StateChange_EnqueuesPublishStateWithId()
     // Assert
     TEST_ASSERT_EQUAL(1, eventBus->GetEventCount());
     const auto& event = eventBus->GetLastEvent();
-    TEST_ASSERT_EQUAL(BridgeEvent::Type::PublishState, event.Type);
-    TEST_ASSERT_EQUAL(9, event.IdLength);
-    TEST_ASSERT_EQUAL_STRING_LEN("my-switch", event.Id, 9);
+    TEST_ASSERT_EQUAL(BridgeEvent::Type::PublishState, event.GetType());
+    TEST_ASSERT_TRUE(event.GetDeviceId() == "my-switch");
 }
 
 int main(void)

@@ -1,9 +1,13 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
+#include <string_view>
+#include <type_traits>
 
-struct BridgeEvent
+class BridgeEvent final
 {
+public:
     enum class Type : uint8_t {
         MqttConnected,
         MqttData,
@@ -12,13 +16,31 @@ struct BridgeEvent
         PublishNextDiscovery,
         PublishState,
         Shutdown,
-    } Type;
+    };
 
-    uint8_t IdLength;       // For CompleteDeviceRegistration, UnregisterDevice, PublishState
-    uint8_t TopicLength;    // For MqttData
-    uint8_t PayloadLength;  // For MqttData
+    BridgeEvent() noexcept = default;
 
-    char Id[32];            // For CompleteDeviceRegistration, UnregisterDevice, PublishState
-    char Topic[64];         // For MqttData
-    char Payload[16];       // For MqttData
+    static BridgeEvent MqttConnected() noexcept;
+    static std::optional<BridgeEvent> MqttData(std::string_view topic, std::string_view payload) noexcept;
+    static BridgeEvent CompleteDeviceRegistration(std::string_view deviceId) noexcept;
+    static BridgeEvent UnregisterDevice(std::string_view deviceId) noexcept;
+    static BridgeEvent PublishNextDiscovery() noexcept;
+    static BridgeEvent PublishState(std::string_view deviceId) noexcept;
+    static BridgeEvent Shutdown() noexcept;
+
+    Type GetType() const noexcept;
+    std::string_view GetDeviceId() const noexcept;
+    std::string_view GetTopic() const noexcept;
+    std::string_view GetPayload() const noexcept;
+
+private:
+    Type m_type;
+    uint8_t m_keyLength;
+    uint8_t m_valueLength;
+    char m_key[64];
+    char m_value[16];
+
+    static BridgeEvent Create(Type type, std::string_view key, std::string_view value) noexcept;
 };
+
+static_assert(std::is_trivially_copyable_v<BridgeEvent>);

@@ -91,8 +91,4 @@ extern "C" void app_main()
         manager,
         systemClock,
         wifi);
-
-    // Everything now runs in its own task, timer or the HTTP server. Returning from app_main
-    // deletes the main task and frees its stack (CONFIG_ESP_MAIN_TASK_STACK_SIZE).
-    // `secrets` may go out of scope: Wi-Fi and esp-mqtt keep their own copies.
 }

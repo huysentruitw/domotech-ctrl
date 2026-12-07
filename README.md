@@ -1,4 +1,4 @@
-[![PlatformIO Test - Native Environment](https://github.com/huysentruitw/domotech-ctrl/actions/workflows/platformio-test.yml/badge.svg)](https://github.com/huysentruitw/domotech-ctrl/actions/workflows/platformio-test.yml)
+[![PlatformIO CI](https://github.com/huysentruitw/domotech-ctrl/actions/workflows/platformio-test.yml/badge.svg)](https://github.com/huysentruitw/domotech-ctrl/actions/workflows/platformio-test.yml)
 
 # Domotech Controller
 
@@ -9,9 +9,9 @@ ESP32-based home automation controller for managing various modules like dimmers
 - **Built on ESP32** using ESP-IDF framework
 - **Modular architecture** supporting multiple device types:
   - Dimmer modules for light control with brightness adjustment
-  - Push button modules for input handling
-  - Push button with temperature sensor modules for climate control
-  - Teleruptor modules for toggle control
+  - Push button modules (plain, with LEDs, or with a temperature sensor)
+  - Input modules for digital inputs
+  - Relais and teleruptor modules for switching outputs
 - **RS-485 bus communication** for reliable device-to-controller communication
 - **WiFi connectivity** with station and access point modes
 - **Home Assistant integration** via MQTT for seamless home automation
@@ -23,15 +23,18 @@ ESP32-based home automation controller for managing various modules like dimmers
 
 ## Requirements
 
-- PlatformIO
+- PlatformIO (the `espressif32@8.0.0` platform, ESP-IDF 6.1, is installed automatically)
 - ESP32 development board (tested with ESP32-DevKit-C)
 - Visual Studio Code with PlatformIO extension (recommended)
 
 ## Project Structure
 
 - `src/` - Main application source code
-  - `main.cpp` - Application entry point with HTTP server
-  - `KeyVault.h` - Configuration and credentials management
+  - `main.cpp` - Application entry point
+  - `WebServer.*` - HTTP server for normal operation
+  - `SetupWebServer.*` - HTTP server for setup mode
+  - `SystemClock.*` - SNTP time synchronization and time zone
+  - `KeyVault.h` - Credentials management (stored in NVS)
 - `lib/` - Project libraries
   - `Application/` - Core application logic and module management
   - `ApplicationAbstractions/` - Interface definitions
@@ -40,7 +43,7 @@ ESP32-based home automation controller for managing various modules like dimmers
   - `HomeAssistant/` - MQTT integration and device bridge
   - `Ini/` - Configuration file handling (reading/writing)
   - `Locking/` - Thread-safe synchronization primitives
-  - `Module/` - Module type implementations
+  - `Module/` - Module type implementations and bus scanner
   - `Storage/` - Persistent storage abstraction (LittleFS)
   - `Wifi/` - WiFi connectivity management
 - `test/` - Comprehensive unit tests for all major components
@@ -119,14 +122,26 @@ After initial setup, the device will automatically connect to the configured WiF
 
 ## Supported Module Types
 
-- **Dimmer**: Variable brightness control (PWM-based)
-- **Switch**: On/off binary control
-- **Shutter**: Position-based motor control
-- **Light**: Combined advanced lighting functionality
-- **Input**: Digital input with configurable behavior
-- **Push Button**: Momentary switch input
-- **Push Button with Temperature**: Input combined with temperature sensor
-- **Teleruptor**: Toggle relay control
+Modules are the physical devices found on the RS-485 bus:
+
+- **Dimmer**: Dimmable light outputs
+- **Input**: Digital inputs
+- **Push Button**: Momentary push buttons
+- **Push Button with LED**: Push buttons with controllable LEDs
+- **Push Button with Temperature**: Push buttons combined with a temperature sensor
+- **Relais**: Relay outputs with feedback
+- **Teleruptor**: Toggle relay outputs
+
+## Supported Filter Types
+
+Filters connect module pins together and expose them to Home Assistant:
+
+- **Switch**: On/off control, exposed as a switch
+- **Light**: On/off control, exposed as a light
+- **Dimmer**: Brightness control, exposed as a dimmable light
+- **Shutter**: Open/close/stop motor control with feedback, exposed as a cover
+- **Climate**: Exposed as a climate device (not implemented yet)
+- **DigitalPassthrough**: Forwards a digital input to a digital output, exposed as a binary sensor
 
 ## License
 

@@ -27,7 +27,7 @@ void Processor::RegisterDevice(const std::shared_ptr<IDevice>& device) noexcept
     // Already add the device to the map, so we don't have to pass the pointer over the FreeRTOS queue
     {
         LockGuard guard(m_syncRoot);
-        m_devices.insert_or_assign(std::string(id), device);
+        m_devices.emplace(id, device);
     }
 
     BridgeEvent event{};
@@ -43,22 +43,8 @@ void Processor::UnregisterDevice(std::string_view id) noexcept
 
     BridgeEvent event{};
     event.Type = BridgeEvent::Type::UnregisterDevice;
-
-    std::shared_ptr<IDevice> device;
-    {
-        LockGuard guard(m_syncRoot);
-        const auto it = m_devices.find(id);
-        if (it == m_devices.end())
-            return;
-
-        device = std::move(it->second);
-        m_devices.erase(it);
-    }
-
-    if (!device->BuildDiscoveryTopic(event.Topic, sizeof(event.Topic)))
-        return;
-
-    event.TopicLength = strlen(event.Topic);
+    event.IdLength = std::min(id.length(), (size_t)sizeof(event.Id));
+    memcpy(event.Id, id.data(), event.IdLength);
     m_eventBus.EnqueueEvent(event);
 }
 
@@ -151,10 +137,17 @@ void Processor::OnCompleteDeviceRegistration(const BridgeEvent& event) noexcept
 
 void Processor::OnUnregisterDevice(const BridgeEvent& event) noexcept
 {
-    std::string_view topic(event.Topic, event.TopicLength);
-    ESP_LOGI(TAG, "OnUnregisterDevice (Topic: %.*s)", (int)topic.length(), topic.data());
+    std::string_view id(event.Id, event.IdLength);
+    ESP_LOGI(TAG, "OnUnregisterDevice (Id: %.*s)", (int)id.length(), id.data());
+    if (auto device = TryGetDeviceById(id))
+    {
+        PublishDeviceRemoval(*device);
 
-    PublishDeviceRemoval(event.Topic);
+        LockGuard guard(m_syncRoot);
+        const auto it = m_devices.find(id);
+        if (it != m_devices.end())
+            m_devices.erase(it);
+    }
 }
 
 void Processor::OnPublishNextDiscovery() noexcept
@@ -213,11 +206,14 @@ void Processor::PublishDeviceDiscovery(const IDevice& device) noexcept
     m_mqttClient.Publish(topic, payload, false);
 }
 
-void Processor::PublishDeviceRemoval(const char* discoveryTopic) noexcept
+void Processor::PublishDeviceRemoval(const IDevice& device) noexcept
 {
-    ESP_LOGI(TAG, "PublishDeviceRemoval (Topic: %s)", discoveryTopic);
+    std::string_view id = device.GetId();
+    ESP_LOGI(TAG, "PublishDeviceRemoval (Id: %.*s)", (int)id.length(), id.data());
 
-    m_mqttClient.Publish(discoveryTopic, "", true);
+    char topic[64];
+    device.BuildDiscoveryTopic(topic, sizeof(topic));
+    m_mqttClient.Publish(topic, "", true);
 }
 
 void Processor::PublishDeviceState(const IDevice& device) noexcept

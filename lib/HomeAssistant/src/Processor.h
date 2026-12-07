@@ -39,7 +39,7 @@ private:
     void OnShutdown() noexcept;
 
     void PublishDeviceDiscovery(const IDevice& device) noexcept;
-    void PublishDeviceRemoval(const char* discoveryTopic) noexcept;
+    void PublishDeviceRemoval(const IDevice& device) noexcept;
     void PublishDeviceState(const IDevice& device) noexcept;
 
     std::shared_ptr<IDevice> TryGetDeviceById(std::string_view id) const noexcept;

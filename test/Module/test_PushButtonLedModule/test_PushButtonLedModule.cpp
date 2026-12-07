@@ -25,16 +25,15 @@ void PushButtonLedModule_CreateFromInitialData_InitializesCorrectly()
     auto module = PushButtonLedModule::CreateFromInitialData(bus, address, initialData);
 
     // Assert
-    auto outputs = module->GetOutputPins();
-    auto inputs  = module->GetInputPins();
+    auto outputPins = module->GetOutputPins();
+    auto inputPins  = module->GetInputPins();
 
-    TEST_ASSERT_EQUAL(4, outputs.size());
-    TEST_ASSERT_EQUAL(4, inputs.size());
+    TEST_ASSERT_EQUAL(4, outputPins.size());
+    TEST_ASSERT_EQUAL(4, inputPins.size());
 
     // All button pins start false
-    for (auto& weak : outputs)
+    for (const auto& pin : outputPins)
     {
-        auto pin = weak;
         TEST_ASSERT_NOT_NULL(pin.get());
         TEST_ASSERT_EQUAL(DigitalValue(false), pin->GetStateAs<DigitalValue>());
     }
@@ -135,8 +134,8 @@ void PushButtonLedModule_Process_ButtonsReleased()
     TEST_ASSERT_FALSE(r2.BoostPriority);
 
     auto pins = module.GetOutputPins();
-    for (auto& weak : pins)
-        TEST_ASSERT_EQUAL(DigitalValue(false), weak->GetStateAs<DigitalValue>());
+    for (const auto& pin : pins)
+        TEST_ASSERT_EQUAL(DigitalValue(false), pin->GetStateAs<DigitalValue>());
 }
 
 void PushButtonLedModule_Process_ButtonsPressedThenForcedExchange()

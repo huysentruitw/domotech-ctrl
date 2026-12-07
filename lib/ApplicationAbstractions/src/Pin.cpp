@@ -10,7 +10,6 @@ Pin::Pin(const PinDirection direction, const PinState defaultState, IPinObserver
 
 Pin::~Pin()
 {
-    // Output pin going away: detach and reset every connected input
     for (auto it = m_connectedInputPins.begin(); it != m_connectedInputPins.end(); ++it)
     {
         if (auto input = it->lock())

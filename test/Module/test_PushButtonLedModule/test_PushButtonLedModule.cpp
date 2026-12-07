@@ -32,8 +32,9 @@ void PushButtonLedModule_CreateFromInitialData_InitializesCorrectly()
     TEST_ASSERT_EQUAL(4, inputPins.size());
 
     // All button pins start false
-    for (const auto& pin : outputPins)
+    for (const auto& weakPin : outputPins)
     {
+        auto pin = weakPin.lock();
         TEST_ASSERT_NOT_NULL(pin.get());
         TEST_ASSERT_EQUAL(DigitalValue(false), pin->GetStateAs<DigitalValue>());
     }
@@ -92,10 +93,10 @@ void PushButtonLedModule_Process_ButtonsPressed()
     TEST_ASSERT_TRUE(r.BoostPriority);
 
     auto pins = module.GetOutputPins();
-    TEST_ASSERT_EQUAL(DigitalValue(true), pins[0]->GetStateAs<DigitalValue>());
-    TEST_ASSERT_EQUAL(DigitalValue(false), pins[1]->GetStateAs<DigitalValue>());
-    TEST_ASSERT_EQUAL(DigitalValue(false), pins[2]->GetStateAs<DigitalValue>());
-    TEST_ASSERT_EQUAL(DigitalValue(false), pins[3]->GetStateAs<DigitalValue>());
+    TEST_ASSERT_EQUAL(DigitalValue(true), pins[0].lock()->GetStateAs<DigitalValue>());
+    TEST_ASSERT_EQUAL(DigitalValue(false), pins[1].lock()->GetStateAs<DigitalValue>());
+    TEST_ASSERT_EQUAL(DigitalValue(false), pins[2].lock()->GetStateAs<DigitalValue>());
+    TEST_ASSERT_EQUAL(DigitalValue(false), pins[3].lock()->GetStateAs<DigitalValue>());
 }
 
 void PushButtonLedModule_Process_ButtonsReleased()
@@ -134,8 +135,8 @@ void PushButtonLedModule_Process_ButtonsReleased()
     TEST_ASSERT_FALSE(r2.BoostPriority);
 
     auto pins = module.GetOutputPins();
-    for (const auto& pin : pins)
-        TEST_ASSERT_EQUAL(DigitalValue(false), pin->GetStateAs<DigitalValue>());
+    for (const auto& weakPin : pins)
+        TEST_ASSERT_EQUAL(DigitalValue(false), weakPin.lock()->GetStateAs<DigitalValue>());
 }
 
 void PushButtonLedModule_Process_ButtonsPressedThenForcedExchange()
@@ -211,7 +212,7 @@ void PushButtonLedModule_UpdateLed_TurnOn()
     bus.ClearCalls();
 
     // Act — simulate LED input pin change
-    auto ledPin = module.GetInputPins()[0];
+    auto ledPin = module.GetInputPins()[0].lock();
     ledPin->SetState(DigitalValue(true));
 
     // Assert
@@ -229,7 +230,7 @@ void PushButtonLedModule_UpdateLed_TurnOff()
 
     PushButtonLedModule module(bus, address, numButtons);
 
-    auto ledPin = module.GetInputPins()[0];
+    auto ledPin = module.GetInputPins()[0].lock();
     ledPin->SetState(DigitalValue(true));
     bus.ClearCalls();
  

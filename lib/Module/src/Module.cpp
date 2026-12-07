@@ -57,7 +57,7 @@ void Module::WriteDescriptor(IniWriter& iniWriter) const noexcept
     const auto inputPins = GetInputPins();
     for (std::size_t i = 0; i < inputPins.size(); ++i)
     {
-        if (const auto& sharedPin = inputPins[i])
+        if (auto sharedPin = inputPins[i].lock())
         {
             const auto keyLen = snprintf(key, sizeof(key), "Input.%zu", i);
             const auto pinName = sharedPin->GetName();
@@ -69,7 +69,7 @@ void Module::WriteDescriptor(IniWriter& iniWriter) const noexcept
     const auto outputPins = GetOutputPins();
     for (std::size_t i = 0; i < outputPins.size(); ++i)
     {
-        if (const auto& sharedPin = outputPins[i])
+        if (auto sharedPin = outputPins[i].lock())
         {
             const auto keyLen = snprintf(key, sizeof(key), "Output.%zu", i);
             const auto pinName = sharedPin->GetName();

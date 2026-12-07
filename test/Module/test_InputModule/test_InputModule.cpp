@@ -30,7 +30,7 @@ void InputModule_CreateFromInitialData_InitializesCorrectly()
 
     for (const auto& weakPin : outputPins)
     {
-        auto pin = weakPin;
+        auto pin = weakPin.lock();
         TEST_ASSERT_NOT_NULL(pin.get());
         TEST_ASSERT_EQUAL(DigitalValue(false), pin->GetStateAs<DigitalValue>());
     }
@@ -87,7 +87,7 @@ void InputModule_Process_SuccessfulPoll_NoInputsActive()
 
     auto pins = module.GetOutputPins();
     for (const auto& weakPin : pins)
-        TEST_ASSERT_EQUAL(DigitalValue(false), weakPin->GetStateAs<DigitalValue>());
+        TEST_ASSERT_EQUAL(DigitalValue(false), weakPin.lock()->GetStateAs<DigitalValue>());
 }
 
 void InputModule_Process_SuccessfulPoll_InputsActive()
@@ -115,9 +115,9 @@ void InputModule_Process_SuccessfulPoll_InputsActive()
     TEST_ASSERT_TRUE(result.Success);
 
     auto pins = module.GetOutputPins();
-    TEST_ASSERT_EQUAL(DigitalValue(true), pins[0]->GetStateAs<DigitalValue>());
+    TEST_ASSERT_EQUAL(DigitalValue(true), pins[0].lock()->GetStateAs<DigitalValue>());
     for (size_t i = 1; i < pins.size(); i++)
-        TEST_ASSERT_EQUAL(DigitalValue(false), pins[i]->GetStateAs<DigitalValue>());
+        TEST_ASSERT_EQUAL(DigitalValue(false), pins[i].lock()->GetStateAs<DigitalValue>());
 }
 
 void InputModule_Process_SecondPoll_DoesNotForceExchange()

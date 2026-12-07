@@ -26,8 +26,8 @@ void DigitalPassthroughFilter_Constructor_CreatesPins()
     TEST_ASSERT_EQUAL(1, inputPins.size());
     TEST_ASSERT_EQUAL(1, outputPins.size());
 
-    auto inputPin = inputPins[0];
-    auto outputPin = outputPins[0];
+    auto inputPin = inputPins[0].lock();
+    auto outputPin = outputPins[0].lock();
 
     TEST_ASSERT_NOT_NULL(inputPin.get());
     TEST_ASSERT_NOT_NULL(outputPin.get());
@@ -41,8 +41,8 @@ void DigitalPassthroughFilter_InputChangesOutput()
 {
     // Arrange
     DigitalPassthroughFilter filter;
-    auto inputPin = filter.GetInputPins()[0];
-    auto outputPin = filter.GetOutputPins()[0];
+    auto inputPin = filter.GetInputPins()[0].lock();
+    auto outputPin = filter.GetOutputPins()[0].lock();
 
     // Act: Set input to true
     inputPin->SetState(DigitalValue(true));

@@ -34,7 +34,7 @@ void RelaisModule_CreateFromInitialData_InitializesCorrectly()
     // Verify each input pin is initially set to false
     for (const auto& weakPin : inputPins)
     {
-        auto pin = weakPin;
+        auto pin = weakPin.lock();
         TEST_ASSERT_NOT_NULL(pin.get());
         TEST_ASSERT_EQUAL(DigitalValue(false), pin->GetStateAs<DigitalValue>());
     }
@@ -42,7 +42,7 @@ void RelaisModule_CreateFromInitialData_InitializesCorrectly()
     // Verify each output pin is initially set to false
     for (const auto& weakPin : outputPins)
     {
-        auto pin = weakPin;
+        auto pin = weakPin.lock();
         TEST_ASSERT_NOT_NULL(pin.get());
         TEST_ASSERT_EQUAL(DigitalValue(false), pin->GetStateAs<DigitalValue>());
     }
@@ -147,10 +147,10 @@ void RelaisModule_Process_SubsequentExchange_WithFeedbackStateChange()
 
     // Verify feedback pins state
     auto outputPins = module.GetOutputPins();
-    TEST_ASSERT_EQUAL(DigitalValue(true), outputPins[0]->GetStateAs<DigitalValue>());  // First relais ON
-    TEST_ASSERT_EQUAL(DigitalValue(true), outputPins[1]->GetStateAs<DigitalValue>());  // Second relais ON
-    TEST_ASSERT_EQUAL(DigitalValue(false), outputPins[2]->GetStateAs<DigitalValue>()); // Third relais OFF
-    TEST_ASSERT_EQUAL(DigitalValue(false), outputPins[3]->GetStateAs<DigitalValue>()); // Fourth relais OFF
+    TEST_ASSERT_EQUAL(DigitalValue(true), outputPins[0].lock()->GetStateAs<DigitalValue>());  // First relais ON
+    TEST_ASSERT_EQUAL(DigitalValue(true), outputPins[1].lock()->GetStateAs<DigitalValue>());  // Second relais ON
+    TEST_ASSERT_EQUAL(DigitalValue(false), outputPins[2].lock()->GetStateAs<DigitalValue>()); // Third relais OFF
+    TEST_ASSERT_EQUAL(DigitalValue(false), outputPins[3].lock()->GetStateAs<DigitalValue>()); // Fourth relais OFF
 }
 
 void RelaisModule_Process_FailedPoll()
@@ -196,7 +196,7 @@ void RelaisModule_UpdateRelaisState()
     
     // Get input pin and set its state to trigger UpdateRelaisState
     auto inputPins = module.GetInputPins();
-    inputPins[2]->SetState(DigitalValue(true)); // Set third relais to ON
+    inputPins[2].lock()->SetState(DigitalValue(true)); // Set third relais to ON
     
     // Assert
     TEST_ASSERT_TRUE(bus.ExchangeCalled);

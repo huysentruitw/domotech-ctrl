@@ -182,7 +182,6 @@ esp_err_t get_file_handler(httpd_req_t *req)
     return ok ? ESP_OK : ESP_FAIL;
 }
 
-// Heap statistics and the minimum free stack every task has had since boot, to size task stacks
 esp_err_t diagnostics_handler(httpd_req_t *req)
 {
     httpd_resp_set_hdr(req, "Connection", "close");

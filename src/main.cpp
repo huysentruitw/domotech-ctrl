@@ -40,7 +40,6 @@ void Every100MsTimerCallback(TimerHandle_t xTimer)
     manager.Every100Ms();
 }
 
-// Runs inside the allocator: esp_rom_printf doesn't allocate, unlike ESP_LOGx
 void OnAllocationFailed(size_t size, uint32_t caps, const char* functionName)
 {
     esp_rom_printf("Allocation of %u bytes failed in %s (caps 0x%x, free %u, largest block %u)\n",
@@ -52,7 +51,7 @@ extern "C" void app_main()
 {
     heap_caps_register_failed_alloc_callback(OnAllocationFailed);
 
-ESP_ERROR_CHECK(nvs_flash_init());  // Required for Wi-Fi
+    ESP_ERROR_CHECK(nvs_flash_init());  // Required for Wi-Fi
     wifi.Init();
 
     Secrets secrets = {};

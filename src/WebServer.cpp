@@ -149,7 +149,7 @@ esp_err_t list_files_handler(httpd_req_t *req)
     const auto* context = (WebServerContext*)req->user_ctx;
 
     httpd_resp_set_hdr(req, "Connection", "close");
-    httpd_resp_set_type(req, "test/plain");
+    httpd_resp_set_type(req, "text/plain");
 
     bool ok = context->storage->EnumerateFiles(
         [&](std::string_view fileName)

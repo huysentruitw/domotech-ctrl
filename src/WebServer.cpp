@@ -5,8 +5,15 @@
 
 #include "KeyVault.h"
 
+#include "esp_heap_caps.h"
 #include "esp_http_server.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
+#include <algorithm>
+#include <cstdio>
+#include <memory>
+#include <new>
 #include <string>
 
 struct WebServerContext
@@ -175,6 +182,39 @@ esp_err_t get_file_handler(httpd_req_t *req)
     return ok ? ESP_OK : ESP_FAIL;
 }
 
+esp_err_t diagnostics_handler(httpd_req_t *req)
+{
+    httpd_resp_set_hdr(req, "Connection", "close");
+    httpd_resp_set_type(req, "text/plain");
+
+    char line[160];
+    int length = snprintf(line, sizeof(line),
+        "Heap free: %u bytes\nHeap minimum free: %u bytes\nLargest free block: %u bytes\n\n%-16s %s\n",
+        (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
+        (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT),
+        (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
+        "Task", "Minimum free stack (bytes)");
+    if (httpd_resp_send_chunk(req, line, std::min(length, (int)sizeof(line) - 1)) != ESP_OK)
+        return ESP_FAIL;
+
+    const UBaseType_t capacity = uxTaskGetNumberOfTasks() + 2; // Room for tasks created meanwhile
+    std::unique_ptr<TaskStatus_t[]> tasks(new (std::nothrow) TaskStatus_t[capacity]);
+    if (tasks)
+    {
+        const UBaseType_t count = uxTaskGetSystemState(tasks.get(), capacity, nullptr);
+        for (UBaseType_t i = 0; i < count; i++)
+        {
+            // On ESP-IDF the stack high water mark is in bytes
+            length = snprintf(line, sizeof(line), "%-16s %u\n", tasks[i].pcTaskName, (unsigned)tasks[i].usStackHighWaterMark);
+            if (httpd_resp_send_chunk(req, line, std::min(length, (int)sizeof(line) - 1)) != ESP_OK)
+                return ESP_FAIL;
+        }
+    }
+
+    httpd_resp_send_chunk(req, nullptr, 0);
+    return ESP_OK;
+}
+
 esp_err_t reset_handler(httpd_req_t *req)
 {
     KeyVault::Clear();
@@ -199,6 +239,7 @@ void WebServer::Start(std::string_view version, IStorage& storage, Manager& mana
     httpd_handle_t server = NULL;
 
     config.stack_size = 8192;
+    config.max_uri_handlers = 8; // Exactly the handlers registered below; raise when adding one
     config.uri_match_fn = httpd_uri_match_wildcard;
 
     if (httpd_start(&server, &config) == ESP_OK)
@@ -256,6 +297,15 @@ void WebServer::Start(std::string_view version, IStorage& storage, Manager& mana
             .user_ctx  = &context,
         };
         httpd_register_uri_handler(server, &get_file_uri);
+
+        httpd_uri_t diagnostics_uri =
+        {
+            .uri       = "/diagnostics",
+            .method    = HTTP_GET,
+            .handler   = diagnostics_handler,
+            .user_ctx  = &context,
+        };
+        httpd_register_uri_handler(server, &diagnostics_uri);
 
         httpd_uri_t reset_uri =
         {

@@ -28,10 +28,8 @@ struct tm SystemClock::GetCurrentTime() const noexcept
     return timeInfo;
 }
 
-void SystemClock::WriteCurrentTime(std::string& output) const noexcept
+size_t SystemClock::WriteCurrentTime(char* buffer, size_t bufferSize) const noexcept
 {
     struct tm currentTime = GetCurrentTime();
-    char buffer[32];
-    size_t len = strftime(buffer, sizeof(buffer), "%Y-%m-%d %H:%M:%S", &currentTime);
-    output.append(buffer, len);
+    return strftime(buffer, bufferSize, "%Y-%m-%d %H:%M:%S", &currentTime);
 }

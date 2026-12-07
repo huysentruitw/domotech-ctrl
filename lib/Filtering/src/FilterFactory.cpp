@@ -7,27 +7,23 @@
 #include "Filters/ShutterFilter.h"
 #include "Filters/SwitchFilter.h"
 
-std::unique_ptr<Filter> FilterFactory::TryCreateFilterByTypeName(std::string_view typeName, std::string_view id) noexcept
+std::unique_ptr<Filter> FilterFactory::TryCreateFilter(FilterType type, std::string_view id) noexcept
 {
-    if (typeName == GetFilterTypeName(FilterType::Switch)) return std::make_unique<SwitchFilter>(id);
-    if (typeName == GetFilterTypeName(FilterType::Light)) return std::make_unique<LightFilter>(id);
-    if (typeName == GetFilterTypeName(FilterType::Dimmer)) return std::make_unique<DimmerFilter>(id);
-    if (typeName == GetFilterTypeName(FilterType::Shutter)) return std::make_unique<ShutterFilter>(id);
-    if (typeName == GetFilterTypeName(FilterType::Climate)) return std::make_unique<ClimateFilter>(id);
-    if (typeName == GetFilterTypeName(FilterType::DigitalPassthrough)) return std::make_unique<DigitalPassthroughFilter>(id);
+    switch (type)
+    {
+        case FilterType::Switch: return std::make_unique<SwitchFilter>(id);
+        case FilterType::Light: return std::make_unique<LightFilter>(id);
+        case FilterType::Dimmer: return std::make_unique<DimmerFilter>(id);
+        case FilterType::Shutter: return std::make_unique<ShutterFilter>(id);
+        case FilterType::Climate: return std::make_unique<ClimateFilter>(id);
+        case FilterType::DigitalPassthrough: return std::make_unique<DigitalPassthroughFilter>(id);
+    }
+
     return nullptr;
 }
 
-std::string FilterFactory::GetKnownFiltersIni() noexcept
+std::unique_ptr<Filter> FilterFactory::TryCreateFilterByTypeName(std::string_view typeName, std::string_view id) noexcept
 {
-    IniWriter iniWriter;
-
-    SwitchFilter().WriteDescriptor(iniWriter);
-    LightFilter().WriteDescriptor(iniWriter);
-    DimmerFilter().WriteDescriptor(iniWriter);
-    ShutterFilter().WriteDescriptor(iniWriter);
-    ClimateFilter().WriteDescriptor(iniWriter);
-    DigitalPassthroughFilter().WriteDescriptor(iniWriter);
-
-    return iniWriter.GetContent();
+    const auto type = GetFilterType(typeName);
+    return type ? TryCreateFilter(*type, id) : nullptr;
 }

@@ -1,15 +1,27 @@
 #pragma once
 
 #include "Filter.h"
+#include "FilterType.h"
 
+#include <array>
 #include <memory>
-#include <string>
+#include <string_view>
 
 class FilterFactory final
 {
 public:
     FilterFactory() = delete; // Prevent instantiation of static class
-    
+
+    static constexpr std::array KnownFilterTypes
+    {
+        FilterType::Switch,
+        FilterType::Light,
+        FilterType::Dimmer,
+        FilterType::Shutter,
+        FilterType::Climate,
+        FilterType::DigitalPassthrough,
+    };
+
+    static std::unique_ptr<Filter> TryCreateFilter(FilterType type, std::string_view id) noexcept;
     static std::unique_ptr<Filter> TryCreateFilterByTypeName(std::string_view typeName, std::string_view id) noexcept;
-    static std::string GetKnownFiltersIni() noexcept;
 };

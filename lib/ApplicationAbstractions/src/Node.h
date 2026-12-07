@@ -10,6 +10,8 @@
 class Node
 {
 public:
+    virtual ~Node() noexcept = default;
+
     const std::string& GetId() const noexcept { return m_id; }
 
     std::span<const std::weak_ptr<Pin>> GetInputPins() const noexcept

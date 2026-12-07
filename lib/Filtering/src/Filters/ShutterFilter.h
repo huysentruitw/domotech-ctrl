@@ -32,7 +32,6 @@ public:
     std::weak_ptr<Pin> GetCloseOutputPin() const noexcept { return CloseOutputPin(); };
 
 private:
-    // Pins are owned by Node::m_inputPins / m_outputPins; these name them by index
     const std::shared_ptr<Pin>& OpenInputPin() const noexcept { return m_inputPins[0]; }
     const std::shared_ptr<Pin>& CloseInputPin() const noexcept { return m_inputPins[1]; }
     const std::shared_ptr<Pin>& StopInputPin() const noexcept { return m_inputPins[2]; }

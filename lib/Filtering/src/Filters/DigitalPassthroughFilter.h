@@ -16,7 +16,6 @@ public:
     std::weak_ptr<Pin> GetOutputPin() const noexcept { return OutputPin(); }
 
 private:
-    // Pins are owned by Node::m_inputPins / m_outputPins; these name them by index
     const std::shared_ptr<Pin>& InputPin() const noexcept { return m_inputPins[0]; }
     const std::shared_ptr<Pin>& OutputPin() const noexcept { return m_outputPins[0]; }
 

@@ -117,7 +117,6 @@ esp_err_t configuration_create_filter_handler(httpd_req_t *req)
         }
     });
 
-    // Stream the body through the reader in small chunks: no size limit, constant memory.
     // httpd_req_recv may return fewer bytes than requested, so keep reading until done.
     char chunk[128];
     size_t remaining = req->content_len;

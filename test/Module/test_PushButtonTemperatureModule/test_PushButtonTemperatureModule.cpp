@@ -31,12 +31,12 @@ void PushButtonTemperatureModule_CreateFromInitialData_InitializesCorrectly()
     // First 6 pins = buttons, last = temperature
     for (size_t i = 0; i < 6; i++)
     {
-        auto pin = pins[i].lock();
+        auto pin = pins[i];
         TEST_ASSERT_NOT_NULL(pin.get());
         TEST_ASSERT_EQUAL(DigitalValue(false), pin->GetStateAs<DigitalValue>());
     }
 
-    auto tempPin = pins.back().lock();
+    auto tempPin = pins.back();
     TEST_ASSERT_NOT_NULL(tempPin.get());
     TEST_ASSERT_EQUAL((float)TemperatureValue(0), (float)tempPin->GetStateAs<TemperatureValue>());
 }
@@ -94,9 +94,9 @@ void PushButtonTemperatureModule_Process_SuccessfulPoll_ButtonsPressed()
     TEST_ASSERT_TRUE(response.BoostPriority);
 
     auto pins = module.GetOutputPins();
-    TEST_ASSERT_EQUAL(DigitalValue(true), pins[0].lock()->GetStateAs<DigitalValue>());
+    TEST_ASSERT_EQUAL(DigitalValue(true), pins[0]->GetStateAs<DigitalValue>());
     for (size_t i = 1; i < numButtons; i++)
-        TEST_ASSERT_EQUAL(DigitalValue(false), pins[i].lock()->GetStateAs<DigitalValue>());
+        TEST_ASSERT_EQUAL(DigitalValue(false), pins[i]->GetStateAs<DigitalValue>());
 }
 
 void PushButtonTemperatureModule_Process_ButtonsReleased()
@@ -145,7 +145,7 @@ void PushButtonTemperatureModule_Process_ButtonsReleased()
 
     auto pins = module.GetOutputPins();
     for (size_t i = 0; i < numButtons; i++)
-        TEST_ASSERT_EQUAL(DigitalValue(false), pins[i].lock()->GetStateAs<DigitalValue>());
+        TEST_ASSERT_EQUAL(DigitalValue(false), pins[i]->GetStateAs<DigitalValue>());
 }
 
 void PushButtonTemperatureModule_Process_FailedPoll()
@@ -207,7 +207,7 @@ void PushButtonTemperatureModule_Process_TemperatureRequested()
     TEST_ASSERT_FALSE(r.BoostPriority);
 
     auto pins = module.GetOutputPins();
-    auto tempPin = pins.back().lock();
+    auto tempPin = pins.back();
     TEST_ASSERT_EQUAL((float)TemperatureValue(5.0f), (float)tempPin->GetStateAs<TemperatureValue>());
 }
 

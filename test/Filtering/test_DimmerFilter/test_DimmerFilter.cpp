@@ -26,9 +26,9 @@ void DimmerFilter_Constructor_CreatesPins()
     TEST_ASSERT_EQUAL(1, inputPins.size());
     TEST_ASSERT_EQUAL(2, outputPins.size());
 
-    auto togglePin = inputPins[0].lock();
-    auto controlPin = outputPins[0].lock();
-    auto feedbackPin = outputPins[1].lock();
+    auto togglePin = inputPins[0];
+    auto controlPin = outputPins[0];
+    auto feedbackPin = outputPins[1];
 
     TEST_ASSERT_NOT_NULL(togglePin.get());
     TEST_ASSERT_NOT_NULL(controlPin.get());
@@ -46,9 +46,9 @@ void DimmerFilter_ToggleInput_ChangesControlOutput()
     auto inputPins = filter.GetInputPins();
     auto outputPins = filter.GetOutputPins();
 
-    auto togglePin = inputPins[0].lock();
-    auto controlPin = outputPins[0].lock();
-    auto feedbackPin = outputPins[1].lock();
+    auto togglePin = inputPins[0];
+    auto controlPin = outputPins[0];
+    auto feedbackPin = outputPins[1];
 
     // Act: Short press (true then false quickly, simulating < 300ms press)
     togglePin->SetState(DigitalValue(true));
@@ -74,8 +74,8 @@ void DimmerFilter_LongPress_DimmsUpward()
     auto inputPins = filter.GetInputPins();
     auto outputPins = filter.GetOutputPins();
 
-    auto togglePin = inputPins[0].lock();
-    auto controlPin = outputPins[0].lock();
+    auto togglePin = inputPins[0];
+    auto controlPin = outputPins[0];
 
     // Start dimmer at 50%
     filter.SetState(DimmerControlValue(50, 0));

@@ -31,7 +31,7 @@ void PushButtonModule_CreateFromInitialData_InitializesCorrectly()
     // Verify each pin is initially set to false
     for (const auto& weakPin : outputPins)
     {
-        auto pin = weakPin.lock();
+        auto pin = weakPin;
         TEST_ASSERT_NOT_NULL(pin.get());
         TEST_ASSERT_EQUAL(DigitalValue(false), pin->GetStateAs<DigitalValue>());
     }
@@ -92,10 +92,10 @@ void PushButtonModule_Process_SuccessfulPoll_ButtonsPressed()
     
     // Verify button pin states
     auto outputPins = module.GetOutputPins();
-    TEST_ASSERT_EQUAL(DigitalValue(true), outputPins[0].lock()->GetStateAs<DigitalValue>()); // Button 0 should be pressed
+    TEST_ASSERT_EQUAL(DigitalValue(true), outputPins[0]->GetStateAs<DigitalValue>()); // Button 0 should be pressed
     for (size_t i = 1; i < outputPins.size(); i++)
     {
-        TEST_ASSERT_EQUAL(DigitalValue(false), outputPins[i].lock()->GetStateAs<DigitalValue>()); // Other buttons should not be pressed
+        TEST_ASSERT_EQUAL(DigitalValue(false), outputPins[i]->GetStateAs<DigitalValue>()); // Other buttons should not be pressed
     }
 }
 
@@ -142,7 +142,7 @@ void PushButtonModule_Process_ButtonsReleased()
     auto outputPins = module.GetOutputPins();
     for (const auto& weakPin : outputPins)
     {
-        TEST_ASSERT_EQUAL(DigitalValue(false), weakPin.lock()->GetStateAs<DigitalValue>());
+        TEST_ASSERT_EQUAL(DigitalValue(false), weakPin->GetStateAs<DigitalValue>());
     }
 }
 

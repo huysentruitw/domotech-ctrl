@@ -1,10 +1,10 @@
 #include "Pin.h"
 
 Pin::Pin(const PinDirection direction, const PinState defaultState, IPinObserver* observer) noexcept
-    : m_direction(direction)
-    , m_defaultState(defaultState)
+    : m_defaultState(defaultState)
     , m_state(defaultState)
     , m_observer(observer)
+    , m_direction(direction)
 {
 }
 
@@ -22,12 +22,13 @@ Pin::~Pin()
 
 std::string_view Pin::GetName() const noexcept
 {
-    return m_name;
+    return m_name ? std::string_view(m_name, m_nameLength) : std::string_view();
 }
 
 void Pin::SetName(std::string_view name) noexcept
 {
-    m_name = name;
+    m_name = name.data();
+    m_nameLength = static_cast<uint8_t>(std::min<size_t>(name.length(), UINT8_MAX));
 }
 
 PinDirection Pin::GetDirection() const noexcept

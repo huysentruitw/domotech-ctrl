@@ -8,13 +8,10 @@ InputModule::InputModule(const Bus& bus, const uint8_t address, const uint8_t nu
     : Module(bus, address, ModuleType::Input)
     , m_numberOfInputs(numberOfInputs)
 {
-    m_pins.reserve(m_numberOfInputs);
+    m_outputPins.reserve(m_numberOfInputs);
     for (uint8_t i = 0; i < m_numberOfInputs; ++i)
-        m_pins.emplace_back(PinFactory::CreateOutputPin<DigitalValue>());
+        m_outputPins.emplace_back(PinFactory::CreateOutputPin<DigitalValue>());
     
-    m_outputPins.reserve(m_pins.size());
-    for (const auto& pin : m_pins)
-        m_outputPins.emplace_back(pin);
 }
 
 std::unique_ptr<InputModule> InputModule::CreateFromInitialData(const Bus& bus, const uint8_t address, const uint16_t initialData) noexcept
@@ -39,7 +36,7 @@ ProcessResponse InputModule::Process() noexcept
     if (response.RespondedWithTypeAndData)
     {
         for (uint8_t i = 0; i < m_numberOfInputs; ++i)
-            m_pins[i]->SetState(MapInputState(i, response.Data));
+            m_outputPins[i]->SetState(MapInputState(i, response.Data));
 
         m_stateInSync = true;
     }

@@ -20,8 +20,6 @@ public:
 private:
     const uint8_t m_numberOfTeleruptors;
     bool m_feedbackStateInSync = false;
-    std::vector<std::shared_ptr<Pin>> m_teleruptorPins;
-    std::vector<std::shared_ptr<Pin>> m_teleruptorFeedbackPins;
 
     void OnPinStateChanged(const Pin& pin) noexcept override;
     void UpdateTeleruptor(const uint8_t teleruptorIndex, const DigitalValue newValue) noexcept;

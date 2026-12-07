@@ -6,13 +6,14 @@
 #include "TemperatureValue.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
 #include <variant>
 #include <vector>
 
-enum class PinDirection
+enum class PinDirection : uint8_t
 {
     Input,
     Output
@@ -59,12 +60,14 @@ public:
     }
 
 private:
-    const PinDirection m_direction;
+    // Ordered to minimize padding (48 bytes on ESP32, was 52)
     const PinState m_defaultState;
     PinState m_state;
     IPinObserver* m_observer = nullptr;
 
-    std::string_view m_name;
+    const char* m_name = nullptr; // Not owned: names are string literals
+    uint8_t m_nameLength = 0;
+    const PinDirection m_direction;
 
     std::weak_ptr<Pin> m_connectedOutputPin;
     std::vector<std::weak_ptr<Pin>> m_connectedInputPins;

@@ -34,7 +34,7 @@ void TeleruptorModule_CreateFromInitialData_InitializesCorrectly()
     // Verify each input pin is initially set to false
     for (const auto& weakPin : inputPins)
     {
-        auto pin = weakPin.lock();
+        auto pin = weakPin;
         TEST_ASSERT_NOT_NULL(pin.get());
         TEST_ASSERT_EQUAL(DigitalValue(false), pin->GetStateAs<DigitalValue>());
     }
@@ -42,7 +42,7 @@ void TeleruptorModule_CreateFromInitialData_InitializesCorrectly()
     // Verify each output pin is initially set to false
     for (const auto& weakPin : outputPins)
     {
-        auto pin = weakPin.lock();
+        auto pin = weakPin;
         TEST_ASSERT_NOT_NULL(pin.get());
         TEST_ASSERT_EQUAL(DigitalValue(false), pin->GetStateAs<DigitalValue>());
     }
@@ -147,10 +147,10 @@ void TeleruptorModule_Process_SubsequentExchange_WithFeedbackStateChange()
 
     // Verify feedback pins state
     auto outputPins = module.GetOutputPins();
-    TEST_ASSERT_EQUAL(DigitalValue(true), outputPins[0].lock()->GetStateAs<DigitalValue>());  // First teleruptor ON
-    TEST_ASSERT_EQUAL(DigitalValue(true), outputPins[1].lock()->GetStateAs<DigitalValue>());  // Second teleruptor ON
-    TEST_ASSERT_EQUAL(DigitalValue(false), outputPins[2].lock()->GetStateAs<DigitalValue>()); // Third teleruptor OFF
-    TEST_ASSERT_EQUAL(DigitalValue(false), outputPins[3].lock()->GetStateAs<DigitalValue>()); // Fourth teleruptor OFF
+    TEST_ASSERT_EQUAL(DigitalValue(true), outputPins[0]->GetStateAs<DigitalValue>());  // First teleruptor ON
+    TEST_ASSERT_EQUAL(DigitalValue(true), outputPins[1]->GetStateAs<DigitalValue>());  // Second teleruptor ON
+    TEST_ASSERT_EQUAL(DigitalValue(false), outputPins[2]->GetStateAs<DigitalValue>()); // Third teleruptor OFF
+    TEST_ASSERT_EQUAL(DigitalValue(false), outputPins[3]->GetStateAs<DigitalValue>()); // Fourth teleruptor OFF
 }
 
 void TeleruptorModule_Process_FailedPoll()
@@ -196,7 +196,7 @@ void TeleruptorModule_UpdateTeleruptorState()
     
     // Get input pin and set its state to trigger UpdateTeleruptorState
     auto inputPins = module.GetInputPins();
-    inputPins[2].lock()->SetState(DigitalValue(true)); // Set third teleruptor to ON
+    inputPins[2]->SetState(DigitalValue(true)); // Set third teleruptor to ON
     
     // Assert
     TEST_ASSERT_TRUE(bus.ExchangeCalled);

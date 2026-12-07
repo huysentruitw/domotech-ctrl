@@ -27,10 +27,10 @@ void LightFilter_Constructor_CreatesPins()
     TEST_ASSERT_EQUAL(2, inputPins.size());
     TEST_ASSERT_EQUAL(2, outputPins.size());
 
-    auto togglePin = inputPins[0].lock();
-    auto feedbackInputPin = inputPins[1].lock();
-    auto controlPin = outputPins[0].lock();
-    auto feedbackOutputPin = outputPins[1].lock();
+    auto togglePin = inputPins[0];
+    auto feedbackInputPin = inputPins[1];
+    auto controlPin = outputPins[0];
+    auto feedbackOutputPin = outputPins[1];
 
     TEST_ASSERT_NOT_NULL(togglePin.get());
     TEST_ASSERT_NOT_NULL(feedbackInputPin.get());
@@ -50,9 +50,9 @@ void LightFilter_ToggleInput_ChangesControlOutput()
     auto inputPins = filter.GetInputPins();
     auto outputPins = filter.GetOutputPins();
 
-    auto togglePin = inputPins[0].lock();
-    auto controlPin = outputPins[0].lock();
-    auto feedbackOutputPin = outputPins[1].lock();
+    auto togglePin = inputPins[0];
+    auto controlPin = outputPins[0];
+    auto feedbackOutputPin = outputPins[1];
 
     // Act: Set toggle input to true
     togglePin->SetState(DigitalValue(true));
@@ -90,9 +90,9 @@ void LightFilter_FeedbackInput_ForwardsToFeedbackOutput()
     auto inputPins = filter.GetInputPins();
     auto outputPins = filter.GetOutputPins();
 
-    auto togglePin = inputPins[0].lock();
-    auto feedbackInputPin = inputPins[1].lock();
-    auto feedbackOutputPin = outputPins[1].lock();
+    auto togglePin = inputPins[0];
+    auto feedbackInputPin = inputPins[1];
+    auto feedbackOutputPin = outputPins[1];
 
     auto testFeedbackPin = PinFactory::CreateOutputPin<DigitalValue>();
     Pin::Connect(feedbackInputPin, testFeedbackPin);

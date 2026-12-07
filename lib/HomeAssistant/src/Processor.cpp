@@ -157,23 +157,17 @@ void Processor::OnCompleteDeviceRegistration(const BridgeEvent& event) noexcept
 
 void Processor::OnUnregisterDevice(const BridgeEvent& event) noexcept
 {
-    std::string_view id(event.Id, event.IdLength);
     std::string_view topic(event.Topic, event.TopicLength);
-    ESP_LOGI(TAG, "OnUnregisterDevice (Id: %.*s)", (int)id.length(), id.data());
+    ESP_LOGI(TAG, "OnUnregisterDevice (Topic: %.*s)", (int)topic.length(), topic.data());
 
-    // The device was already removed by UnregisterDevice. If a new device was registered under the
-    // same id since, and it announces itself on the same discovery topic, don't clear that topic:
-    // its CompleteDeviceRegistration (queued behind this event) or a discovery run then updates the
+    // The device was already removed by UnregisterDevice. If a device registered since (same id
+    // after a rescan) announces itself on the same discovery topic, don't clear that topic: its
+    // CompleteDeviceRegistration (queued behind this event) or a discovery run then updates the
     // HA entity in place, instead of HA deleting the entity and creating it again.
-    if (auto device = TryGetDeviceById(id))
-    {
-        char currentTopic[sizeof(event.Topic)];
-        if (device->BuildDiscoveryTopic(currentTopic, sizeof(currentTopic)) && topic == currentTopic)
-            return;
-    }
+    if (IsDiscoveryTopicInUse(topic))
+        return;
 
-    // Clearing the discovery config tells HA to remove the entity
-    m_mqttClient.Publish(event.Topic, "", true);
+    PublishDeviceRemoval(event.Topic);
 }
 
 void Processor::OnPublishNextDiscovery() noexcept
@@ -232,6 +226,14 @@ void Processor::PublishDeviceDiscovery(const IDevice& device) noexcept
     m_mqttClient.Publish(topic, payload, false);
 }
 
+void Processor::PublishDeviceRemoval(const char* discoveryTopic) noexcept
+{
+    ESP_LOGI(TAG, "PublishDeviceRemoval (Topic: %s)", discoveryTopic);
+
+    // An empty discovery config tells HA to remove the entity
+    m_mqttClient.Publish(discoveryTopic, "", true);
+}
+
 void Processor::PublishDeviceState(const IDevice& device) noexcept
 {
     std::string_view id = device.GetId();
@@ -241,6 +243,20 @@ void Processor::PublishDeviceState(const IDevice& device) noexcept
     device.BuildStateMessages(list);
     for (size_t i = 0; i < list.Count(); i++)
         m_mqttClient.Publish(list[i].Topic, list[i].Payload, list[i].Retain);
+}
+
+bool Processor::IsDiscoveryTopicInUse(std::string_view topic) const noexcept
+{
+    char currentTopic[sizeof(BridgeEvent::Topic)];
+
+    LockGuard guard(m_syncRoot);
+    for (const auto& [_, device] : m_devices)
+    {
+        if (device->BuildDiscoveryTopic(currentTopic, sizeof(currentTopic)) && topic == currentTopic)
+            return true;
+    }
+
+    return false;
 }
 
 std::shared_ptr<IDevice> Processor::TryGetDeviceById(std::string_view id) const noexcept

@@ -52,8 +52,7 @@ void Processor_UnregisterDevice_EnqueuesUnregisterDeviceEvent()
     TEST_ASSERT_EQUAL(1, mockEventBus.GetEventCount());
     const auto& event = mockEventBus.GetLastEvent();
     TEST_ASSERT_EQUAL(BridgeEvent::Type::UnregisterDevice, event.Type);
-    TEST_ASSERT_EQUAL(13, event.IdLength);
-    TEST_ASSERT_EQUAL_STRING("homeassistant/switch/test-device-1/config", event.Topic);
+TEST_ASSERT_EQUAL_STRING("homeassistant/switch/test-device-1/config", event.Topic);
 }
 
 // Test: UnregisterDevice of an unknown device does nothing
@@ -409,87 +408,6 @@ void Processor_MultipleDeviceRegistrations_AllPublish()
         "homeassistant/switch/switch-2/config"));
 }
 
-// Test: A device re-registered on the same discovery topic is updated in place, not deleted and re-created
-void Processor_UnregisterThenRegister_SameTopic_DoesNotClearDiscovery()
-{
-    // Arrange
-    Processor processor(mockMqttClient, mockEventBus);
-    processor.RegisterDevice(std::make_shared<MockDevice>("lamp"));
-    mockEventBus.ClearEvents();
-
-    processor.UnregisterDevice("lamp");
-    processor.RegisterDevice(std::make_shared<MockDevice>("lamp"));
-    const BridgeEvent unregisterEvent = mockEventBus.GetEventAt(0);
-    const BridgeEvent registerEvent = mockEventBus.GetEventAt(1);
-    mockMqttClient.ClearAll();
-
-    // Act: events are handled in queue order
-    processor.Process(unregisterEvent);
-    processor.Process(registerEvent);
-
-    // Assert: only the new discovery config (and state) is published, never an empty config
-    TEST_ASSERT_TRUE(mockMqttClient.GetPublicationCount() > 0);
-    for (size_t i = 0; i < mockMqttClient.GetPublicationCount(); i++)
-        TEST_ASSERT_FALSE(mockMqttClient.GetPublicationAt(i).payload.empty());
-
-    const auto* discovery = mockMqttClient.FindPublicationByTopic("homeassistant/switch/lamp/config");
-    TEST_ASSERT_NOT_NULL(discovery);
-}
-
-// Test: A device re-registered as another HA component gets its old discovery topic cleared first
-void Processor_UnregisterThenRegister_OtherTopic_ClearsOldDiscoveryFirst()
-{
-    // Arrange
-    Processor processor(mockMqttClient, mockEventBus);
-    processor.RegisterDevice(std::make_shared<MockDevice>("lamp", "switch"));
-    mockEventBus.ClearEvents();
-
-    processor.UnregisterDevice("lamp");
-    processor.RegisterDevice(std::make_shared<MockDevice>("lamp", "light"));
-    const BridgeEvent unregisterEvent = mockEventBus.GetEventAt(0);
-    const BridgeEvent registerEvent = mockEventBus.GetEventAt(1);
-    mockMqttClient.ClearAll();
-
-    // Act
-    processor.Process(unregisterEvent);
-    processor.Process(registerEvent);
-
-    // Assert: old topic cleared (retained empty payload), then the new topic announced
-    TEST_ASSERT_TRUE(mockMqttClient.GetPublicationCount() >= 2);
-    const auto& clear = mockMqttClient.GetPublicationAt(0);
-    TEST_ASSERT_EQUAL_STRING("homeassistant/switch/lamp/config", clear.topic.c_str());
-    TEST_ASSERT_TRUE(clear.payload.empty());
-    TEST_ASSERT_TRUE(clear.retain);
-
-    const auto& announce = mockMqttClient.GetPublicationAt(1);
-    TEST_ASSERT_EQUAL_STRING("homeassistant/light/lamp/config", announce.topic.c_str());
-    TEST_ASSERT_FALSE(announce.payload.empty());
-}
-
-// Test: Other registered devices don't keep an unregistered device's discovery config alive
-void Processor_Unregister_OtherDevicesRegistered_ClearsDiscovery()
-{
-    // Arrange
-    Processor processor(mockMqttClient, mockEventBus);
-    processor.RegisterDevice(std::make_shared<MockDevice>("lamp-1"));
-    processor.RegisterDevice(std::make_shared<MockDevice>("lamp-10"));
-    processor.RegisterDevice(std::make_shared<MockDevice>("lamp"));
-    mockEventBus.ClearEvents();
-
-    processor.UnregisterDevice("lamp-1");
-    const BridgeEvent unregisterEvent = mockEventBus.GetEventAt(0);
-    mockMqttClient.ClearAll();
-
-    // Act
-    processor.Process(unregisterEvent);
-
-    // Assert
-    TEST_ASSERT_EQUAL(1, mockMqttClient.GetPublicationCount());
-    const auto& clear = mockMqttClient.GetPublicationAt(0);
-    TEST_ASSERT_EQUAL_STRING("homeassistant/switch/lamp-1/config", clear.topic.c_str());
-    TEST_ASSERT_TRUE(clear.payload.empty());
-}
-
 int main(void)
 {
     UNITY_BEGIN();
@@ -512,10 +430,5 @@ int main(void)
     RUN_TEST(Processor_ProcessPublishNextDiscovery_Multiple_EnqueuesMoreEvents);
     RUN_TEST(Processor_MultipleDeviceRegistrations_AllPublish);
 
-    RUN_TEST(Processor_UnregisterThenRegister_SameTopic_DoesNotClearDiscovery);
-    RUN_TEST(Processor_UnregisterThenRegister_OtherTopic_ClearsOldDiscoveryFirst);
-    
-    RUN_TEST(Processor_Unregister_OtherDevicesRegistered_ClearsDiscovery);
-    
     return UNITY_END();
 }

@@ -1,5 +1,7 @@
 #include "FilterCollection.h"
 
+#include "ConnectionsParser.h"
+
 #include <IniReader.h>
 #include <IniWriter.h>
 
@@ -102,6 +104,33 @@ bool FilterCollection::RemoveFilter(std::string_view id) noexcept
     return SaveToFile();
 }
 
+std::vector<std::shared_ptr<Filter>> FilterCollection::RemoveFiltersConnectedTo(uint8_t moduleAddress) noexcept
+{
+    std::vector<std::shared_ptr<Filter>> removedFilters;
+
+    for (auto it = m_filters.begin(); it != m_filters.end();)
+    {
+        const auto mappings = TryParseConnections<8>(it->second.connections);
+        bool isConnected = false;
+        for (size_t i = 0; mappings && i < mappings->Count() && !isConnected; i++)
+            isConnected = (*mappings)[i].RemoteModule.Address == moduleAddress;
+
+        if (!isConnected)
+        {
+            ++it;
+            continue;
+        }
+
+        removedFilters.push_back(std::move(it->second.filter));
+        it = m_filters.erase(it);
+    }
+
+    if (!removedFilters.empty())
+        SaveToFile();
+
+    return removedFilters;
+}
+
 std::shared_ptr<Filter> FilterCollection::TryGetFilterById(std::string_view id) const noexcept
 {
     auto it = m_filters.find(id);
@@ -113,6 +142,12 @@ std::shared_ptr<Filter> FilterCollection::TryGetFilterById(std::string_view id) 
 
 bool FilterCollection::SaveToFile() const noexcept
 {
+    if (m_filters.empty())
+    {
+        m_storage.RemoveFile(m_fileName); // ignore result
+        return true;
+    }
+
     const std::string tempFileName = std::string(m_fileName) + ".tmp";
 
     m_storage.RemoveFile(tempFileName); // ignore result

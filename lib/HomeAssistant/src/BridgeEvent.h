@@ -16,8 +16,8 @@ struct BridgeEvent
         Shutdown,
     } Type;
 
-    char Id[32];            // For CompleteDeviceRegistration, UnregisterDevice
-    size_t IdLength;        // For CompleteDeviceRegistration, UnregisterDevice
+    char Id[32];            // For CompleteDeviceRegistration
+    size_t IdLength;        // For CompleteDeviceRegistration
 
     char Topic[64];         // For MqttData, PublishState & UnregisterDevice (discovery topic)
     size_t TopicLength;     // For MqttData, PublishState & UnregisterDevice

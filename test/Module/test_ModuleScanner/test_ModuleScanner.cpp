@@ -181,6 +181,28 @@ void ModuleScanner_DetectModules_UnknownModuleTypeSkipped()
     TEST_ASSERT_NOT_NULL(pushButtonModule);
 }
 
+void ModuleScanner_DetectModules_SkipsKnownAddresses()
+{
+    // Arrange
+    MockBus bus;
+    ModuleScanner scanner(bus);
+    bus.QueueResponse(
+    {
+        .Success = true,
+        .RespondedWithTypeAndData = true,
+        .ModuleType = static_cast<uint8_t>(ModuleType::PushButton),
+        .Data = 0x2000
+    });
+
+    // Act
+    auto modules = scanner.DetectModules([](uint8_t address) { return address != 42; });
+
+    // Assert
+    TEST_ASSERT_EQUAL(1, modules.size());
+    TEST_ASSERT_EQUAL(42, modules[0]->GetAddress());
+    TEST_ASSERT_EQUAL(42, bus.LastExchangeAddress);
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -189,6 +211,8 @@ int main()
     RUN_TEST(ModuleScanner_DetectModules_OneModuleFound);
     RUN_TEST(ModuleScanner_DetectModules_MultipleModulesFound);
     RUN_TEST(ModuleScanner_DetectModules_UnknownModuleTypeSkipped);
+    
+    RUN_TEST(ModuleScanner_DetectModules_SkipsKnownAddresses);
     
     return UNITY_END();
 }

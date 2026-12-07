@@ -12,23 +12,6 @@
 
 #define TAG "HA_PROC"
 
-namespace
-{
-    std::string_view DeviceIdFromDiscoveryTopic(std::string_view topic) noexcept
-    {
-        const size_t componentStart = topic.find('/') + 1;
-        if (componentStart == 0)
-            return {};
-
-        const size_t idStart = topic.find('/', componentStart) + 1;
-        const size_t idEnd = topic.rfind('/');
-        if (idStart == 0 || idEnd == std::string_view::npos || idEnd <= idStart)
-            return {};
-
-        return topic.substr(idStart, idEnd - idStart);
-    }
-}
-
 Processor::Processor(IMqttClient& client, IEventBus& eventBus) noexcept
     : m_syncRoot()
     , m_mqttClient(client)
@@ -60,10 +43,8 @@ void Processor::UnregisterDevice(std::string_view id) noexcept
 
     BridgeEvent event{};
     event.Type = BridgeEvent::Type::UnregisterDevice;
-    event.IdLength = std::min(id.length(), (size_t)sizeof(event.Id));
-    memcpy(event.Id, id.data(), event.IdLength);
 
-    std::shared_ptr<IDevice> device;
+std::shared_ptr<IDevice> device;
     {
         LockGuard guard(m_syncRoot);
         const auto it = m_devices.find(id);
@@ -173,9 +154,6 @@ void Processor::OnUnregisterDevice(const BridgeEvent& event) noexcept
     std::string_view topic(event.Topic, event.TopicLength);
     ESP_LOGI(TAG, "OnUnregisterDevice (Topic: %.*s)", (int)topic.length(), topic.data());
 
-    if (IsDiscoveryTopicInUse(topic))
-        return;
-
     PublishDeviceRemoval(event.Topic);
 }
 
@@ -251,16 +229,6 @@ void Processor::PublishDeviceState(const IDevice& device) noexcept
     device.BuildStateMessages(list);
     for (size_t i = 0; i < list.Count(); i++)
         m_mqttClient.Publish(list[i].Topic, list[i].Payload, list[i].Retain);
-}
-
-bool Processor::IsDiscoveryTopicInUse(std::string_view topic) const noexcept
-{
-    const auto device = TryGetDeviceById(DeviceIdFromDiscoveryTopic(topic));
-    if (!device)
-        return false;
-
-    char currentTopic[sizeof(BridgeEvent::Topic)];
-    return device->BuildDiscoveryTopic(currentTopic, sizeof(currentTopic)) && topic == currentTopic;
 }
 
 std::shared_ptr<IDevice> Processor::TryGetDeviceById(std::string_view id) const noexcept

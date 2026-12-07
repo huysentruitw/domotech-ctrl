@@ -5,13 +5,14 @@
 #include <queue>
 
 #include <Bus.h>
+#include "MockBusDriver.h"
 #include <ScanResponse.h>
 
 class MockBus : public Bus
 {
 public:
     MockBus() noexcept
-        : Bus(*static_cast<BusDriver*>(nullptr))  // The real bus driver is never used in the mock
+        : Bus(UnusedDriver())
     {
     }
 
@@ -43,6 +44,12 @@ public:
     }
 
 private:
+    static const BusDriver& UnusedDriver() noexcept
+    {
+        static const MockBusDriver driver;
+        return driver;
+    }
+
     ScanResponse GetNextResponse() const noexcept
     {
         if (ResponseQueue.empty())

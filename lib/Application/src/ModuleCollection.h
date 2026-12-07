@@ -5,20 +5,24 @@
 #include <Lock.h>
 #include <Module.h>
 
+#include <FunctionRef.h>
+
 #include <functional>
 #include <memory>
 #include <string_view>
 #include <vector>
 
-using ModuleFactoryFn = std::function<std::unique_ptr<Module>(ModuleType /*type*/, uint8_t /*address*/, uint16_t /*initialData*/)>;
+using ModuleFactoryFn = FunctionRef<std::unique_ptr<Module>(ModuleType /*type*/, uint8_t /*address*/, uint16_t /*initialData*/)>;
 
 class ModuleCollection final
 {
 public:
     ModuleCollection(IStorage& storage, std::string_view fileName) noexcept;
 
-    bool LoadFromFile(const ModuleFactoryFn& factory) noexcept;
-    bool Emplace(std::vector<std::unique_ptr<Module>> modules) noexcept;
+    bool LoadFromFile(ModuleFactoryFn factory) noexcept;
+    bool Add(std::vector<std::unique_ptr<Module>> modules) noexcept;
+    bool Remove(uint8_t address) noexcept;
+    void Clear() noexcept;
 
     size_t Count() const noexcept;
     std::shared_ptr<Module> TryGetModuleByAddress(uint8_t address) const noexcept;

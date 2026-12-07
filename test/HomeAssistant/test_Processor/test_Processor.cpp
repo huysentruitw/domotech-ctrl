@@ -323,6 +323,64 @@ void Processor_MultipleDeviceRegistrations_AllPublish()
         "homeassistant/switch/switch-2/config"));
 }
 
+// Test: Re-registering an id replaces the old device
+void Processor_RegisterDevice_SameIdTwice_ReplacesDevice()
+{
+    // Arrange
+    Processor processor(mockMqttClient, mockEventBus);
+    auto oldDevice = std::make_shared<MockDevice>("my-switch");
+    processor.RegisterDevice(oldDevice);
+    auto newDevice = std::make_shared<MockDevice>("my-switch");
+    processor.RegisterDevice(newDevice);
+    oldDevice.reset();
+
+    BridgeEvent dataEvent{};
+    dataEvent.Type = BridgeEvent::Type::MqttData;
+    std::strcpy(dataEvent.Topic, "domo/dev/my-switch/set");
+    dataEvent.TopicLength = 22;
+    std::strcpy(dataEvent.Payload, "ON");
+    dataEvent.PayloadLength = 2;
+
+    // Act
+    processor.Process(dataEvent);
+
+    // Assert
+    TEST_ASSERT_EQUAL(1, newDevice->GetProcessCommandCount());
+}
+
+// Test: Discovery after (re)connect visits every device exactly once
+void Processor_ProcessPublishNextDiscovery_PublishesEachDeviceOnce()
+{
+    // Arrange
+    Processor processor(mockMqttClient, mockEventBus);
+    auto device1 = std::make_shared<MockDevice>("device-1");
+    auto device2 = std::make_shared<MockDevice>("device-2");
+    processor.RegisterDevice(device1);
+    processor.RegisterDevice(device2);
+
+    BridgeEvent connEvent{};
+    connEvent.Type = BridgeEvent::Type::MqttConnected;
+    processor.Process(connEvent);
+
+    BridgeEvent nextEvent{};
+    nextEvent.Type = BridgeEvent::Type::PublishNextDiscovery;
+
+    // Act
+    mockEventBus.ClearEvents();
+    processor.Process(nextEvent);
+    const bool moreAfterFirst = mockEventBus.GetEventCount() == 1;
+    mockEventBus.ClearEvents();
+    processor.Process(nextEvent);
+    const bool moreAfterSecond = mockEventBus.GetEventCount() != 0;
+    mockMqttClient.ClearAll();
+    processor.Process(nextEvent);
+
+    // Assert
+    TEST_ASSERT_TRUE(moreAfterFirst);
+    TEST_ASSERT_FALSE(moreAfterSecond);
+    TEST_ASSERT_EQUAL(0, mockMqttClient.GetPublicationCount());
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -340,6 +398,8 @@ int main(void)
     RUN_TEST(Processor_ProcessPublishNextDiscovery_PublishesDiscovery);
     RUN_TEST(Processor_ProcessPublishNextDiscovery_Multiple_EnqueuesMoreEvents);
     RUN_TEST(Processor_MultipleDeviceRegistrations_AllPublish);
+    RUN_TEST(Processor_RegisterDevice_SameIdTwice_ReplacesDevice);
+    RUN_TEST(Processor_ProcessPublishNextDiscovery_PublishesEachDeviceOnce);
 
     return UNITY_END();
 }

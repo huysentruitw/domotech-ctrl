@@ -5,13 +5,14 @@
 DimmerFilter::DimmerFilter(std::string_view id) noexcept
     : Filter(FilterType::Dimmer, id)
 {
-    m_toggleInputPin = PinFactory::CreateInputPin<DigitalValue>("Toggle", this);
+    m_inputPins = {
+        PinFactory::CreateInputPin<DigitalValue>("Toggle", this)
+    };
 
-    m_controlOutputPin = PinFactory::CreateOutputPin<DimmerControlValue>("Control");
-    m_feedbackOutputPin = PinFactory::CreateOutputPin<DigitalValue>("Feedback");
-
-    m_inputPins = { m_toggleInputPin };
-    m_outputPins = { m_controlOutputPin, m_feedbackOutputPin };
+    m_outputPins = {
+        PinFactory::CreateOutputPin<DimmerControlValue>("Control"),
+        PinFactory::CreateOutputPin<DigitalValue>("Feedback")
+    };
 }
 
 void DimmerFilter::Every100Ms() noexcept
@@ -45,15 +46,15 @@ void DimmerFilter::SetState(DimmerControlValue state) noexcept
     if (state.GetPercentage() > 0)
         m_lastOnPercentage = state.GetPercentage();
 
-    m_controlOutputPin->SetState(state);
+    ControlOutputPin()->SetState(state);
 
     // No feedback input, use optimistic value
-    m_feedbackOutputPin->SetState(state.GetPercentage() == 0 ? DigitalValue(false) : DigitalValue(true));
+    FeedbackOutputPin()->SetState(state.GetPercentage() == 0 ? DigitalValue(false) : DigitalValue(true));
 }
 
 void DimmerFilter::OnPinStateChanged(const Pin& pin) noexcept
 {
-    if (pin == m_toggleInputPin)
+    if (pin == ToggleInputPin())
     {
         const auto buttonPressed = pin.GetStateAs<DigitalValue>() == DigitalValue(true);
 
@@ -75,7 +76,7 @@ void DimmerFilter::OnPinStateChanged(const Pin& pin) noexcept
                 if (!m_isLongPress && m_pressDurationInHundredMs < 3)
                 {
                     // Short press - toggle on/off
-                    const auto currentState = m_controlOutputPin->GetStateAs<DimmerControlValue>();
+                    const auto currentState = ControlOutputPin()->GetStateAs<DimmerControlValue>();
                     const auto newState = currentState.GetPercentage() == 0 ? DimmerControlValue(m_lastOnPercentage, 2) : DimmerControlValue(0, 2);
                     SetState(newState);
                 }
@@ -93,7 +94,7 @@ void DimmerFilter::OnPinStateChanged(const Pin& pin) noexcept
 
 void DimmerFilter::HandleDimming() noexcept
 {
-    const auto currentState = m_controlOutputPin->GetStateAs<DimmerControlValue>();
+    const auto currentState = ControlOutputPin()->GetStateAs<DimmerControlValue>();
     uint8_t currentPercentage = currentState.GetPercentage();
 
     // Adjust brightness based on direction (1 for up, -1 for down)

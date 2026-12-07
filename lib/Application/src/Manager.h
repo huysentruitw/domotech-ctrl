@@ -1,9 +1,9 @@
 #pragma once
 
 #include "CreateFilterResult.h"
+#include "DetectModulesResult.h"
 #include "FilterCollection.h"
 #include "ModuleCollection.h"
-#include "RescanModulesResult.h"
 #include "ScanLed.h"
 
 #include <Filter.h>
@@ -24,7 +24,9 @@ public:
     void ProcessNext() noexcept;
     void Every100Ms() noexcept;
 
-    RescanModulesResult RescanModules() noexcept;
+    DetectModulesResult DetectModules() noexcept;
+    bool ForgetModule(uint8_t address) noexcept;
+    void ForgetEverything() noexcept;
 
     CreateFilterResult CreateFilter(std::string_view id, std::string_view typeName, std::string_view connections) noexcept;
 

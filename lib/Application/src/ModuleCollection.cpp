@@ -6,13 +6,15 @@
 #include <IniWriter.h>
 #include <LockGuard.h>
 
+#include <algorithm>
+
 ModuleCollection::ModuleCollection(IStorage& storage, std::string_view fileName) noexcept
     : m_storage(storage)
     , m_fileName(fileName)
 {
 }
 
-bool ModuleCollection::LoadFromFile(const ModuleFactoryFn& factory) noexcept
+bool ModuleCollection::LoadFromFile(ModuleFactoryFn factory) noexcept
 {
     IniReader iniReader;
 
@@ -64,13 +66,30 @@ bool ModuleCollection::LoadFromFile(const ModuleFactoryFn& factory) noexcept
     return true;
 }
 
-bool ModuleCollection::Emplace(std::vector<std::unique_ptr<Module>> modules) noexcept
+bool ModuleCollection::Add(std::vector<std::unique_ptr<Module>> modules) noexcept
 {
-    m_modules.assign(
+    m_modules.insert(
+        m_modules.end(),
         std::make_move_iterator(modules.begin()),
         std::make_move_iterator(modules.end()));
 
     return SaveToFile();
+}
+
+bool ModuleCollection::Remove(uint8_t address) noexcept
+{
+    const auto it = std::find_if(m_modules.begin(), m_modules.end(), [&](const auto& module) { return module->GetAddress() == address; });
+    if (it == m_modules.end())
+        return false;
+
+    m_modules.erase(it);
+    return SaveToFile();
+}
+
+void ModuleCollection::Clear() noexcept
+{
+    m_storage.RemoveFile(m_fileName); // ignore result
+    m_modules.clear();
 }
 
 size_t ModuleCollection::Count() const noexcept

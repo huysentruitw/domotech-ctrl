@@ -38,6 +38,8 @@ void EventBus::EnqueueEvent(const BridgeEvent& event) noexcept
 void EventBus::TaskEntry(void* arg) noexcept
 {
     static_cast<EventBus*>(arg)->Task();
+
+    vTaskDelete(NULL);
 }
 
 void EventBus::Task() noexcept

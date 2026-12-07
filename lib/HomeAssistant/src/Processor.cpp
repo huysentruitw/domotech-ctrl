@@ -8,6 +8,7 @@
     #include "esp_log.h"
 #else
     #define ESP_LOGI(...) {}
+    #define ESP_LOGW(...) {}
 #endif
 
 #define TAG "HA_PROC"
@@ -34,7 +35,8 @@ void Processor::RegisterDevice(const std::shared_ptr<IDevice>& device) noexcept
     event.Type = BridgeEvent::Type::CompleteDeviceRegistration;
     event.IdLength = std::min(id.length(), (size_t)sizeof(event.Id));
     memcpy(event.Id, id.data(), event.IdLength);
-    m_eventBus.EnqueueEvent(event);
+    if (!m_eventBus.EnqueueEvent(event))
+        ESP_LOGW(TAG, "Registration of %.*s postponed until the next MQTT connect", (int)id.length(), id.data());
 }
 
 void Processor::UnregisterDevice(std::string_view id) noexcept
@@ -96,7 +98,8 @@ void Processor::OnMqttConnected() noexcept
 
     BridgeEvent event{};
     event.Type = BridgeEvent::Type::PublishNextDiscovery;
-    m_eventBus.EnqueueEvent(event);
+    if (!m_eventBus.EnqueueEvent(event))
+        OnPublishNextDiscovery(); // Queue full: publish inline rather than never
 }
 
 void Processor::OnMqttData(const BridgeEvent& event) noexcept
@@ -154,31 +157,39 @@ void Processor::OnPublishNextDiscovery() noexcept
 {
     ESP_LOGI(TAG, "OnPublishNextDiscovery");
 
-    bool hasMore;
-    std::string id;
-
+    while (true)
     {
-        LockGuard guard(m_syncRoot);
-        if (m_discoveryQueue.empty())
+        bool hasMore;
+        std::string id;
+
+        {
+            LockGuard guard(m_syncRoot);
+            if (m_discoveryQueue.empty())
+                return;
+
+            id = m_discoveryQueue.front();
+            m_discoveryQueue.pop();
+
+            hasMore = !m_discoveryQueue.empty();
+        }
+
+        if (auto device = TryGetDeviceById(id))
+        {
+            // Idempotent; covers a device whose CompleteDeviceRegistration event was dropped
+            device->SubscribeToStateChanges();
+            PublishDeviceDiscovery(*device);
+            PublishDeviceState(*device);
+        }
+
+        if (!hasMore)
             return;
 
-        id = m_discoveryQueue.front();
-        m_discoveryQueue.pop();
-
-        hasMore = !m_discoveryQueue.empty();
-    }
-
-    if (auto device = TryGetDeviceById(id))
-    {
-        PublishDeviceDiscovery(*device);
-        PublishDeviceState(*device);
-    }
-
-    if (hasMore)
-    {
+        // Publish one device per event so other events get handled in between.
+        // We run on the event task, so this never blocks; if the queue is full, continue inline.
         BridgeEvent event{};
         event.Type = BridgeEvent::Type::PublishNextDiscovery;
-        m_eventBus.EnqueueEvent(event);
+        if (m_eventBus.EnqueueEvent(event))
+            return;
     }
 }
 

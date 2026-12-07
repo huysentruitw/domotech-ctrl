@@ -323,6 +323,37 @@ void Processor_MultipleDeviceRegistrations_AllPublish()
         "homeassistant/switch/switch-2/config"));
 }
 
+// Test: with a full queue, discovery continues inline instead of stalling
+void Processor_MqttConnected_QueueFull_PublishesAllDiscoveriesInline()
+{
+    // Arrange
+    Processor processor(mockMqttClient, mockEventBus);
+    auto device1 = std::make_shared<MockDevice>("switch-1");
+    auto device2 = std::make_shared<MockDevice>("switch-2");
+    auto device3 = std::make_shared<MockDevice>("switch-3");
+    processor.RegisterDevice(device1);
+    processor.RegisterDevice(device2);
+    processor.RegisterDevice(device3);
+    mockEventBus.ClearEvents();
+    mockMqttClient.ClearAll();
+    mockEventBus.Full = true;
+
+    BridgeEvent connEvent{};
+    connEvent.Type = BridgeEvent::Type::MqttConnected;
+
+    // Act
+    processor.Process(connEvent);
+
+    // Assert
+    TEST_ASSERT_TRUE(mockMqttClient.HasPublicationWithTopic("homeassistant/switch/switch-1/config"));
+    TEST_ASSERT_TRUE(mockMqttClient.HasPublicationWithTopic("homeassistant/switch/switch-2/config"));
+    TEST_ASSERT_TRUE(mockMqttClient.HasPublicationWithTopic("homeassistant/switch/switch-3/config"));
+    TEST_ASSERT_EQUAL(1, device1->GetSubscribeToStateChangesCount());
+    TEST_ASSERT_EQUAL(1, device2->GetSubscribeToStateChangesCount());
+    TEST_ASSERT_EQUAL(1, device3->GetSubscribeToStateChangesCount());
+    mockEventBus.Full = false;
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -340,6 +371,7 @@ int main(void)
     RUN_TEST(Processor_ProcessPublishNextDiscovery_PublishesDiscovery);
     RUN_TEST(Processor_ProcessPublishNextDiscovery_Multiple_EnqueuesMoreEvents);
     RUN_TEST(Processor_MultipleDeviceRegistrations_AllPublish);
+    RUN_TEST(Processor_MqttConnected_QueueFull_PublishesAllDiscoveriesInline);
 
     return UNITY_END();
 }

@@ -156,7 +156,7 @@ bool LittleFsStorage::ReadFile(std::string_view fileName, char* buffer, size_t b
     return read == fileSize;
 }
 
-bool LittleFsStorage::ReadFileInChunks(std::string_view fileName, const std::function<bool(const char*, size_t)>& onChunk) noexcept
+bool LittleFsStorage::ReadFileInChunks(std::string_view fileName, FunctionRef<bool(const char*, size_t)> onChunk) noexcept
 {
     LockGuard guard(m_syncRoot);
 
@@ -250,7 +250,7 @@ bool LittleFsStorage::RenameFile(std::string_view fileName, std::string_view new
     return false;
 }
 
-bool LittleFsStorage::EnumerateFiles(const std::function<bool(std::string_view)>& onFile) const noexcept
+bool LittleFsStorage::EnumerateFiles(FunctionRef<bool(std::string_view)> onFile) const noexcept
 {
     LockGuard guard(m_syncRoot);
 

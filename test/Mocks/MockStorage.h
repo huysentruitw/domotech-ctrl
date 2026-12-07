@@ -57,7 +57,7 @@ public:
         return true;
     }
 
-    bool ReadFileInChunks(std::string_view fileName, const std::function<bool(const char*, size_t)>& onChunk) noexcept override
+    bool ReadFileInChunks(std::string_view fileName, FunctionRef<bool(const char*, size_t)> onChunk) noexcept override
     {
         auto it = m_testFiles.find(std::string(fileName));
         if (it == m_testFiles.end())
@@ -106,7 +106,7 @@ public:
         m_testFiles.erase(it);
     }
 
-    bool EnumerateFiles(const std::function<bool(std::string_view)>& onFile) const noexcept override
+    bool EnumerateFiles(FunctionRef<bool(std::string_view)> onFile) const noexcept override
     {
         for (auto& [fileName, _] : m_testFiles)
         {

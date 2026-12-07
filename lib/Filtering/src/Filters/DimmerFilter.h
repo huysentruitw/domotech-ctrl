@@ -15,21 +15,21 @@ public:
     uint8_t GetLastOnPercentage() noexcept;
     void SetState(DimmerControlValue state) noexcept;
 
-    std::weak_ptr<Pin> GetToggleInputPin() const noexcept { return m_toggleInputPin; }
-    std::weak_ptr<Pin> GetControlOutputPin() const noexcept { return m_controlOutputPin; }
-    std::weak_ptr<Pin> GetFeedbackOutputPin() const noexcept { return m_feedbackOutputPin; }
+    std::weak_ptr<Pin> GetToggleInputPin() const noexcept { return ToggleInputPin(); }
+    std::weak_ptr<Pin> GetControlOutputPin() const noexcept { return ControlOutputPin(); }
+    std::weak_ptr<Pin> GetFeedbackOutputPin() const noexcept { return FeedbackOutputPin(); }
 
 private:
+    const std::shared_ptr<Pin>& ToggleInputPin() const noexcept { return m_inputPins[0]; }
+    const std::shared_ptr<Pin>& ControlOutputPin() const noexcept { return m_outputPins[0]; }
+    const std::shared_ptr<Pin>& FeedbackOutputPin() const noexcept { return m_outputPins[1]; }
+
     uint8_t m_lastOnPercentage = 100;
     bool m_isPressed = false;
     uint8_t m_pressDurationInHundredMs = 0;  // Tracks press duration in 100ms units
     bool m_isLongPress = false;                // True when press duration exceeds 300ms
     bool m_isDimming = false;                  // True when currently dimming
     int8_t m_dimmingDirection = 1;             // 1 for up, -1 for down
-
-    std::shared_ptr<Pin> m_toggleInputPin;
-    std::shared_ptr<Pin> m_controlOutputPin;
-    std::shared_ptr<Pin> m_feedbackOutputPin;
 
     void Every100Ms() noexcept override;
     void OnPinStateChanged(const Pin& pin) noexcept override;

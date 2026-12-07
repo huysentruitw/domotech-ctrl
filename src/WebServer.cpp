@@ -2,11 +2,19 @@
 
 #include <FilterFactory.h>
 #include <IniReader.h>
+#include <NumberUtilities.h>
 
 #include "KeyVault.h"
 
+#include "esp_heap_caps.h"
 #include "esp_http_server.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
+#include <algorithm>
+#include <cstdio>
+#include <memory>
+#include <new>
 #include <string>
 
 struct WebServerContext
@@ -61,32 +69,62 @@ esp_err_t known_filters_handler(httpd_req_t *req)
     return ESP_OK;
 }
 
-esp_err_t configuration_rescan_handler(httpd_req_t *req)
+esp_err_t configuration_detect_modules_handler(httpd_req_t *req)
 {
     const auto* context = (WebServerContext*)req->user_ctx;
-    const auto result = context->manager->RescanModules();
-    std::string response = "Found " + std::to_string(result.NumberOfDetectedModules) + " module(s)";
+    const auto result = context->manager->DetectModules();
+    std::string response = "Found " + std::to_string(result.NumberOfDetectedModules) + " new module(s)";
     httpd_resp_set_hdr(req, "Connection", "close");
     httpd_resp_set_type(req, "text/plain");
     httpd_resp_sendstr(req, response.c_str());
     return ESP_OK;
 }
 
-esp_err_t configuration_create_filter_handler(httpd_req_t *req)
+esp_err_t configuration_forget_module_handler(httpd_req_t *req)
 {
     const auto* context = (WebServerContext*)req->user_ctx;
+    httpd_resp_set_hdr(req, "Connection", "close");
 
-    char body[256];
-    int received = httpd_req_recv(req, body, sizeof(body) - 1);
-    if (received <= 0)
+    char query[32];
+    char addressText[8];
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) != ESP_OK
+        || httpd_query_key_value(query, "address", addressText, sizeof(addressText)) != ESP_OK)
     {
-        httpd_resp_set_hdr(req, "Connection", "close");
-        httpd_resp_set_type(req, "text/plain");
-        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to receive body");
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Missing address");
         return ESP_FAIL;
     }
 
-    body[received] = '\0'; // Terminate
+    const auto address = NumberUtilities::ParseInt(addressText);
+    if (!address || *address < 1 || *address > 127)
+    {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid address");
+        return ESP_FAIL;
+    }
+
+    if (!context->manager->ForgetModule((uint8_t)*address))
+    {
+        httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "Unknown module");
+        return ESP_FAIL;
+    }
+
+    httpd_resp_set_type(req, "text/plain");
+    httpd_resp_sendstr(req, "Module forgotten");
+    return ESP_OK;
+}
+
+esp_err_t configuration_forget_everything_handler(httpd_req_t *req)
+{
+    const auto* context = (WebServerContext*)req->user_ctx;
+    context->manager->ForgetEverything();
+    httpd_resp_set_hdr(req, "Connection", "close");
+    httpd_resp_set_type(req, "text/plain");
+    httpd_resp_sendstr(req, "Forgot all modules and filters");
+    return ESP_OK;
+}
+
+esp_err_t configuration_create_filter_handler(httpd_req_t *req)
+{
+    const auto* context = (WebServerContext*)req->user_ctx;
 
     bool inFilterSection;
     std::string id;
@@ -121,7 +159,25 @@ esp_err_t configuration_create_filter_handler(httpd_req_t *req)
             connections.clear();
         }
     });
-    reader.Feed(body, received);
+
+    char chunk[128];
+    size_t remaining = req->content_len;
+    while (remaining > 0)
+    {
+        const int received = httpd_req_recv(req, chunk, std::min(remaining, sizeof(chunk)));
+        if (received == HTTPD_SOCK_ERR_TIMEOUT)
+            continue;
+
+        if (received <= 0)
+        {
+            httpd_resp_set_hdr(req, "Connection", "close");
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Failed to receive body");
+            return ESP_FAIL;
+        }
+
+        reader.Feed(chunk, received);
+        remaining -= received;
+    }
     reader.Finalize();
 
     std::string response = "Created " + std::to_string(numberOfFiltersCreated) + " filter(s)";
@@ -136,7 +192,7 @@ esp_err_t list_files_handler(httpd_req_t *req)
     const auto* context = (WebServerContext*)req->user_ctx;
 
     httpd_resp_set_hdr(req, "Connection", "close");
-    httpd_resp_set_type(req, "test/plain");
+    httpd_resp_set_type(req, "text/plain");
 
     bool ok = context->storage->EnumerateFiles(
         [&](std::string_view fileName)
@@ -175,6 +231,39 @@ esp_err_t get_file_handler(httpd_req_t *req)
     return ok ? ESP_OK : ESP_FAIL;
 }
 
+esp_err_t diagnostics_handler(httpd_req_t *req)
+{
+    httpd_resp_set_hdr(req, "Connection", "close");
+    httpd_resp_set_type(req, "text/plain");
+
+    char line[160];
+    int length = snprintf(line, sizeof(line),
+        "Heap free: %u bytes\nHeap minimum free: %u bytes\nLargest free block: %u bytes\n\n%-16s %s\n",
+        (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
+        (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT),
+        (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
+        "Task", "Minimum free stack (bytes)");
+    if (httpd_resp_send_chunk(req, line, std::min(length, (int)sizeof(line) - 1)) != ESP_OK)
+        return ESP_FAIL;
+
+    const UBaseType_t capacity = uxTaskGetNumberOfTasks() + 2; // Room for tasks created meanwhile
+    std::unique_ptr<TaskStatus_t[]> tasks(new (std::nothrow) TaskStatus_t[capacity]);
+    if (tasks)
+    {
+        const UBaseType_t count = uxTaskGetSystemState(tasks.get(), capacity, nullptr);
+        for (UBaseType_t i = 0; i < count; i++)
+        {
+            // On ESP-IDF the stack high water mark is in bytes
+            length = snprintf(line, sizeof(line), "%-16s %u\n", tasks[i].pcTaskName, (unsigned)tasks[i].usStackHighWaterMark);
+            if (httpd_resp_send_chunk(req, line, std::min(length, (int)sizeof(line) - 1)) != ESP_OK)
+                return ESP_FAIL;
+        }
+    }
+
+    httpd_resp_send_chunk(req, nullptr, 0);
+    return ESP_OK;
+}
+
 esp_err_t reset_handler(httpd_req_t *req)
 {
     KeyVault::Clear();
@@ -199,6 +288,7 @@ void WebServer::Start(std::string_view version, IStorage& storage, Manager& mana
     httpd_handle_t server = NULL;
 
     config.stack_size = 8192;
+    config.max_uri_handlers = 10; // Exactly the handlers registered below; raise when adding one
     config.uri_match_fn = httpd_uri_match_wildcard;
 
     if (httpd_start(&server, &config) == ESP_OK)
@@ -221,14 +311,32 @@ void WebServer::Start(std::string_view version, IStorage& storage, Manager& mana
         };
         httpd_register_uri_handler(server, &known_filters_uri);
 
-        httpd_uri_t configuration_rescan_uri =
+        httpd_uri_t configuration_detect_modules_uri =
         {
-            .uri       = "/configuration/rescan",
+            .uri       = "/configuration/detect-modules",
             .method    = HTTP_POST,
-            .handler   = configuration_rescan_handler,
+            .handler   = configuration_detect_modules_handler,
             .user_ctx  = &context,
         };
-        httpd_register_uri_handler(server, &configuration_rescan_uri);
+        httpd_register_uri_handler(server, &configuration_detect_modules_uri);
+
+        httpd_uri_t configuration_forget_module_uri =
+        {
+            .uri       = "/configuration/forget-module",
+            .method    = HTTP_POST,
+            .handler   = configuration_forget_module_handler,
+            .user_ctx  = &context,
+        };
+        httpd_register_uri_handler(server, &configuration_forget_module_uri);
+
+        httpd_uri_t configuration_forget_everything_uri =
+        {
+            .uri       = "/configuration/forget-everything",
+            .method    = HTTP_POST,
+            .handler   = configuration_forget_everything_handler,
+            .user_ctx  = &context,
+        };
+        httpd_register_uri_handler(server, &configuration_forget_everything_uri);
 
         httpd_uri_t configuration_create_filter_uri =
         {
@@ -256,6 +364,15 @@ void WebServer::Start(std::string_view version, IStorage& storage, Manager& mana
             .user_ctx  = &context,
         };
         httpd_register_uri_handler(server, &get_file_uri);
+
+        httpd_uri_t diagnostics_uri =
+        {
+            .uri       = "/diagnostics",
+            .method    = HTTP_GET,
+            .handler   = diagnostics_handler,
+            .user_ctx  = &context,
+        };
+        httpd_register_uri_handler(server, &diagnostics_uri);
 
         httpd_uri_t reset_uri =
         {

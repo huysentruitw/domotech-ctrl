@@ -5,17 +5,18 @@
 ShutterFilter::ShutterFilter(std::string_view id) noexcept
     : Filter(FilterType::Shutter, id)
 {
-    m_openInputPin = PinFactory::CreateInputPin<DigitalValue>("Open", this);
-    m_closeInputPin = PinFactory::CreateInputPin<DigitalValue>("Close", this);
-    m_stopInputPin = PinFactory::CreateInputPin<DigitalValue>("Stop", this);
-    m_openFeedbackInputPin = PinFactory::CreateInputPin<DigitalValue>("OpenFeedback", this);
-    m_closeFeedbackInputPin = PinFactory::CreateInputPin<DigitalValue>("CloseFeedback", this);
+    m_inputPins = {
+        PinFactory::CreateInputPin<DigitalValue>("Open", this),
+        PinFactory::CreateInputPin<DigitalValue>("Close", this),
+        PinFactory::CreateInputPin<DigitalValue>("Stop", this),
+        PinFactory::CreateInputPin<DigitalValue>("OpenFeedback", this),
+        PinFactory::CreateInputPin<DigitalValue>("CloseFeedback", this)
+    };
 
-    m_openOutputPin = PinFactory::CreateOutputPin<DigitalValue>("Open");
-    m_closeOutputPin = PinFactory::CreateOutputPin<DigitalValue>("Close");
-
-    m_inputPins = { m_openInputPin, m_closeInputPin, m_stopInputPin, m_openFeedbackInputPin, m_closeFeedbackInputPin };
-    m_outputPins = { m_openOutputPin, m_closeOutputPin };
+    m_outputPins = {
+        PinFactory::CreateOutputPin<DigitalValue>("Open"),
+        PinFactory::CreateOutputPin<DigitalValue>("Close")
+    };
 }
 
 void ShutterFilter::Every100Ms() noexcept
@@ -29,11 +30,11 @@ void ShutterFilter::Open() noexcept
     m_currentShutterCommand = ShutterCommand::Open;
 
     // Never energize both directions: always release the opposite output first
-    m_closeOutputPin->SetState(DigitalValue(false));
+    CloseOutputPin()->SetState(DigitalValue(false));
 
     // If the close relay still reports active, wait for its feedback to drop (see OnPinStateChanged)
-    if (m_closeFeedbackInputPin->GetStateAs<DigitalValue>() == DigitalValue(false))
-        m_openOutputPin->SetState(DigitalValue(true));
+    if (CloseFeedbackInputPin()->GetStateAs<DigitalValue>() == DigitalValue(false))
+        OpenOutputPin()->SetState(DigitalValue(true));
 }
 
 void ShutterFilter::Close() noexcept
@@ -41,23 +42,23 @@ void ShutterFilter::Close() noexcept
     m_currentShutterCommand = ShutterCommand::Close;
 
     // Never energize both directions: always release the opposite output first
-    m_openOutputPin->SetState(DigitalValue(false));
+    OpenOutputPin()->SetState(DigitalValue(false));
 
     // If the open relay still reports active, wait for its feedback to drop (see OnPinStateChanged)
-    if (m_openFeedbackInputPin->GetStateAs<DigitalValue>() == DigitalValue(false))
-        m_closeOutputPin->SetState(DigitalValue(true));
+    if (OpenFeedbackInputPin()->GetStateAs<DigitalValue>() == DigitalValue(false))
+        CloseOutputPin()->SetState(DigitalValue(true));
 }
 
 void ShutterFilter::Stop() noexcept
 {
     m_currentShutterCommand = ShutterCommand::Stop;
-    m_openOutputPin->SetState(DigitalValue(false));
-    m_closeOutputPin->SetState(DigitalValue(false));
+    OpenOutputPin()->SetState(DigitalValue(false));
+    CloseOutputPin()->SetState(DigitalValue(false));
 }
 
 void ShutterFilter::OnPinStateChanged(const Pin& pin) noexcept
 {
-    if (pin == m_openInputPin)
+    if (pin == OpenInputPin())
     {
         if (pin.GetStateAs<DigitalValue>() == DigitalValue(true))
         {
@@ -75,7 +76,7 @@ void ShutterFilter::OnPinStateChanged(const Pin& pin) noexcept
             m_signalDurationInMs = -1;
         }
     }
-    else if (pin == m_closeInputPin)
+    else if (pin == CloseInputPin())
     {
         if (pin.GetStateAs<DigitalValue>() == DigitalValue(true))
         {
@@ -93,7 +94,7 @@ void ShutterFilter::OnPinStateChanged(const Pin& pin) noexcept
             m_signalDurationInMs = -1;
         }
     }
-    else if (pin == m_stopInputPin)
+    else if (pin == StopInputPin())
     {
         if (pin.GetStateAs<DigitalValue>() == DigitalValue(true))
         {
@@ -102,14 +103,14 @@ void ShutterFilter::OnPinStateChanged(const Pin& pin) noexcept
             m_signalDurationInMs = -1;
         }
     }
-    else if (pin == m_openFeedbackInputPin)
+    else if (pin == OpenFeedbackInputPin())
     {
         if (pin.GetStateAs<DigitalValue>() == DigitalValue(false) && m_currentShutterCommand == ShutterCommand::Close)
-            m_closeOutputPin->SetState(DigitalValue(true));
+            CloseOutputPin()->SetState(DigitalValue(true));
     }
-    else if (pin == m_closeFeedbackInputPin)
+    else if (pin == CloseFeedbackInputPin())
     {
         if (pin.GetStateAs<DigitalValue>() == DigitalValue(false) && m_currentShutterCommand == ShutterCommand::Open)
-            m_openOutputPin->SetState(DigitalValue(true));
+            OpenOutputPin()->SetState(DigitalValue(true));
     }
 }

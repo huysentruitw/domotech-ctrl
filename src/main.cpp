@@ -8,10 +8,10 @@
 #include "SystemClock.h"
 #include "WebServer.h"
 
+#include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_rom_sys.h"
 #include "nvs_flash.h"
-
-#include <freertos/timers.h>
 
 #define VERSION "1.0"
 #define POSIX_TIMEZONE "CET-1CEST,M3.5.0/2,M10.5.0/3" // Belgium
@@ -24,22 +24,34 @@ SystemClock systemClock(POSIX_TIMEZONE);
 
 void ProcessTask(void *arg)
 {
+    const TickType_t tickPeriod = pdMS_TO_TICKS(100);
+    TickType_t lastTick = xTaskGetTickCount();
+
     while (true)
     {
         manager.ProcessNext();
+
+        while (xTaskGetTickCount() - lastTick >= tickPeriod)
+        {
+            lastTick += tickPeriod;
+            manager.Every100Ms();
+        }
+
         vTaskDelay(1);
     }
-
-    vTaskDelete(NULL);
 }
 
-void Every100MsTimerCallback(TimerHandle_t xTimer)
+void OnAllocationFailed(size_t size, uint32_t caps, const char* functionName)
 {
-    manager.Every100Ms();
+    esp_rom_printf("Allocation of %u bytes failed in %s (caps 0x%x, free %u, largest block %u)\n",
+        (unsigned)size, functionName ? functionName : "?", (unsigned)caps,
+        (unsigned)heap_caps_get_free_size(caps), (unsigned)heap_caps_get_largest_free_block(caps));
 }
 
 extern "C" void app_main()
 {
+    heap_caps_register_failed_alloc_callback(OnAllocationFailed);
+
     ESP_ERROR_CHECK(nvs_flash_init());  // Required for Wi-Fi
     wifi.Init();
 
@@ -74,26 +86,10 @@ extern "C" void app_main()
         NULL            // Optional handle
     );
 
-    TimerHandle_t timerHandle = xTimerCreate(
-        "EVERY100MS",            // Name (for debugging)
-        pdMS_TO_TICKS(100),      // Period in ticks (100ms)
-        pdTRUE,                  // Auto-reload (repeat)
-        NULL,                    // Timer ID (not used)
-        Every100MsTimerCallback  // Callback function
-    );
-
-    if (timerHandle)
-        xTimerStart(timerHandle, 0);
-
     WebServer::Start(
         VERSION,
         storage,
         manager,
         systemClock,
         wifi);
-
-    while (true)
-    {
-        vTaskDelay(pdMS_TO_TICKS(1000));
-    }
 }

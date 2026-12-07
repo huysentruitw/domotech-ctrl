@@ -1,7 +1,7 @@
 #include "WebServer.h"
 
-#include <FilterFactory.h>
 #include <IniReader.h>
+#include <KnownFiltersWriter.h>
 #include <NumberUtilities.h>
 
 #include "KeyVault.h"
@@ -31,7 +31,6 @@ esp_err_t index_handler(httpd_req_t *req)
 {
     const auto* context = (WebServerContext*)req->user_ctx;
 
-    // Formatted on the stack: no heap allocations on the page that reports free memory
     char response[256];
     size_t length = 0;
 
@@ -67,19 +66,13 @@ esp_err_t known_filters_handler(httpd_req_t *req)
     httpd_resp_set_hdr(req, "Connection", "close");
     httpd_resp_set_type(req, "text/plain");
 
-    // Stream one filter descriptor at a time instead of building the whole document
-    bool first = true;
-    const bool ok = FilterFactory::ForEachKnownFilterIni([&](std::string_view ini)
+    const bool sent = KnownFiltersWriter::Write([&](std::string_view chunk)
     {
-        if (!first && httpd_resp_send_chunk(req, "\n", 1) != ESP_OK)
-            return false;
-
-        first = false;
-        return httpd_resp_send_chunk(req, ini.data(), ini.size()) == ESP_OK;
+        return httpd_resp_send_chunk(req, chunk.data(), chunk.size()) == ESP_OK;
     });
 
     httpd_resp_send_chunk(req, nullptr, 0);
-    return ok ? ESP_OK : ESP_FAIL;
+    return sent ? ESP_OK : ESP_FAIL;
 }
 
 esp_err_t configuration_detect_modules_handler(httpd_req_t *req)

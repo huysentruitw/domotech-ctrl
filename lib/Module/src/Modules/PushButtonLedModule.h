@@ -21,8 +21,6 @@ private:
     const uint8_t m_numberOfButtons;
     bool m_hasPressedButtons = false;
 
-    std::vector<std::shared_ptr<Pin>> m_buttonPins;
-    std::vector<std::shared_ptr<Pin>> m_ledPins;
 
     void OnPinStateChanged(const Pin& pin) noexcept override;
     void UpdateLed(const uint8_t ledIndex, const DigitalValue newValue) noexcept;

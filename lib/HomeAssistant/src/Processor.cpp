@@ -12,6 +12,25 @@
 
 #define TAG "HA_PROC"
 
+namespace
+{
+    // Every device announces itself on "homeassistant/<component>/<id>/config"; returns the <id>
+    // part, or an empty view if the topic doesn't have that shape.
+    std::string_view DeviceIdFromDiscoveryTopic(std::string_view topic) noexcept
+    {
+        const size_t componentStart = topic.find('/') + 1;
+        if (componentStart == 0)
+            return {};
+
+        const size_t idStart = topic.find('/', componentStart) + 1;
+        const size_t idEnd = topic.rfind('/');
+        if (idStart == 0 || idEnd == std::string_view::npos || idEnd <= idStart)
+            return {};
+
+        return topic.substr(idStart, idEnd - idStart);
+    }
+}
+
 Processor::Processor(IMqttClient& client, IEventBus& eventBus) noexcept
     : m_syncRoot()
     , m_mqttClient(client)
@@ -247,16 +266,15 @@ void Processor::PublishDeviceState(const IDevice& device) noexcept
 
 bool Processor::IsDiscoveryTopicInUse(std::string_view topic) const noexcept
 {
+    // Device ids are unique and part of the topic, so only the device with that id can announce
+    // on it: one lookup instead of building every device's topic (a rescan unregisters them all).
+    // A topic we can't parse falls back to clearing it, which HA recovers from.
+    const auto device = TryGetDeviceById(DeviceIdFromDiscoveryTopic(topic));
+    if (!device)
+        return false;
+
     char currentTopic[sizeof(BridgeEvent::Topic)];
-
-    LockGuard guard(m_syncRoot);
-    for (const auto& [_, device] : m_devices)
-    {
-        if (device->BuildDiscoveryTopic(currentTopic, sizeof(currentTopic)) && topic == currentTopic)
-            return true;
-    }
-
-    return false;
+    return device->BuildDiscoveryTopic(currentTopic, sizeof(currentTopic)) && topic == currentTopic;
 }
 
 std::shared_ptr<IDevice> Processor::TryGetDeviceById(std::string_view id) const noexcept

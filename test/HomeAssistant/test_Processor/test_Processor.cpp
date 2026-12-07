@@ -466,6 +466,30 @@ void Processor_UnregisterThenRegister_OtherTopic_ClearsOldDiscoveryFirst()
     TEST_ASSERT_FALSE(announce.payload.empty());
 }
 
+// Test: Other registered devices don't keep an unregistered device's discovery config alive
+void Processor_Unregister_OtherDevicesRegistered_ClearsDiscovery()
+{
+    // Arrange
+    Processor processor(mockMqttClient, mockEventBus);
+    processor.RegisterDevice(std::make_shared<MockDevice>("lamp-1"));
+    processor.RegisterDevice(std::make_shared<MockDevice>("lamp-10"));
+    processor.RegisterDevice(std::make_shared<MockDevice>("lamp"));
+    mockEventBus.ClearEvents();
+
+    processor.UnregisterDevice("lamp-1");
+    const BridgeEvent unregisterEvent = mockEventBus.GetEventAt(0);
+    mockMqttClient.ClearAll();
+
+    // Act
+    processor.Process(unregisterEvent);
+
+    // Assert
+    TEST_ASSERT_EQUAL(1, mockMqttClient.GetPublicationCount());
+    const auto& clear = mockMqttClient.GetPublicationAt(0);
+    TEST_ASSERT_EQUAL_STRING("homeassistant/switch/lamp-1/config", clear.topic.c_str());
+    TEST_ASSERT_TRUE(clear.payload.empty());
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -490,6 +514,8 @@ int main(void)
 
     RUN_TEST(Processor_UnregisterThenRegister_SameTopic_DoesNotClearDiscovery);
     RUN_TEST(Processor_UnregisterThenRegister_OtherTopic_ClearsOldDiscoveryFirst);
+    
+    RUN_TEST(Processor_Unregister_OtherDevicesRegistered_ClearsDiscovery);
     
     return UNITY_END();
 }

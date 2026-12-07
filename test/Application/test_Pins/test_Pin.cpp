@@ -1,10 +1,37 @@
+#include <cstdlib>
 #include <memory>
+#include <new>
 
 #include <unity.h>
 
 #include <IPinObserver.h>
 #include <Pin.h>
 #include <PinFactory.h>
+
+// Count live heap allocations so tests can detect memory that is kept alive
+static long g_liveAllocations = 0;
+
+void* operator new(std::size_t size)
+{
+    g_liveAllocations++;
+    if (void* p = std::malloc(size ? size : 1))
+        return p;
+    throw std::bad_alloc();
+}
+
+void operator delete(void* p) noexcept
+{
+    if (p)
+    {
+        g_liveAllocations--;
+        std::free(p);
+    }
+}
+
+void operator delete(void* p, std::size_t) noexcept
+{
+    operator delete(p);
+}
 
 void setUp(void)
 {
@@ -266,6 +293,23 @@ void PinConnection_ExpiredConnection_IsConnectedFalse()
     TEST_ASSERT_FALSE(inputPin->IsConnected());
 }
 
+void PinConnection_DestroyedInputPin_ReleasesItsMemory()
+{
+    // Arrange
+    auto outputPin = PinFactory::CreateOutputPin<DigitalValue>();
+    auto keepAlive = PinFactory::CreateInputPin<DigitalValue>();
+    Pin::Connect(keepAlive, outputPin); // Ensures the output's connection list is already allocated
+
+    const long before = g_liveAllocations;
+    {
+        auto inputPin = PinFactory::CreateInputPin<DigitalValue>();
+        Pin::Connect(inputPin, outputPin);
+    } // Act: inputPin destroyed, output state never changes afterwards
+
+    // Assert: the input pin's make_shared block must not be pinned by the output's weak_ptr
+    TEST_ASSERT_EQUAL(before, g_liveAllocations);
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -284,6 +328,7 @@ int main()
     RUN_TEST(PinConnection_IsConnectedTrue);
     RUN_TEST(PinConnection_Disconnect_IsConnectedFalse);
     RUN_TEST(PinConnection_ExpiredConnection_IsConnectedFalse);
+    RUN_TEST(PinConnection_DestroyedInputPin_ReleasesItsMemory);
     
     return UNITY_END();
 }

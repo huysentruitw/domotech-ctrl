@@ -11,8 +11,6 @@
 #include "esp_log.h"
 #include "nvs_flash.h"
 
-#include <freertos/timers.h>
-
 #define VERSION "1.0"
 #define POSIX_TIMEZONE "CET-1CEST,M3.5.0/2,M10.5.0/3" // Belgium
 
@@ -24,18 +22,24 @@ SystemClock systemClock(POSIX_TIMEZONE);
 
 void ProcessTask(void *arg)
 {
+    // The 100 ms filter tick runs here instead of in a FreeRTOS timer callback: the timer task has
+    // a 2 KB stack and must never block, while a filter tick can drive the bus and publish state.
+    // Running it here also keeps all module/filter work in a single task.
+    const TickType_t tickPeriod = pdMS_TO_TICKS(100);
+    TickType_t lastTick = xTaskGetTickCount();
+
     while (true)
     {
         manager.ProcessNext();
+
+        while (xTaskGetTickCount() - lastTick >= tickPeriod)
+        {
+            lastTick += tickPeriod;
+            manager.Every100Ms();
+        }
+
         vTaskDelay(1);
     }
-
-    vTaskDelete(NULL);
-}
-
-void Every100MsTimerCallback(TimerHandle_t xTimer)
-{
-    manager.Every100Ms();
 }
 
 extern "C" void app_main()
@@ -73,17 +77,6 @@ extern "C" void app_main()
         5,              // Task priority (higher = more important)
         NULL            // Optional handle
     );
-
-    TimerHandle_t timerHandle = xTimerCreate(
-        "EVERY100MS",            // Name (for debugging)
-        pdMS_TO_TICKS(100),      // Period in ticks (100ms)
-        pdTRUE,                  // Auto-reload (repeat)
-        NULL,                    // Timer ID (not used)
-        Every100MsTimerCallback  // Callback function
-    );
-
-    if (timerHandle)
-        xTimerStart(timerHandle, 0);
 
     WebServer::Start(
         VERSION,

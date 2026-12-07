@@ -3,7 +3,6 @@
 
 #include <Modules/RelaisModule.h>
 #include "../../Mocks/MockBus.h"
-#include "../../Helpers/NodePins.h"
 
 void setUp(void)
 {
@@ -26,24 +25,21 @@ void RelaisModule_CreateFromInitialData_InitializesCorrectly()
     auto module = RelaisModule::CreateFromInitialData(bus, address, initialData);
     
     // Assert
-    auto inputPins = GetInputPins(*module);
-    auto outputPins = GetOutputPins(*module);
-    
-    TEST_ASSERT_EQUAL(4, inputPins.size());
-    TEST_ASSERT_EQUAL(4, outputPins.size());
+    TEST_ASSERT_EQUAL(4, module->GetPinCount(PinDirection::Input));
+    TEST_ASSERT_EQUAL(4, module->GetPinCount(PinDirection::Output));
     
     // Verify each input pin is initially set to false
-    for (const auto& weakPin : inputPins)
+    for (size_t i = 0; i < module->GetPinCount(PinDirection::Input); i++)
     {
-        auto pin = weakPin.lock();
+        auto pin = module->GetPin(PinDirection::Input, i).lock();
         TEST_ASSERT_NOT_NULL(pin.get());
         TEST_ASSERT_EQUAL(DigitalValue(false), pin->GetStateAs<DigitalValue>());
     }
     
     // Verify each output pin is initially set to false
-    for (const auto& weakPin : outputPins)
+    for (size_t i = 0; i < module->GetPinCount(PinDirection::Output); i++)
     {
-        auto pin = weakPin.lock();
+        auto pin = module->GetPin(PinDirection::Output, i).lock();
         TEST_ASSERT_NOT_NULL(pin.get());
         TEST_ASSERT_EQUAL(DigitalValue(false), pin->GetStateAs<DigitalValue>());
     }
@@ -147,11 +143,10 @@ void RelaisModule_Process_SubsequentExchange_WithFeedbackStateChange()
     TEST_ASSERT_EQUAL(address, bus.LastExchangeAddress);
 
     // Verify feedback pins state
-    auto outputPins = GetOutputPins(module);
-    TEST_ASSERT_EQUAL(DigitalValue(true), outputPins[0].lock()->GetStateAs<DigitalValue>());  // First relais ON
-    TEST_ASSERT_EQUAL(DigitalValue(true), outputPins[1].lock()->GetStateAs<DigitalValue>());  // Second relais ON
-    TEST_ASSERT_EQUAL(DigitalValue(false), outputPins[2].lock()->GetStateAs<DigitalValue>()); // Third relais OFF
-    TEST_ASSERT_EQUAL(DigitalValue(false), outputPins[3].lock()->GetStateAs<DigitalValue>()); // Fourth relais OFF
+    TEST_ASSERT_EQUAL(DigitalValue(true), module.GetPin(PinDirection::Output, 0).lock()->GetStateAs<DigitalValue>());  // First relais ON
+    TEST_ASSERT_EQUAL(DigitalValue(true), module.GetPin(PinDirection::Output, 1).lock()->GetStateAs<DigitalValue>());  // Second relais ON
+    TEST_ASSERT_EQUAL(DigitalValue(false), module.GetPin(PinDirection::Output, 2).lock()->GetStateAs<DigitalValue>()); // Third relais OFF
+    TEST_ASSERT_EQUAL(DigitalValue(false), module.GetPin(PinDirection::Output, 3).lock()->GetStateAs<DigitalValue>()); // Fourth relais OFF
 }
 
 void RelaisModule_Process_FailedPoll()
@@ -196,8 +191,7 @@ void RelaisModule_UpdateRelaisState()
     RelaisModule module(bus, address, numberOfRelais);
     
     // Get input pin and set its state to trigger UpdateRelaisState
-    auto inputPins = GetInputPins(module);
-    inputPins[2].lock()->SetState(DigitalValue(true)); // Set third relais to ON
+    module.GetPin(PinDirection::Input, 2).lock()->SetState(DigitalValue(true)); // Set third relais to ON
     
     // Assert
     TEST_ASSERT_TRUE(bus.ExchangeCalled);

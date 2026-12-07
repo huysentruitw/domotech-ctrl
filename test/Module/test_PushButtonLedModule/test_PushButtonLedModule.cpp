@@ -3,7 +3,6 @@
 
 #include <Modules/PushButtonLedModule.h>
 #include "../../Mocks/MockBus.h"
-#include "../../Helpers/NodePins.h"
 
 void setUp(void)
 {
@@ -26,16 +25,13 @@ void PushButtonLedModule_CreateFromInitialData_InitializesCorrectly()
     auto module = PushButtonLedModule::CreateFromInitialData(bus, address, initialData);
 
     // Assert
-    auto outputPins = GetOutputPins(*module);
-    auto inputPins  = GetInputPins(*module);
-
-    TEST_ASSERT_EQUAL(4, outputPins.size());
-    TEST_ASSERT_EQUAL(4, inputPins.size());
+    TEST_ASSERT_EQUAL(4, module->GetPinCount(PinDirection::Output));
+    TEST_ASSERT_EQUAL(4, module->GetPinCount(PinDirection::Input));
 
     // All button pins start false
-    for (const auto& weakPin : outputPins)
+    for (size_t i = 0; i < module->GetPinCount(PinDirection::Output); i++)
     {
-        auto pin = weakPin.lock();
+        auto pin = module->GetPin(PinDirection::Output, i).lock();
         TEST_ASSERT_NOT_NULL(pin.get());
         TEST_ASSERT_EQUAL(DigitalValue(false), pin->GetStateAs<DigitalValue>());
     }
@@ -93,11 +89,10 @@ void PushButtonLedModule_Process_ButtonsPressed()
     TEST_ASSERT_TRUE(r.Success);
     TEST_ASSERT_TRUE(r.BoostPriority);
 
-    auto pins = GetOutputPins(module);
-    TEST_ASSERT_EQUAL(DigitalValue(true), pins[0].lock()->GetStateAs<DigitalValue>());
-    TEST_ASSERT_EQUAL(DigitalValue(false), pins[1].lock()->GetStateAs<DigitalValue>());
-    TEST_ASSERT_EQUAL(DigitalValue(false), pins[2].lock()->GetStateAs<DigitalValue>());
-    TEST_ASSERT_EQUAL(DigitalValue(false), pins[3].lock()->GetStateAs<DigitalValue>());
+    TEST_ASSERT_EQUAL(DigitalValue(true), module.GetPin(PinDirection::Output, 0).lock()->GetStateAs<DigitalValue>());
+    TEST_ASSERT_EQUAL(DigitalValue(false), module.GetPin(PinDirection::Output, 1).lock()->GetStateAs<DigitalValue>());
+    TEST_ASSERT_EQUAL(DigitalValue(false), module.GetPin(PinDirection::Output, 2).lock()->GetStateAs<DigitalValue>());
+    TEST_ASSERT_EQUAL(DigitalValue(false), module.GetPin(PinDirection::Output, 3).lock()->GetStateAs<DigitalValue>());
 }
 
 void PushButtonLedModule_Process_ButtonsReleased()
@@ -135,9 +130,8 @@ void PushButtonLedModule_Process_ButtonsReleased()
     TEST_ASSERT_TRUE(r2.Success);
     TEST_ASSERT_FALSE(r2.BoostPriority);
 
-    auto pins = GetOutputPins(module);
-    for (const auto& weakPin : pins)
-        TEST_ASSERT_EQUAL(DigitalValue(false), weakPin.lock()->GetStateAs<DigitalValue>());
+    for (size_t i = 0; i < module.GetPinCount(PinDirection::Output); i++)
+        TEST_ASSERT_EQUAL(DigitalValue(false), module.GetPin(PinDirection::Output, i).lock()->GetStateAs<DigitalValue>());
 }
 
 void PushButtonLedModule_Process_ButtonsPressedThenForcedExchange()
@@ -213,7 +207,7 @@ void PushButtonLedModule_UpdateLed_TurnOn()
     bus.ClearCalls();
 
     // Act — simulate LED input pin change
-    auto ledPin = GetInputPins(module)[0].lock();
+    auto ledPin = module.GetPin(PinDirection::Input, 0).lock();
     ledPin->SetState(DigitalValue(true));
 
     // Assert
@@ -231,7 +225,7 @@ void PushButtonLedModule_UpdateLed_TurnOff()
 
     PushButtonLedModule module(bus, address, numButtons);
 
-    auto ledPin = GetInputPins(module)[0].lock();
+    auto ledPin = module.GetPin(PinDirection::Input, 0).lock();
     ledPin->SetState(DigitalValue(true));
     bus.ClearCalls();
  

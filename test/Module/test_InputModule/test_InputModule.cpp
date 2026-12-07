@@ -3,7 +3,6 @@
 
 #include <Modules/InputModule.h>
 #include "../../Mocks/MockBus.h"
-#include "../../Helpers/NodePins.h"
 
 void setUp(void)
 {
@@ -26,12 +25,11 @@ void InputModule_CreateFromInitialData_InitializesCorrectly()
     auto module = InputModule::CreateFromInitialData(bus, address, initialData);
 
     // Assert
-    auto outputPins = GetOutputPins(*module);
-    TEST_ASSERT_EQUAL(3, outputPins.size());
+    TEST_ASSERT_EQUAL(3, module->GetPinCount(PinDirection::Output));
 
-    for (const auto& weakPin : outputPins)
+    for (size_t i = 0; i < module->GetPinCount(PinDirection::Output); i++)
     {
-        auto pin = weakPin.lock();
+        auto pin = module->GetPin(PinDirection::Output, i).lock();
         TEST_ASSERT_NOT_NULL(pin.get());
         TEST_ASSERT_EQUAL(DigitalValue(false), pin->GetStateAs<DigitalValue>());
     }
@@ -86,9 +84,8 @@ void InputModule_Process_SuccessfulPoll_NoInputsActive()
     // Assert
     TEST_ASSERT_TRUE(result.Success);
 
-    auto pins = GetOutputPins(module);
-    for (const auto& weakPin : pins)
-        TEST_ASSERT_EQUAL(DigitalValue(false), weakPin.lock()->GetStateAs<DigitalValue>());
+    for (size_t i = 0; i < module.GetPinCount(PinDirection::Output); i++)
+        TEST_ASSERT_EQUAL(DigitalValue(false), module.GetPin(PinDirection::Output, i).lock()->GetStateAs<DigitalValue>());
 }
 
 void InputModule_Process_SuccessfulPoll_InputsActive()
@@ -115,10 +112,9 @@ void InputModule_Process_SuccessfulPoll_InputsActive()
     // Assert
     TEST_ASSERT_TRUE(result.Success);
 
-    auto pins = GetOutputPins(module);
-    TEST_ASSERT_EQUAL(DigitalValue(true), pins[0].lock()->GetStateAs<DigitalValue>());
-    for (size_t i = 1; i < pins.size(); i++)
-        TEST_ASSERT_EQUAL(DigitalValue(false), pins[i].lock()->GetStateAs<DigitalValue>());
+    TEST_ASSERT_EQUAL(DigitalValue(true), module.GetPin(PinDirection::Output, 0).lock()->GetStateAs<DigitalValue>());
+    for (size_t i = 1; i < module.GetPinCount(PinDirection::Output); i++)
+        TEST_ASSERT_EQUAL(DigitalValue(false), module.GetPin(PinDirection::Output, i).lock()->GetStateAs<DigitalValue>());
 }
 
 void InputModule_Process_SecondPoll_DoesNotForceExchange()

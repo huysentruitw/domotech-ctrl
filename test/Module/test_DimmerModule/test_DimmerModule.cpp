@@ -4,7 +4,6 @@
 #include <Modules/DimmerModule.h>
 #include <DimmerControlValue.h>
 #include "../../Mocks/MockBus.h"
-#include "../../Helpers/NodePins.h"
 
 void setUp(void)
 {
@@ -30,13 +29,12 @@ void DimmerModule_CreateFromInitialData_InitializesCorrectly()
     TEST_ASSERT_EQUAL(ModuleType::Dimmer, module->GetType());
     TEST_ASSERT_EQUAL(address, module->GetAddress());
     
-    auto dimmerPins = GetInputPins(*module);
-    TEST_ASSERT_EQUAL(16, dimmerPins.size());
+    TEST_ASSERT_EQUAL(16, module->GetPinCount(PinDirection::Input));
     
     // Verify each pin is initially set to 0% with 0 fade time
-    for (const auto& weakPin : dimmerPins)
+    for (size_t i = 0; i < module->GetPinCount(PinDirection::Input); i++)
     {
-        auto pin = weakPin.lock();
+        auto pin = module->GetPin(PinDirection::Input, i).lock();
         TEST_ASSERT_NOT_NULL(pin.get());
         TEST_ASSERT_EQUAL(0, pin->GetStateAs<DimmerControlValue>().GetPercentage());
         TEST_ASSERT_EQUAL(0, pin->GetStateAs<DimmerControlValue>().GetFadeTimeInSeconds());
@@ -119,8 +117,7 @@ void DimmerModule_UpdateChannel_SendsCorrectCommands()
     DimmerModule module(bus, address, numberOfChannels);
     
     // Get a handle to the first dimmer channel pin
-    auto dimmerPins = GetInputPins(module);
-    auto pin = dimmerPins[0].lock();
+    auto pin = module.GetPin(PinDirection::Input, 0).lock();
     
     // Act - set the dimmer to 75% with a fade time of 5 seconds
     DimmerControlValue value(75, 5);
@@ -151,9 +148,8 @@ void DimmerModule_UpdateMultipleChannels_SendsCorrectCommands()
     DimmerModule module(bus, address, numberOfChannels);
     
     // Get handles to multiple dimmer channel pins
-    auto dimmerPins = GetInputPins(module);
-    auto pin0 = dimmerPins[0].lock();
-    auto pin5 = dimmerPins[5].lock();
+    auto pin0 = module.GetPin(PinDirection::Input, 0).lock();
+    auto pin5 = module.GetPin(PinDirection::Input, 5).lock();
     
     // Clear mock bus call flags
     bus.ClearCalls();

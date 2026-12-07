@@ -129,27 +129,23 @@ void Processor::OnCompleteDeviceRegistration(const BridgeEvent& event) noexcept
 {
     std::string_view id(event.Id, event.IdLength);
     ESP_LOGI(TAG, "OnCompleteDeviceRegistration (Id: %.*s)", (int)id.length(), id.data());
-    PublishDevice(TryGetDeviceById(id), true);
+    if (auto device = TryGetDeviceById(id))
+        PublishDevice(*device, true);
 }
 
 void Processor::OnUnregisterDevice(const BridgeEvent& event) noexcept
 {
     std::string_view id(event.Id, event.IdLength);
     ESP_LOGI(TAG, "OnUnregisterDevice (Id: %.*s)", (int)id.length(), id.data());
-
-    std::shared_ptr<IDevice> device;
+    if (auto device = TryGetDeviceById(id))
     {
+        PublishDeviceRemoval(*device);
+
         LockGuard guard(m_syncRoot);
         const auto it = m_devices.find(id);
-        if (it == m_devices.end())
-            return;
-
-        device = std::move(it->second.device);
-        m_devices.erase(it);
+        if (it != m_devices.end())
+            m_devices.erase(it);
     }
-
-    PublishDeviceRemoval(*device);
-    ReleaseDevice(device);
 }
 
 void Processor::OnPublishNextDiscovery() noexcept
@@ -177,7 +173,8 @@ void Processor::OnPublishNextDiscovery() noexcept
         }
     }
 
-    PublishDevice(std::move(device), false);
+    if (device)
+        PublishDevice(*device, false);
 
     if (hasMore)
     {
@@ -199,23 +196,19 @@ void Processor::OnShutdown() noexcept
     ESP_LOGI(TAG, "OnShutdown");
 }
 
-void Processor::PublishDevice(std::shared_ptr<IDevice> device, bool subscribe) noexcept
+void Processor::PublishDevice(IDevice& device, bool subscribe) noexcept
 {
-    if (!device)
-        return;
-
     StateMessageList states;
     m_graph.RunWithGraphLocked([&]
     {
         if (subscribe)
-            device->SubscribeToStateChanges();
+            device.SubscribeToStateChanges();
 
-        device->BuildStateMessages(states);
+        device.BuildStateMessages(states);
     });
 
-    PublishDeviceDiscovery(*device);
+    PublishDeviceDiscovery(device);
     PublishStates(states);
-    ReleaseDevice(device);
 }
 
 void Processor::PublishDeviceDiscovery(const IDevice& device) noexcept
@@ -244,11 +237,6 @@ void Processor::PublishStates(const StateMessageList& states) noexcept
 {
     for (size_t i = 0; i < states.Count(); i++)
         m_mqttClient.Publish(states[i].Topic, states[i].Payload, states[i].Retain);
-}
-
-void Processor::ReleaseDevice(std::shared_ptr<IDevice>& device) noexcept
-{
-    m_graph.RunWithGraphLocked([&] { device.reset(); });
 }
 
 std::shared_ptr<IDevice> Processor::TryGetDeviceById(std::string_view id) const noexcept

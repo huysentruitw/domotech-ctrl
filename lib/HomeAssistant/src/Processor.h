@@ -45,11 +45,10 @@ private:
     void OnPublishState(const BridgeEvent& event) noexcept;
     void OnShutdown() noexcept;
 
-    void PublishDevice(std::shared_ptr<IDevice> device, bool subscribe) noexcept;
+    void PublishDevice(IDevice& device, bool subscribe) noexcept;
     void PublishDeviceDiscovery(const IDevice& device) noexcept;
     void PublishDeviceRemoval(const IDevice& device) noexcept;
     void PublishStates(const StateMessageList& states) noexcept;
-    void ReleaseDevice(std::shared_ptr<IDevice>& device) noexcept;
 
     std::shared_ptr<IDevice> TryGetDeviceById(std::string_view id) const noexcept;
 };

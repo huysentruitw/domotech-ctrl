@@ -17,7 +17,7 @@ jobs:
     - name: Setup Python
       uses: actions/setup-python@v7
       with:
-        python-version: '3.x'
+        python-version: '3.13' # 3.15 has no pydantic-core wheels, which ESP-IDF's Python env needs
 
     - name: Install PlatformIO
       run: |
@@ -42,7 +42,7 @@ jobs:
     - name: Setup Python
       uses: actions/setup-python@v7
       with:
-        python-version: '3.x'
+        python-version: '3.13' # 3.15 has no pydantic-core wheels, which ESP-IDF's Python env needs
 
     - name: Cache PlatformIO
       uses: actions/cache@v6

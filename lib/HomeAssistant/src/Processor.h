@@ -39,8 +39,8 @@ private:
     void OnShutdown() noexcept;
 
     void PublishDeviceDiscovery(const IDevice& device) noexcept;
-    void PublishDeviceRemoval(const char* discoveryTopic) noexcept; // The device itself is already gone
-void PublishDeviceState(const IDevice& device) noexcept;
+    void PublishDeviceRemoval(const char* discoveryTopic) noexcept;
+    void PublishDeviceState(const IDevice& device) noexcept;
 
     bool IsDiscoveryTopicInUse(std::string_view topic) const noexcept;
     std::shared_ptr<IDevice> TryGetDeviceById(std::string_view id) const noexcept;

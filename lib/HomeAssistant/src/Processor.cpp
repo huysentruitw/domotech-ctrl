@@ -14,8 +14,6 @@
 
 namespace
 {
-    // Every device announces itself on "homeassistant/<component>/<id>/config"; returns the <id>
-    // part, or an empty view if the topic doesn't have that shape.
     std::string_view DeviceIdFromDiscoveryTopic(std::string_view topic) noexcept
     {
         const size_t componentStart = topic.find('/') + 1;
@@ -43,8 +41,7 @@ void Processor::RegisterDevice(const std::shared_ptr<IDevice>& device) noexcept
     const std::string_view id = device->GetId();
     ESP_LOGI(TAG, "RegisterDevice (Id: %.*s)", (int)id.length(), id.data());
 
-    // Already add the device to the map, so we don't have to pass the pointer over the FreeRTOS queue.
-    // Replace any device registered under the same id: it belongs to a filter that no longer exists.
+    // Already add the device to the map, so we don't have to pass the pointer over the FreeRTOS queue
     {
         LockGuard guard(m_syncRoot);
         m_devices.insert_or_assign(std::string(id), device);
@@ -66,9 +63,6 @@ void Processor::UnregisterDevice(std::string_view id) noexcept
     event.IdLength = std::min(id.length(), (size_t)sizeof(event.Id));
     memcpy(event.Id, id.data(), event.IdLength);
 
-    // Remove the device right away (not when the event is processed): a device registered again
-    // under the same id before the event is handled must not be removed. The event only carries
-    // the discovery topic, so HA can be told the device is gone.
     std::shared_ptr<IDevice> device;
     {
         LockGuard guard(m_syncRoot);
@@ -179,10 +173,6 @@ void Processor::OnUnregisterDevice(const BridgeEvent& event) noexcept
     std::string_view topic(event.Topic, event.TopicLength);
     ESP_LOGI(TAG, "OnUnregisterDevice (Topic: %.*s)", (int)topic.length(), topic.data());
 
-    // The device was already removed by UnregisterDevice. If a device registered since (same id
-    // after a rescan) announces itself on the same discovery topic, don't clear that topic: its
-    // CompleteDeviceRegistration (queued behind this event) or a discovery run then updates the
-    // HA entity in place, instead of HA deleting the entity and creating it again.
     if (IsDiscoveryTopicInUse(topic))
         return;
 
@@ -249,7 +239,6 @@ void Processor::PublishDeviceRemoval(const char* discoveryTopic) noexcept
 {
     ESP_LOGI(TAG, "PublishDeviceRemoval (Topic: %s)", discoveryTopic);
 
-    // An empty discovery config tells HA to remove the entity
     m_mqttClient.Publish(discoveryTopic, "", true);
 }
 
@@ -266,9 +255,6 @@ void Processor::PublishDeviceState(const IDevice& device) noexcept
 
 bool Processor::IsDiscoveryTopicInUse(std::string_view topic) const noexcept
 {
-    // Device ids are unique and part of the topic, so only the device with that id can announce
-    // on it: one lookup instead of building every device's topic (a rescan unregisters them all).
-    // A topic we can't parse falls back to clearing it, which HA recovers from.
     const auto device = TryGetDeviceById(DeviceIdFromDiscoveryTopic(topic));
     if (!device)
         return false;

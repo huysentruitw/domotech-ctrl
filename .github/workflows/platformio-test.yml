@@ -51,9 +51,21 @@ jobs:
 
     - name: Run native tests with AddressSanitizer, LeakSanitizer and UndefinedBehaviorSanitizer
       env:
-        ASAN_OPTIONS: detect_leaks=1:abort_on_error=1:check_initialization_order=1:detect_stack_use_after_return=1
-        UBSAN_OPTIONS: print_stacktrace=1
-      run: pio test -e native-sanitizers
+        ASAN_OPTIONS: detect_leaks=1:abort_on_error=1:check_initialization_order=1:detect_stack_use_after_return=1:log_path=${{ runner.temp }}/sanitizers/asan
+        UBSAN_OPTIONS: print_stacktrace=1:log_path=${{ runner.temp }}/sanitizers/ubsan
+      run: |
+        mkdir -p "${{ runner.temp }}/sanitizers"
+        pio test -e native-sanitizers
+
+    - name: Show sanitizer reports
+      if: failure()
+      run: |
+        for report in "${{ runner.temp }}"/sanitizers/*; do
+          [ -f "$report" ] || continue
+          echo "::group::$(basename "$report")"
+          cat "$report"
+          echo "::endgroup::"
+        done
 
   build-firmware:
     runs-on: ubuntu-latest

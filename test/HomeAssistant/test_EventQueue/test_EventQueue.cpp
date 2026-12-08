@@ -22,6 +22,32 @@ static int NumberOf(const BridgeEvent& event)
     return std::stoi(std::string(event.GetDeviceId()));
 }
 
+void EventQueue_Contains_FindsOnlyQueuedEvents()
+{
+    // Arrange
+    EventQueue queue(4);
+    queue.Push(MakeEvent(1));
+    queue.Push(MakeEvent(2));
+
+    // Act & Assert
+    TEST_ASSERT_TRUE(queue.Contains(MakeEvent(1)));
+    TEST_ASSERT_TRUE(queue.Contains(MakeEvent(2)));
+    TEST_ASSERT_FALSE(queue.Contains(MakeEvent(3)));
+    TEST_ASSERT_FALSE(queue.Contains(BridgeEvent::UnregisterDevice("1")));
+}
+
+void EventQueue_Contains_AfterPop_IsFalse()
+{
+    // Arrange
+    EventQueue queue(4);
+    BridgeEvent event{};
+    queue.Push(MakeEvent(1));
+    queue.TryPop(event);
+
+    // Act & Assert
+    TEST_ASSERT_FALSE(queue.Contains(MakeEvent(1)));
+}
+
 void EventQueue_TryPop_Empty_ReturnsFalse()
 {
     // Arrange
@@ -124,6 +150,8 @@ int main()
 {
     UNITY_BEGIN();
 
+    RUN_TEST(EventQueue_Contains_FindsOnlyQueuedEvents);
+    RUN_TEST(EventQueue_Contains_AfterPop_IsFalse);
     RUN_TEST(EventQueue_TryPop_Empty_ReturnsFalse);
     RUN_TEST(EventQueue_PushAndPop_KeepsOrder);
     RUN_TEST(EventQueue_Push_Full_GrowsAndKeepsEveryEvent);

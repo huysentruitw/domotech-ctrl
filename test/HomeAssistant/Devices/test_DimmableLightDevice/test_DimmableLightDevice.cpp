@@ -111,10 +111,34 @@ void DimmableLightDevice_ProcessCommand_HandlesBrightnessCommand()
     TEST_ASSERT_TRUE(true);
 }
 
+void DimmableLightDevice_StateChanges_QueueOnePublishStateUntilProcessed()
+{
+    // Arrange
+    auto filter = std::make_shared<DimmerFilter>("test");
+    auto eventBus = std::make_shared<MockEventBus>();
+    DimmableLightDevice device("my-dimmer", filter, eventBus);
+    device.SubscribeToStateChanges();
+    eventBus->ClearEvents();
+
+    // Act
+    device.ProcessCommand("brightness/set", "60");
+    device.ProcessCommand("brightness/set", "50");
+
+    // Assert
+    TEST_ASSERT_EQUAL(1, eventBus->GetEventCount());
+    TEST_ASSERT_EQUAL(BridgeEvent::Type::PublishState, eventBus->GetLastEvent().GetType());
+
+    // Once processed, the next change queues one again
+    eventBus->ClearEvents();
+    device.ProcessCommand("brightness/set", "40");
+    TEST_ASSERT_EQUAL(1, eventBus->GetEventCount());
+}
+
 int main(void)
 {
     UNITY_BEGIN();
-    
+
+    RUN_TEST(DimmableLightDevice_StateChanges_QueueOnePublishStateUntilProcessed);
     RUN_TEST(DimmableLightDevice_Constructor_SetsId);
     RUN_TEST(DimmableLightDevice_BuildDiscoveryTopic_ReturnsValidTopic);
     RUN_TEST(DimmableLightDevice_BuildDiscoveryPayload_IncludesBrightness);

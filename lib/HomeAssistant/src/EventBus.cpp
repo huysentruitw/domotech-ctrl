@@ -21,17 +21,22 @@ EventBus::~EventBus() noexcept
 void EventBus::Start(std::shared_ptr<IEventProcessor> eventProcessor) noexcept
 {
     m_eventProcessor = eventProcessor;
-    xTaskCreate(&EventBus::TaskEntry, TAG, 4096, this, 5, &m_task);
+    xTaskCreate(&EventBus::TaskEntry, TAG, 6144, this, 5, &m_task);
 }
 
 void EventBus::EnqueueEvent(const BridgeEvent& event) noexcept
 {
-    ESP_LOGI(TAG, "EnqueueEvent (Type: %d)", (int)event.GetType());
+    ESP_LOGD(TAG, "EnqueueEvent (Type: %d)", (int)event.GetType());
 
     m_queue.Push(event);
 
     if (m_task)
         xTaskNotifyGive(m_task);
+}
+
+bool EventBus::IsQueued(const BridgeEvent& event) const noexcept
+{
+    return m_queue.Contains(event);
 }
 
 void EventBus::TaskEntry(void* arg) noexcept

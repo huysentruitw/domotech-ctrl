@@ -71,7 +71,7 @@ void MqttClient::Subscribe(const char* topic) const noexcept
 
 void MqttClient::Publish(const char* topic, const char* payload, bool retain) const noexcept
 {
-    ESP_LOGI(TAG, "Publish to %s (Retain: %s)", topic, retain ? "true" : "false");
+    ESP_LOGD(TAG, "Publish to %s (Retain: %s)", topic, retain ? "true" : "false");
     esp_mqtt_client_publish(m_client, topic, payload, 0, 1, retain);
 }
 
@@ -82,7 +82,8 @@ void MqttClient::EventHandler(void* args, esp_event_base_t base, int32_t eventId
 
 void MqttClient::ForwardEvent(esp_mqtt_event_handle_t handle) noexcept
 {
-    ESP_LOGI(TAG, "Event %s", ToString(handle->event_id));
+    const bool frequent = handle->event_id == MQTT_EVENT_DATA || handle->event_id == MQTT_EVENT_PUBLISHED;
+    ESP_LOG_LEVEL_LOCAL(frequent ? ESP_LOG_DEBUG : ESP_LOG_INFO, TAG, "Event %s", ToString(handle->event_id));
 
     switch (static_cast<int>(handle->event_id))
     {

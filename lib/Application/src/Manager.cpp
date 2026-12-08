@@ -124,6 +124,22 @@ CreateFilterResult Manager::CreateFilter(std::string_view id, std::string_view t
     return CreateFilterResult { .Status = CreateFilterStatus::NoError };
 }
 
+RemoveFilterStatus Manager::RemoveFilter(std::string_view id) noexcept
+{
+    LockGuard guard(m_syncRoot);
+
+    // Held until the bridge has let go of it; dropping the last reference destroys the
+    // filter's pins, which disconnects them from the module pins they were connected to
+    const auto filter = m_filters.TryGetFilterById(id);
+    if (!filter)
+        return RemoveFilterStatus::UnknownFilter;
+
+    const bool stored = m_filters.RemoveFilter(id);
+    m_bridge.UnregisterAsDevice(filter);
+
+    return stored ? RemoveFilterStatus::NoError : RemoveFilterStatus::FailedToStoreFilters;
+}
+
 std::unique_ptr<Filter> Manager::CreateAndConnectFilter(std::string_view id, std::string_view typeName, std::string_view connections, CreateFilterResult& result) const noexcept
 {
     std::vector<std::pair<std::weak_ptr<Pin>, std::weak_ptr<Pin>>> pinConnections;

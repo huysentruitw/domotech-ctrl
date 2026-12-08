@@ -1,0 +1,40 @@
+type: http_request
+model: http_request
+id: rq_Hq7nWb2KxT
+createdAt: 2026-12-08T19:10:00
+updatedAt: 2026-12-08T18:10:52.782732100
+workspaceId: wk_u8HifqEVo2
+folderId: null
+authentication: {}
+authenticationType: null
+body: {}
+bodyType: null
+description: ''
+headers: []
+method: POST
+name: Remove Filter
+sortPriority: 10500.0
+url: ${[ api_uri ]}/configuration/remove-filter?id=
+urlParameters:
+- enabled: true
+  name: id
+  value: inp2
+  id: Rf4mZp9LcQ
+settingSendCookies:
+  enabled: false
+  value: true
+settingStoreCookies:
+  enabled: false
+  value: true
+settingValidateCertificates:
+  enabled: false
+  value: true
+settingFollowRedirects:
+  enabled: false
+  value: true
+settingRequestTimeout:
+  enabled: false
+  value: 0
+settingHttpVersion:
+  enabled: false
+  value: auto

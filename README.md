@@ -101,13 +101,14 @@ When in setup mode:
 1. The device starts an **Access Point** with:
    - **SSID**: `DOMOTECH_CTRL`
    - **Password**: `domotech`
-2. Connect to this access point and navigate to the configuration web server
-3. Use the web interface to:
-   - Configure WiFi credentials
-   - Set MQTT broker details (URI, username, password)
-   - Configure modules, pins, and bus parameters
-   - Manage device filters and connections
+2. Connect to this access point and open **http://192.168.4.1/** in a browser. The page does not open by itself, so type the address. If a phone stays on mobile data because the access point has no internet, turn mobile data off.
+3. On the setup page:
+   - Pick your WiFi network from the list of networks in range (**Scan again** refreshes it), or type its name for a hidden network, and enter its password
+   - Set the MQTT broker details (URI such as `mqtt://192.168.1.10:1883`, username, password)
+   - Press **Save and reboot**: the device restarts and joins your WiFi network
 4. The LED blinks continuously while in setup mode
+
+Modules and filters are configured over the HTTP API of the normal web server once the device is on your network.
 
 ### Configuration File
 

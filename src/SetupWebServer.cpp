@@ -3,6 +3,7 @@
 #include "KeyVault.h"
 
 #include <FormDecoder.h>
+#include <WifiNetworkList.h>
 
 #include "esp_http_server.h"
 #include "esp_log.h"
@@ -35,9 +36,21 @@ namespace
         ".c input{width:auto;margin:0}"
         "button{background:#0a7;color:#fff;border:0;font-weight:600;cursor:pointer}"
         "button:hover{filter:brightness(1.1)}"
+        ".l{max-height:15rem;overflow:auto;margin-top:.75rem}"
+        ".n{display:flex;justify-content:space-between;gap:.5rem;margin:0 0 .4rem;background:none;color:inherit;"
+        "border:1px solid #8885;font-weight:400;text-align:left;overflow-wrap:anywhere}"
+        ".n span{white-space:nowrap}"
+        ".b{display:inline-flex;align-items:end;gap:2px;height:.9em;margin-right:.3rem}"
+        ".b b{width:3px;height:40%;background:currentColor}"
+        ".b b+b{height:60%}.b b+b+b{height:80%}.b b+b+b+b{height:100%}"
+        ".b .o{opacity:.25}"
+        "a{color:#0a7;font-size:.9rem}"
         "</style></head><body><h1>Domotech CTRL</h1>";
 
     constexpr char PageTail[] = "</body></html>";
+
+    Wifi* s_wifi = nullptr;
+    WifiNetworkList s_networks; // Last scan; only touched by the server task once the server runs
 
     void SetHtmlHeaders(httpd_req_t* req)
     {
@@ -95,6 +108,37 @@ namespace
             && SendChunk(req, "'></label>");
     }
 
+    // Sends the scanned networks as buttons that fill in the network name; typing one stays possible for hidden networks
+    bool SendNetworks(httpd_req_t* req)
+    {
+        if (s_networks.Count() == 0)
+            return SendChunk(req, "<i>No networks found</i>");
+
+        for (const WifiNetwork& network : s_networks)
+        {
+            // Four signal bars, the ones the signal does not reach dimmed
+            const int quality = Wifi::RssiToQuality(network.Rssi);
+            const int lit = quality >= 75 ? 4 : quality >= 50 ? 3 : quality >= 25 ? 2 : 1;
+
+            char signal[128] = "<span><i class='b'>"; // 102 bytes at most
+            for (int bar = 0; bar < 4; ++bar)
+                strcat(signal, bar < lit ? "<b></b>" : "<b class='o'></b>");
+            strcat(signal, network.Secured ? "</i>🔒</span></button>" : "</i></span></button>");
+
+            const bool sent =
+                   SendChunk(req, "<button type='button' class='n' onclick=\"this.form.wifi_ssid.value=this.value;this.form.wifi_pass.focus()\" value='")
+                && SendEscaped(req, network.Ssid)
+                && SendChunk(req, "'>")
+                && SendEscaped(req, network.Ssid)
+                && SendChunk(req, signal);
+
+            if (!sent)
+                return false;
+        }
+
+        return true;
+    }
+
     void Reboot(void*)
     {
         vTaskDelay(pdMS_TO_TICKS(1000)); // Let the response reach the browser first
@@ -115,8 +159,11 @@ esp_err_t setup_handler(httpd_req_t *req)
 
     const bool sent =
            SendChunk(req, PageHead)
-        && SendChunk(req, "<p>Device setup</p><form method='post' action='/'><fieldset><legend>Wi-Fi</legend>")
-        && SendField(req, "Network name (SSID)", "wifi_ssid", secrets.WifiSsid, sizeof(secrets.WifiSsid), "required " PLAIN_TEXT)
+        && SendChunk(req, "<p>Device setup</p><form method='post' action='/'><fieldset><legend>Wi-Fi</legend><div class='l'>")
+        && SendNetworks(req)
+        && SendChunk(req, "</div><a href='/scan' onclick=\"this.textContent='Scanning…'\">Scan again</a>")
+        && SendField(req, "Network name (SSID)", "wifi_ssid", secrets.WifiSsid, sizeof(secrets.WifiSsid),
+            "required placeholder='Pick one above, or type a hidden one' " PLAIN_TEXT)
         && SendField(req, "Password", "wifi_pass", secrets.WifiPass, sizeof(secrets.WifiPass), Password)
         && SendChunk(req, "</fieldset><fieldset><legend>Home Assistant MQTT</legend>")
         && SendField(req, "Broker URI", "ha_mqtt_uri", secrets.HaMqttUri, sizeof(secrets.HaMqttUri),
@@ -204,8 +251,27 @@ esp_err_t setup_post_handler(httpd_req_t *req)
     return sent ? ESP_OK : ESP_FAIL;
 }
 
-void SetupWebServer::Start() noexcept
+esp_err_t scan_handler(httpd_req_t *req)
 {
+    if (!s_wifi->Scan(s_networks))
+        ESP_LOGW("WEB", "Wi-Fi scan failed");
+
+    // Back to the page, so reloading it does not scan again
+    httpd_resp_set_status(req, "303 See Other");
+    httpd_resp_set_hdr(req, "Location", "/");
+    httpd_resp_set_hdr(req, "Connection", "close");
+    httpd_resp_send(req, nullptr, 0);
+    return ESP_OK;
+}
+
+void SetupWebServer::Start(Wifi& wifi) noexcept
+{
+    s_wifi = &wifi;
+
+    // Scan before anyone joins: a scan leaves the access point's channel for a moment
+    if (!wifi.Scan(s_networks))
+        ESP_LOGW("WEB", "Wi-Fi scan failed");
+
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     httpd_handle_t server = NULL;
 
@@ -230,5 +296,14 @@ void SetupWebServer::Start() noexcept
             .user_ctx  = NULL,
         };
         httpd_register_uri_handler(server, &setup_post_uri);
+
+        httpd_uri_t scan_uri =
+        {
+            .uri       = "/scan",
+            .method    = HTTP_GET,
+            .handler   = scan_handler,
+            .user_ctx  = NULL,
+        };
+        httpd_register_uri_handler(server, &scan_uri);
     }
 }

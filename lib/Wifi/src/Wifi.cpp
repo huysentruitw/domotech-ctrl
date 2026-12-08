@@ -77,13 +77,41 @@ bool Wifi::SwitchToAccessPointMode(std::string_view ssid, std::string_view passw
     config.ap.max_connection = 4;
     config.ap.authmode = WIFI_AUTH_WPA2_PSK;
 
-    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
+    // The station interface stays up, unconnected, so Scan can list the networks in range.
+    // The mode is set before starting, so OnEvent sees it and does not connect that interface.
+    m_mode = WifiMode::AccessPoint;
+
+    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_APSTA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &config));
     ESP_ERROR_CHECK(esp_wifi_start());
 
-    m_mode = WifiMode::AccessPoint;
-
     ESP_LOGI("WIFI", "AP started, SSID: %s", config.ap.ssid);
+    return true;
+}
+
+bool Wifi::Scan(WifiNetworkList& networks) noexcept
+{
+    if (m_mode != WifiMode::AccessPoint)
+        return false;
+
+    const wifi_scan_config_t scanConfig = {}; // Active scan of all channels, hidden networks left out
+    if (esp_wifi_scan_start(&scanConfig, true) != ESP_OK)
+        return false;
+
+    uint16_t count = 0;
+    esp_wifi_scan_get_ap_num(&count);
+
+    networks.Clear();
+
+    // One record at a time, so the results never need a buffer for all of them
+    wifi_ap_record_t record;
+    while (count-- > 0 && esp_wifi_scan_get_ap_record(&record) == ESP_OK)
+    {
+        const bool secured = record.authmode != WIFI_AUTH_OPEN && record.authmode != WIFI_AUTH_OWE;
+        networks.Add((const char*)record.ssid, record.rssi, secured);
+    }
+
+    esp_wifi_clear_ap_list();
     return true;
 }
 
@@ -134,7 +162,8 @@ void Wifi::OnEvent(esp_event_base_t eventBase, int32_t eventId) noexcept
 {
     if (eventBase == WIFI_EVENT && eventId == WIFI_EVENT_STA_START)
     {
-        ESP_ERROR_CHECK(esp_wifi_connect());
+        if (m_mode != WifiMode::AccessPoint) // There the station interface only scans
+            ESP_ERROR_CHECK(esp_wifi_connect());
     }
     else if (eventBase == WIFI_EVENT && eventId == WIFI_EVENT_STA_DISCONNECTED)
     {

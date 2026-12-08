@@ -62,7 +62,7 @@ extern "C" void app_main()
         ESP_LOGW("MAIN", "STA failed, starting AP config mode");
         wifi.SwitchToAccessPointMode("DOMOTECH_CTRL", "domotech");
 
-        SetupWebServer::Start();
+        SetupWebServer::Start(wifi);
 
         while (true)
         {

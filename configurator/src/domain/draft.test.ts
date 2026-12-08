@@ -1,0 +1,271 @@
+import { describe, expect, it } from 'vitest';
+
+import { parseConnections, type FilterConfig, type FilterTypeDef, type Mapping, type ModuleInfo, type PinDef } from '../api/model';
+import {
+  applyPinNames,
+  changeType,
+  computeChanges,
+  computeModuleChanges,
+  connect,
+  draftFromDevice,
+  edgeId,
+  isMappingApplied,
+  parseEdgeId,
+  prunePinNames,
+  resolveConnection,
+  setPinName,
+  suggestId,
+  validateDraft,
+  validateId,
+  validatePinName,
+  type DraftFilter,
+} from './draft';
+import { autoLayout, orderModulePins } from './layout';
+
+const pins = (direction: 'I' | 'O', count: number, valueType = 'DigitalValue'): PinDef[] =>
+  Array.from({ length: count }, (_, index) => ({ direction, index, name: '', valueType }));
+
+const MODULES: ModuleInfo[] = [
+  { id: 'A3', type: 'PushButton', address: 3, inputs: [], outputs: pins('O', 8) },
+  { id: 'A4', type: 'Dimmer', address: 4, inputs: pins('I', 4, 'DimmerControlValue'), outputs: [] },
+  { id: 'A5', type: 'Teleruptor', address: 5, inputs: pins('I', 8), outputs: pins('O', 8) },
+];
+
+const TYPES: FilterTypeDef[] = [
+  {
+    type: 'Light',
+    inputs: [{ direction: 'I', index: 0, name: 'Toggle', valueType: 'DigitalValue' }, { direction: 'I', index: 1, name: 'Feedback', valueType: 'DigitalValue' }],
+    outputs: [{ direction: 'O', index: 0, name: 'Control', valueType: 'DigitalValue' }, { direction: 'O', index: 1, name: 'Feedback', valueType: 'DigitalValue' }],
+  },
+  {
+    type: 'Dimmer',
+    inputs: [{ direction: 'I', index: 0, name: 'Toggle', valueType: 'DigitalValue' }],
+    outputs: [{ direction: 'O', index: 0, name: 'Control', valueType: 'DimmerControlValue' }, { direction: 'O', index: 1, name: 'Feedback', valueType: 'DigitalValue' }],
+  },
+];
+
+const m = (text: string): Mapping => parseConnections(text)![0];
+
+const lamp = (connections = 'I0=A3:O1,O0=A5:I1,I1=A5:O1', extra: Partial<DraftFilter> = {}): DraftFilter => ({
+  key: 'lamp',
+  id: 'Lamp bureau',
+  type: 'Light',
+  connections: parseConnections(connections)!,
+  originalId: 'Lamp bureau',
+  ...extra,
+});
+
+const device = (id: string, type: string, connections: string): FilterConfig => ({ id, type, connections: parseConnections(connections)! });
+
+describe('resolveConnection', () => {
+  const context = { draft: [lamp('')], modules: MODULES, filterTypes: TYPES };
+
+  it('maps a module output to a filter input', () => {
+    const result = resolveConnection({ source: 'm:3', sourceHandle: 'O2', target: 'f:lamp', targetHandle: 'I0' }, context);
+    expect(result).toEqual({ ok: true, filterKey: 'lamp', mapping: m('I0=A3:O2') });
+  });
+
+  it('maps a filter output to a module input', () => {
+    const result = resolveConnection({ source: 'f:lamp', sourceHandle: 'O0', target: 'm:5', targetHandle: 'I7' }, context);
+    expect(result).toEqual({ ok: true, filterKey: 'lamp', mapping: m('O0=A5:I7') });
+  });
+
+  it('refuses module to module and filter to filter', () => {
+    expect(resolveConnection({ source: 'm:3', sourceHandle: 'O0', target: 'm:5', targetHandle: 'I0' }, context).ok).toBe(false);
+    const twoFilters = { ...context, draft: [lamp(''), lamp('', { key: 'other', id: 'Other' })] };
+    expect(resolveConnection({ source: 'f:lamp', sourceHandle: 'O0', target: 'f:other', targetHandle: 'I0' }, twoFilters).ok).toBe(false);
+  });
+
+  it('refuses mismatched value types', () => {
+    const result = resolveConnection({ source: 'f:lamp', sourceHandle: 'O0', target: 'm:4', targetHandle: 'I0' }, context);
+    expect(result).toEqual({ ok: false, reason: 'Dimmer level cannot be wired to On/off' });
+  });
+
+  it('refuses pins that do not exist', () => {
+    expect(resolveConnection({ source: 'm:3', sourceHandle: 'O9', target: 'f:lamp', targetHandle: 'I0' }, context).ok).toBe(false);
+  });
+});
+
+describe('connect', () => {
+  it('adds the mapping', () => {
+    const result = connect([lamp('I0=A3:O1')], 'lamp', m('O0=A5:I1'));
+    expect(result.ok && result.draft[0].connections).toEqual([m('I0=A3:O1'), m('O0=A5:I1')]);
+  });
+
+  it('replaces the wire on an occupied filter input', () => {
+    const result = connect([lamp('I0=A3:O1')], 'lamp', m('I0=A3:O2'));
+    expect(result.ok && result.replaced).toBe(1);
+    expect(result.ok && result.draft[0].connections).toEqual([m('I0=A3:O2')]);
+  });
+
+  it('takes an occupied module input away from another filter', () => {
+    const other = lamp('O0=A5:I1', { key: 'other', id: 'Other' });
+    const result = connect([lamp(''), other], 'lamp', m('O0=A5:I1'));
+    expect(result.ok && result.replaced).toBe(1);
+    expect(result.ok && result.draft[1].connections).toEqual([]);
+  });
+
+  it('lets one module output feed several filters', () => {
+    const other = lamp('I0=A3:O1', { key: 'other', id: 'Other' });
+    const result = connect([lamp(''), other], 'lamp', m('I0=A3:O1'));
+    expect(result.ok && result.replaced).toBe(0);
+    expect(result.ok && result.draft[1].connections).toHaveLength(1);
+  });
+
+  it('is a no-op for an existing wire', () => {
+    const draft = [lamp('I0=A3:O1')];
+    const result = connect(draft, 'lamp', m('I0=A3:O1'));
+    expect(result.ok && result.draft).toBe(draft);
+  });
+
+  it('caps a filter at 8 connections', () => {
+    const full = lamp(Array.from({ length: 8 }, (_, i) => `O0=A5:I${i}`).join(','));
+    const result = connect([full], 'lamp', m('I0=A3:O0'));
+    expect(result.ok).toBe(false);
+  });
+});
+
+describe('changeType', () => {
+  it('drops wires whose pin is gone or changed value type', () => {
+    const result = changeType(lamp('I0=A3:O1,O0=A5:I1,I1=A5:O1,O1=A5:I2'), TYPES[1], TYPES[0]);
+    expect(result.filter.type).toBe('Dimmer');
+    // I0 and O1 survive; O0 became a dimmer level, I1 does not exist on a dimmer
+    expect(result.filter.connections).toEqual([m('I0=A3:O1'), m('O1=A5:I2')]);
+    expect(result.dropped).toBe(2);
+  });
+});
+
+describe('computeChanges', () => {
+  const onDevice = [device('Lamp bureau', 'Light', 'I0=A3:O1,O0=A5:I1,I1=A5:O1'), device('Wouter', 'Light', 'I0=A3:O0')];
+
+  it('sees nothing when the draft matches, even in another order', () => {
+    const draft = draftFromDevice(onDevice);
+    draft[0].connections = [...draft[0].connections].reverse();
+    expect(computeChanges(onDevice, draft)).toEqual([]);
+  });
+
+  it('sees creations, updates and removals', () => {
+    const draft: DraftFilter[] = [
+      lamp('I0=A3:O2,O0=A5:I1,I1=A5:O1', { id: 'Lamp keuken' }),
+      { key: 'new', id: 'Hall', type: 'Light', connections: [m('I0=A3:O3')] },
+    ];
+    const changes = computeChanges(onDevice, draft);
+    expect(changes.map((c) => c.kind)).toEqual(['update', 'create', 'remove']);
+    expect(changes[0].kind === 'update' && changes[0].details).toEqual(['renamed from "Lamp bureau"', '+1 wire', '−1 wire']);
+    expect(changes[2].kind === 'remove' && changes[2].original.id).toBe('Wouter');
+  });
+
+  it('marks only new wires as unapplied', () => {
+    const filter = lamp('I0=A3:O1,I0=A3:O7');
+    expect(isMappingApplied(onDevice, filter, m('I0=A3:O1'))).toBe(true);
+    expect(isMappingApplied(onDevice, filter, m('I0=A3:O7'))).toBe(false);
+  });
+});
+
+describe('validateDraft', () => {
+  const validate = (draft: DraftFilter[]) => validateDraft({ draft, modules: MODULES, filterTypes: TYPES });
+
+  it('accepts a valid filter', () => {
+    expect(validate([lamp()]).size).toBe(0);
+  });
+
+  it('wants a name, a unique one and at least one wire', () => {
+    const problems = validate([lamp('', { key: 'a', id: 'Same' }), lamp('I0=A3:O1', { key: 'b', id: 'Same' }), lamp('I0=A3:O1', { key: 'c', id: ' ' })]);
+    expect(problems.get('a')).toEqual(expect.arrayContaining([expect.stringMatching(/also named/), expect.stringMatching(/at least one pin/)]));
+    expect(problems.get('b')).toEqual([expect.stringMatching(/also named/)]);
+    expect(problems.get('c')).toBeDefined();
+  });
+
+  it('flags wires to modules that are gone', () => {
+    expect(validate([lamp('I0=A9:O1')]).get('lamp')).toEqual([expect.stringMatching(/A9, which is gone/)]);
+  });
+});
+
+describe('helpers', () => {
+  it('validates ids the INI format can carry', () => {
+    expect(validateId('Lamp bureau')).toBeNull();
+    expect(validateId('a=b')).not.toBeNull();
+    expect(validateId('[x]')).not.toBeNull();
+    expect(validateId(' padded')).not.toBeNull();
+  });
+
+  it('round-trips edge ids, also for keys and names with odd characters', () => {
+    const mapping = m('O1=A12:I3');
+    expect(parseEdgeId(edgeId('k1x', mapping))).toEqual({ filterKey: 'k1x', mapping });
+  });
+
+  it('suggests the next free name', () => {
+    expect(suggestId('Light', [lamp('', { id: 'Light 1' })])).toBe('Light 2');
+  });
+});
+
+describe('pin names', () => {
+  const named: ModuleInfo[] = MODULES.map((module) =>
+    module.address === 4 ? { ...module, inputs: module.inputs.map((p) => (p.index === 1 ? { ...p, name: 'Kitchen' } : p)) } : module,
+  );
+  const I = (index: number) => ({ direction: 'I' as const, index });
+
+  it('validates like the firmware', () => {
+    expect(validatePinName('Living')).toBeNull();
+    expect(validatePinName('')).toBeNull();
+    expect(validatePinName('Kitchen, left')).not.toBeNull();
+    expect(validatePinName(' Living')).not.toBeNull();
+    expect(validatePinName('x'.repeat(33))).not.toBeNull();
+    expect(validatePinName('a\tb')).not.toBeNull();
+  });
+
+  it('keeps only names that differ from the controller', () => {
+    let names = setPinName({}, named, 4, I(0), 'Living');
+    names = setPinName(names, named, 4, I(1), 'Kitchen'); // Unchanged
+    names = setPinName(names, named, 4, I(2), '');         // Already unnamed
+    expect(names).toEqual({ '4:I0': 'Living' });
+    expect(setPinName(names, named, 4, I(0), '')).toEqual({});
+  });
+
+  it('applies the draft to the modules', () => {
+    const modules = applyPinNames(named, { '4:I0': 'Living', '4:I1': '' });
+    const dimmer = modules.find((m) => m.address === 4)!;
+    expect(dimmer.inputs[0].name).toBe('Living');
+    expect(dimmer.inputs[1].name).toBe('');
+    expect(applyPinNames(named, {})).toBe(named);
+  });
+
+  it('lists the renames per module', () => {
+    const changes = computeModuleChanges(named, { '4:I0': 'Living', '4:I1': '', '3:O0': 'Hall' });
+    expect(changes).toEqual([
+      { kind: 'module', address: 3, moduleType: 'PushButton', renames: [{ pin: { direction: 'O', index: 0 }, from: '', to: 'Hall' }] },
+      {
+        kind: 'module',
+        address: 4,
+        moduleType: 'Dimmer',
+        renames: [
+          { pin: I(0), from: '', to: 'Living' },
+          { pin: I(1), from: 'Kitchen', to: '' },
+        ],
+      },
+    ]);
+  });
+
+  it('prunes names the controller now has and pins that are gone', () => {
+    expect(prunePinNames({ '4:I1': 'Kitchen', '4:I0': 'Living', '9:I0': 'Gone', '4:I99': 'Nope' }, named)).toEqual({ '4:I0': 'Living' });
+  });
+});
+
+describe('layout', () => {
+  it('interleaves channel pins, input first', () => {
+    const order = orderModulePins(MODULES[2]).slice(0, 4).map((p) => `${p.direction}${p.index}`);
+    expect(order).toEqual(['I0', 'O0', 'I1', 'O1']);
+  });
+
+  it('puts sources left, driven modules right and filters in between', () => {
+    const positions = autoLayout(MODULES, [lamp()], TYPES);
+    expect(positions['m:3'].x).toBeLessThan(positions['f:lamp'].x);
+    expect(positions['f:lamp'].x).toBeLessThan(positions['m:5'].x);
+    expect(positions['m:4'].x).toBe(positions['m:5'].x);
+  });
+
+  it('does not overlap nodes in a column', () => {
+    const positions = autoLayout(MODULES, [], TYPES);
+    expect(positions['m:5'].y).toBeGreaterThan(positions['m:4'].y);
+  });
+});

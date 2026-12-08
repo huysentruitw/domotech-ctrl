@@ -1,0 +1,214 @@
+import { getValue, parseIni, type IniSection } from './ini';
+
+export type Direction = 'I' | 'O';
+export type ValueType = 'DigitalValue' | 'DimmerControlValue' | 'TemperatureValue' | (string & {});
+
+export interface PinRef {
+  direction: Direction;
+  index: number;
+}
+
+export interface PinDef extends PinRef {
+  name: string;
+  valueType: ValueType;
+}
+
+export interface FilterTypeDef {
+  type: string;
+  inputs: PinDef[];
+  outputs: PinDef[];
+}
+
+export interface ModuleInfo {
+  id: string;
+  type: string;
+  address: number;
+  inputs: PinDef[];
+  outputs: PinDef[];
+}
+
+/** "I0=A13:O3": filter pin I0 to output 3 of module 13 */
+export interface Mapping {
+  local: PinRef;
+  address: number;
+  remote: PinRef;
+}
+
+export interface FilterConfig {
+  id: string;
+  type: string;
+  connections: Mapping[];
+}
+
+export interface DeviceInfo {
+  title?: string;
+  version?: string;
+  freeMemory?: number;
+  rssi?: number;
+  quality?: number;
+  mqtt?: string;
+  mqttConnected?: boolean;
+  time?: string;
+  raw: string;
+}
+
+// TryParseConnections<8> in the firmware
+export const MAX_MAPPINGS_PER_FILTER = 8;
+
+export const pinKey = (pin: PinRef): string => `${pin.direction}${pin.index}`;
+
+export function parsePinKey(key: string): PinRef | null {
+  const match = /^([IO])(\d+)$/.exec(key.trim());
+  return match ? { direction: match[1] as Direction, index: Number(match[2]) } : null;
+}
+
+export function samePin(a: PinRef, b: PinRef): boolean {
+  return a.direction === b.direction && a.index === b.index;
+}
+
+export function sameMapping(a: Mapping, b: Mapping): boolean {
+  return samePin(a.local, b.local) && a.address === b.address && samePin(a.remote, b.remote);
+}
+
+export function formatMapping(mapping: Mapping): string {
+  return `${pinKey(mapping.local)}=A${mapping.address}:${pinKey(mapping.remote)}`;
+}
+
+export function formatConnections(mappings: Mapping[]): string {
+  return mappings.map(formatMapping).join(',');
+}
+
+export function parseConnections(text: string): Mapping[] | null {
+  if (text.trim() === '') return [];
+
+  const mappings: Mapping[] = [];
+  for (const part of text.split(',')) {
+    const match = /^\s*([IO])(\d+)\s*=\s*A(\d+)\s*:\s*([IO])(\d+)\s*$/.exec(part);
+    if (!match) return null;
+
+    mappings.push({
+      local: { direction: match[1] as Direction, index: Number(match[2]) },
+      address: Number(match[3]),
+      remote: { direction: match[4] as Direction, index: Number(match[5]) },
+    });
+  }
+
+  return mappings;
+}
+
+function parsePins(section: IniSection): { inputs: PinDef[]; outputs: PinDef[] } {
+  const inputs: PinDef[] = [];
+  const outputs: PinDef[] = [];
+
+  for (const [key, value] of section.entries) {
+    const match = /^(Input|Output)\.(\d+)$/.exec(key);
+    if (!match) continue;
+
+    const separator = value.lastIndexOf(',');
+    const pin: PinDef = {
+      direction: match[1] === 'Input' ? 'I' : 'O',
+      index: Number(match[2]),
+      name: separator >= 0 ? value.slice(0, separator).trim() : '',
+      valueType: separator >= 0 ? value.slice(separator + 1).trim() : value.trim(),
+    };
+    (pin.direction === 'I' ? inputs : outputs).push(pin);
+  }
+
+  const byIndex = (a: PinDef, b: PinDef) => a.index - b.index;
+  return { inputs: inputs.sort(byIndex), outputs: outputs.sort(byIndex) };
+}
+
+/** GET /known-filters */
+export function parseKnownFilters(text: string): FilterTypeDef[] {
+  return parseIni(text)
+    .filter((section) => section.name === 'Filter')
+    .flatMap((section) => {
+      const type = getValue(section, 'Type');
+      return type ? [{ type, ...parsePins(section) }] : [];
+    });
+}
+
+/** GET /configuration/modules */
+export function parseModuleDescriptors(text: string): ModuleInfo[] {
+  return parseIni(text)
+    .filter((section) => section.name === 'Module')
+    .flatMap((section) => {
+      const address = Number(getValue(section, 'Address'));
+      const type = getValue(section, 'Type');
+      if (!type || !Number.isInteger(address)) return [];
+      return [{ id: getValue(section, 'Id') ?? `A${address}`, type, address, ...parsePins(section) }];
+    })
+    .sort((a, b) => a.address - b.address);
+}
+
+/** Filter.ini; skips incomplete sections, like the firmware */
+export function parseFiltersFile(text: string): FilterConfig[] {
+  return parseIni(text)
+    .filter((section) => section.name === 'Filter')
+    .flatMap((section) => {
+      const id = getValue(section, 'Id');
+      const type = getValue(section, 'Type');
+      const connections = parseConnections(getValue(section, 'Connections') ?? '');
+      if (!id || !type || !connections || connections.length === 0) return [];
+      return [{ id, type, connections }];
+    });
+}
+
+export function filterToIni(filter: FilterConfig): IniSection {
+  return {
+    name: 'Filter',
+    entries: [
+      ['Id', filter.id],
+      ['Type', filter.type],
+      ['Connections', formatConnections(filter.connections)],
+    ],
+  };
+}
+
+export function pinNamesToIni(names: Array<{ pin: PinRef; name: string }>): IniSection {
+  return {
+    name: 'Module',
+    entries: names.map(({ pin, name }) => [`${pin.direction === 'I' ? 'Input' : 'Output'}.${pin.index}`, name]),
+  };
+}
+
+/** GET / */
+export function parseDeviceInfo(text: string): DeviceInfo {
+  const info: DeviceInfo = { raw: text };
+  const lines = text.split(/\r?\n/);
+  info.title = lines.find((line) => line.trim() !== '' && !line.includes(':'))?.trim();
+
+  for (const line of lines) {
+    const separator = line.indexOf(':');
+    if (separator < 0) continue;
+
+    const key = line.slice(0, separator).trim().toLowerCase();
+    const value = line.slice(separator + 1).trim();
+
+    if (key === 'version') info.version = value;
+    else if (key === 'free memory') info.freeMemory = Number.parseInt(value, 10);
+    else if (key === 'current time') info.time = value;
+    else if (key === 'mqtt') {
+      info.mqtt = value;
+      info.mqttConnected = /^connected\b/i.test(value);
+    } else if (key === 'wifi rssi') {
+      const match = /(-?\d+)\s*dBm.*?quality:\s*(\d+)\s*%/i.exec(value);
+      if (match) {
+        info.rssi = Number(match[1]);
+        info.quality = Number(match[2]);
+      }
+    }
+  }
+
+  return info;
+}
+
+export function parseDetectedModules(text: string): number | null {
+  const match = /Found\s+(\d+)/i.exec(text);
+  return match ? Number(match[1]) : null;
+}
+
+export function parseCreatedFilters(text: string): number | null {
+  const match = /Created\s+(\d+)/i.exec(text);
+  return match ? Number(match[1]) : null;
+}

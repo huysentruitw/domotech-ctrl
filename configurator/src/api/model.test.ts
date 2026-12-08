@@ -1,0 +1,172 @@
+import { describe, expect, it } from 'vitest';
+
+import { parseIni, writeIni } from './ini';
+import {
+  filterToIni,
+  formatConnections,
+  parseConnections,
+  parseCreatedFilters,
+  parseDetectedModules,
+  parseDeviceInfo,
+  parseFiltersFile,
+  parseKnownFilters,
+  parseModuleDescriptors,
+  pinNamesToIni,
+} from './model';
+
+// Captured from the controller
+const KNOWN_FILTERS = `[Filter]
+Type=Switch
+Input.0=Toggle,DigitalValue
+Input.1=Feedback,DigitalValue
+Output.0=Control,DigitalValue
+Output.1=Feedback,DigitalValue
+
+[Filter]
+Type=Dimmer
+Input.0=Toggle,DigitalValue
+Output.0=Control,DimmerControlValue
+Output.1=Feedback,DigitalValue
+
+[Filter]
+Type=Climate
+`;
+
+const INFO = `Domotech CTRL
+
+Version: 1.0
+Free memory: 176856 bytes
+Wifi RSSI: -77dBm, quality: 46%
+MQTT: connected for 25m 25s
+Current time: 2026-12-08 19:33:07`;
+
+describe('ini', () => {
+  it('keeps repeated sections in order and splits on the first =', () => {
+    const sections = parseIni('[Filter]\nId=Lamp bureau\nConnections=I0=A3:O1\n\n[Filter]\nId=Other\n');
+    expect(sections).toEqual([
+      { name: 'Filter', entries: [['Id', 'Lamp bureau'], ['Connections', 'I0=A3:O1']] },
+      { name: 'Filter', entries: [['Id', 'Other']] },
+    ]);
+  });
+
+  it('ignores comments, blank lines, CRLF and keys outside a section', () => {
+    expect(parseIni('orphan=1\r\n; comment\r\n[A]\r\nk = v \r\n')).toEqual([{ name: 'A', entries: [['k', 'v']] }]);
+  });
+
+  it('writes what the firmware writes', () => {
+    expect(writeIni([{ name: 'Filter', entries: [['Id', 'x'], ['Type', 'Light']] }])).toBe('[Filter]\nId=x\nType=Light\n');
+  });
+});
+
+describe('connections', () => {
+  it('parses the firmware grammar', () => {
+    expect(parseConnections('I0=A13:O3,O0=A12:I1')).toEqual([
+      { local: { direction: 'I', index: 0 }, address: 13, remote: { direction: 'O', index: 3 } },
+      { local: { direction: 'O', index: 0 }, address: 12, remote: { direction: 'I', index: 1 } },
+    ]);
+  });
+
+  it('round-trips', () => {
+    const text = 'I0=A3:O0,O0=A5:I0,I1=A5:O0';
+    expect(formatConnections(parseConnections(text)!)).toBe(text);
+  });
+
+  it('tolerates spaces like the firmware parser', () => {
+    expect(parseConnections(' I0 = A3 : O1 ')).toHaveLength(1);
+  });
+
+  it('rejects malformed input', () => {
+    expect(parseConnections('I0=3:O1')).toBeNull();
+    expect(parseConnections('X0=A3:O1')).toBeNull();
+    expect(parseConnections('I0=A3:O1,')).toBeNull();
+  });
+
+  it('treats empty as no connections', () => {
+    expect(parseConnections('')).toEqual([]);
+  });
+});
+
+describe('known filters', () => {
+  it('parses pins with names and value types', () => {
+    const types = parseKnownFilters(KNOWN_FILTERS);
+    expect(types.map((t) => t.type)).toEqual(['Switch', 'Dimmer', 'Climate']);
+    expect(types[1].outputs).toEqual([
+      { direction: 'O', index: 0, name: 'Control', valueType: 'DimmerControlValue' },
+      { direction: 'O', index: 1, name: 'Feedback', valueType: 'DigitalValue' },
+    ]);
+    expect(types[2]).toEqual({ type: 'Climate', inputs: [], outputs: [] });
+  });
+});
+
+describe('modules', () => {
+  it('parses descriptors with unnamed pins', () => {
+    const modules = parseModuleDescriptors(
+      '[Module]\nId=A5\nType=Teleruptor\nAddress=5\nInput.0=,DigitalValue\nOutput.0=,DigitalValue\n\n[Module]\nId=A3\nType=PushButton\nAddress=3\nOutput.0=,DigitalValue\n',
+    );
+    expect(modules.map((m) => m.address)).toEqual([3, 5]);
+    expect(modules[1].inputs).toEqual([{ direction: 'I', index: 0, name: '', valueType: 'DigitalValue' }]);
+  });
+});
+
+describe('module pin names', () => {
+  it('reads names from the descriptor', () => {
+    const [dimmer] = parseModuleDescriptors('[Module]\nId=A4\nType=Dimmer\nAddress=4\nInput.0=Living,DimmerControlValue\nInput.1=,DimmerControlValue\n');
+    expect(dimmer.inputs.map((p) => p.name)).toEqual(['Living', '']);
+  });
+
+  it('writes the update-module body, with an empty value to clear', () => {
+    const body = writeIni([pinNamesToIni([
+      { pin: { direction: 'I', index: 0 }, name: 'Living' },
+      { pin: { direction: 'O', index: 3 }, name: '' },
+    ])]);
+    expect(body).toBe('[Module]\nInput.0=Living\nOutput.3=\n');
+  });
+});
+
+describe('filters file', () => {
+  it('skips sections the firmware would skip', () => {
+    const filters = parseFiltersFile(
+      '[Filter]\nId=Wouter\nType=Switch\nConnections=I0=A3:O0\n\n[Filter]\nId=NoConnections\nType=Light\nConnections=\n\n[Filter]\nType=Light\nConnections=I0=A3:O1\n',
+    );
+    expect(filters.map((f) => f.id)).toEqual(['Wouter']);
+  });
+
+  it('serializes a filter for the create and update endpoints', () => {
+    const [filter] = parseFiltersFile('[Filter]\nId=Lamp bureau\nType=Light\nConnections=I0=A3:O1,O0=A5:I1\n');
+    expect(writeIni([filterToIni(filter)])).toBe('[Filter]\nId=Lamp bureau\nType=Light\nConnections=I0=A3:O1,O0=A5:I1\n');
+  });
+
+  it('reads an empty file as no filters', () => {
+    expect(parseFiltersFile('')).toEqual([]);
+  });
+});
+
+describe('device info', () => {
+  it('parses every line', () => {
+    expect(parseDeviceInfo(INFO)).toEqual({
+      raw: INFO,
+      title: 'Domotech CTRL',
+      version: '1.0',
+      freeMemory: 176856,
+      rssi: -77,
+      quality: 46,
+      mqtt: 'connected for 25m 25s',
+      mqttConnected: true,
+      time: '2026-12-08 19:33:07',
+    });
+  });
+
+  it('copes with missing Wi-Fi and a disconnected MQTT', () => {
+    const info = parseDeviceInfo('Domotech CTRL\n\nVersion: 1.1\nMQTT: disconnected for 3s\n');
+    expect(info.rssi).toBeUndefined();
+    expect(info.mqttConnected).toBe(false);
+  });
+});
+
+describe('operation results', () => {
+  it('reads the counts', () => {
+    expect(parseDetectedModules('Found 3 new module(s)')).toBe(3);
+    expect(parseCreatedFilters('Created 0 filter(s)')).toBe(0);
+    expect(parseCreatedFilters('???')).toBeNull();
+  });
+});

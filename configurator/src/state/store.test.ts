@@ -1,0 +1,214 @@
+// The store against the mock controller: loading, editing on the canvas and applying, end to end except for HTTP.
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { createMockController, type MockController } from '../../mock/controller.mjs';
+import { computeChanges, filterNodeId, moduleNodeId } from '../domain/draft';
+
+const device = vi.hoisted(() => ({ controller: null as MockController | null, requests: [] as string[] }));
+
+vi.mock('../api/transport', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../api/transport')>();
+  const deviceRequest = async (_host: string, path: string, request: { method?: string; body?: string } = {}) => {
+    const method = request.method ?? 'GET';
+    device.requests.push(`${method} ${path}`);
+    const [status, text] = device.controller!.handle(method, path, request.body ?? '');
+    return { status, ok: status >= 200 && status < 300, text };
+  };
+  return {
+    ...actual,
+    deviceRequest,
+    deviceCall: async (host: string, path: string, request?: { method?: string; body?: string }) => {
+      const response = await deviceRequest(host, path, request);
+      if (!response.ok) throw new actual.DeviceError(response.text, response.status);
+      return response.text;
+    },
+  };
+});
+
+const { useStore } = await import('./store');
+const state = () => useStore.getState();
+const filterKey = (id: string) => state().draft.find((f) => f.id === id)!.key;
+const pendingChanges = () => computeChanges(state().deviceFilters, state().draft);
+const deviceFilter = (id: string) => device.controller!.filters.find((f) => f.id === id);
+
+/** Draws a wire like React Flow reports it: from an output handle to an input handle */
+function wire(from: [node: string, pin: string], to: [node: string, pin: string]) {
+  state().connect({ source: from[0], sourceHandle: from[1], target: to[0], targetHandle: to[1] });
+}
+
+beforeEach(async () => {
+  device.controller = createMockController();
+  device.requests = [];
+  await state().load();
+});
+
+describe('load', () => {
+  it('builds a node per module and filter, and a clean draft', () => {
+    expect(state().connection).toBe('ready');
+    expect(state().nodes.filter((n) => n.type === 'module')).toHaveLength(5);
+    expect(state().draft.map((f) => f.id)).toEqual(['Lamp bureau', 'Spots living', 'Garden']);
+    expect(pendingChanges()).toEqual([]);
+  });
+
+  it('reports an unreachable controller', async () => {
+    const controller = device.controller!;
+    device.controller = { ...controller, handle: () => [500, 'Boom'] } as MockController;
+    await state().load();
+    expect(state().connection).toBe('error');
+    expect(state().loadError).toBe('Boom');
+    device.controller = controller;
+  });
+});
+
+describe('apply', () => {
+  it('creates, updates and removes', async () => {
+    // A new passthrough from button 4 to teleruptor 3
+    state().addFilter('DigitalPassthrough', { x: 0, y: 0 });
+    const passthrough = state().draft.at(-1)!;
+    wire([moduleNodeId(3), 'O3'], [filterNodeId(passthrough.key), 'I0']);
+    wire([filterNodeId(passthrough.key), 'O0'], [moduleNodeId(5), 'I2']);
+    state().renameFilter(passthrough.key, 'Hall');
+
+    // Lamp bureau moves to button 5, Garden goes
+    wire([moduleNodeId(3), 'O4'], [filterNodeId(filterKey('Lamp bureau')), 'I0']);
+    state().removeFilter(filterKey('Garden'));
+
+    expect(pendingChanges().map((c) => c.kind).sort()).toEqual(['create', 'remove', 'update']);
+    await state().applyChanges();
+
+    expect(state().applyErrors).toEqual({});
+    expect(pendingChanges()).toEqual([]);
+    expect(deviceFilter('Hall')).toEqual({ id: 'Hall', type: 'DigitalPassthrough', connections: 'I0=A3:O3,O0=A5:I2' });
+    expect(deviceFilter('Lamp bureau')?.connections).toBe('O0=A5:I0,I1=A5:O0,I0=A3:O4');
+    expect(deviceFilter('Garden')).toBeUndefined();
+
+    // Removals go first, so they free pins for the rest
+    const posts = device.requests.filter((r) => r.startsWith('POST'));
+    expect(posts[0]).toBe('POST /configuration/remove-filter?id=Garden');
+    expect(posts).toContain('POST /configuration/update-filter?id=Lamp%20bureau');
+  });
+
+  it('applies a rename through the update endpoint', async () => {
+    state().renameFilter(filterKey('Spots living'), 'Spots keuken');
+    await state().applyChanges();
+
+    expect(deviceFilter('Spots living')).toBeUndefined();
+    expect(deviceFilter('Spots keuken')?.type).toBe('Dimmer');
+    expect(pendingChanges()).toEqual([]);
+  });
+
+  it('retries changes that depend on each other', async () => {
+    // Teleruptor input 2 moves from Garden to Lamp bureau: the device only accepts Lamp bureau's update once Garden's
+    // has freed the pin, but Lamp bureau comes first in the draft
+    wire([filterNodeId(filterKey('Lamp bureau')), 'O1'], [moduleNodeId(5), 'I1']);
+    expect(state().draft.find((f) => f.id === 'Garden')!.connections).toHaveLength(2);
+
+    await state().applyChanges();
+
+    expect(state().applyErrors).toEqual({});
+    expect(deviceFilter('Lamp bureau')?.connections).toContain('O1=A5:I1');
+    expect(deviceFilter('Garden')?.connections).not.toContain('A5:I1');
+  });
+
+  it('keeps what failed, with the reason, and applies the rest', async () => {
+    // Someone else grabs teleruptor input 8 behind our back
+    device.controller!.handle('POST', '/configuration/filter', '[Filter]\nId=Intruder\nType=DigitalPassthrough\nConnections=I0=A3:O7,O0=A5:I7\n');
+
+    state().addFilter('DigitalPassthrough', { x: 0, y: 0 });
+    const doomed = state().draft.at(-1)!;
+    wire([moduleNodeId(3), 'O6'], [filterNodeId(doomed.key), 'I0']);
+    wire([filterNodeId(doomed.key), 'O0'], [moduleNodeId(5), 'I7']);
+    state().renameFilter(filterKey('Garden'), 'Tuin');
+
+    await state().applyChanges();
+
+    expect(deviceFilter('Tuin')).toBeDefined();
+    expect(state().applyErrors[doomed.key]).toMatch(/refused/);
+    // The refused filter is still in the draft, still pending; the intruder shows up as a removal
+    expect(pendingChanges().map((c) => c.kind).sort()).toEqual(['create', 'remove']);
+  });
+
+  it('refuses to apply an invalid draft', async () => {
+    state().addFilter('Light', { x: 0, y: 0 }); // No wires
+    await state().applyChanges();
+    expect(device.requests.filter((r) => r.startsWith('POST'))).toEqual([]);
+  });
+});
+
+describe('pin names', () => {
+  const I = (index: number) => ({ direction: 'I' as const, index });
+  const dimmerPin = (index: number) => state().modules.find((m) => m.address === 4)!.inputs[index];
+
+  it('names, renames and unnames pins on Apply', async () => {
+    state().renameModulePin(4, I(0), '');          // Was "Living"
+    state().renameModulePin(4, I(1), 'Kitchen');
+    state().renameModulePin(3, { direction: 'O', index: 5 }, 'Garage');
+    expect(dimmerPin(1).name).toBe(''); // Nothing sent yet
+
+    await state().applyChanges();
+
+    expect(state().applyErrors).toEqual({});
+    expect(dimmerPin(0).name).toBe('');
+    expect(dimmerPin(1).name).toBe('Kitchen');
+    expect(state().pinNames).toEqual({});
+    expect(device.requests).toContain('POST /configuration/update-module?address=4');
+    // Pin names go before the filter changes
+    expect(device.controller!.handle('GET', '/files/Modules.ini')[1]).toContain('Input.1=Kitchen');
+  });
+
+  it('refuses names the controller cannot store', () => {
+    expect(state().renameModulePin(4, I(1), 'Kitchen, left')).toBe(false);
+    expect(state().pinNames).toEqual({});
+  });
+
+  it('forgets a rename that is set back', () => {
+    state().renameModulePin(4, I(0), 'Dining');
+    state().renameModulePin(4, I(0), 'Living');
+    expect(state().pinNames).toEqual({});
+  });
+
+  it('discards renames with the other changes', async () => {
+    state().renameModulePin(4, I(1), 'Kitchen');
+    await state().discardChanges();
+    expect(state().pinNames).toEqual({});
+  });
+
+  it('keeps a rename the controller refused, with the reason', async () => {
+    const controller = device.controller!;
+    device.controller = {
+      ...controller,
+      handle: (method, path, body) => (path.startsWith('/configuration/update-module') ? [500, 'Failed to update the modules file'] : controller.handle(method, path, body)),
+    } as MockController;
+
+    state().renameModulePin(4, I(1), 'Kitchen');
+    await state().applyChanges();
+
+    expect(state().pinNames).toEqual({ '4:I1': 'Kitchen' });
+    expect(state().applyErrors['module:4']).toBe('Failed to update the modules file');
+    device.controller = controller;
+  });
+});
+
+describe('editing', () => {
+  it('discards back to the controller state', async () => {
+    state().removeFilter(filterKey('Garden'));
+    state().addFilter('Light', { x: 0, y: 0 });
+    await state().discardChanges();
+    expect(pendingChanges()).toEqual([]);
+    expect(state().nodes.filter((n) => n.type === 'filter')).toHaveLength(3);
+  });
+
+  it('changing the type keeps the wires that still fit', () => {
+    state().changeFilterType(filterKey('Lamp bureau'), 'Switch');
+    expect(state().draft.find((f) => f.id === 'Lamp bureau')).toMatchObject({ type: 'Switch' });
+    expect(state().draft.find((f) => f.id === 'Lamp bureau')!.connections).toHaveLength(3);
+  });
+
+  it('deleting a filter node removes the filter', () => {
+    const key = filterKey('Garden');
+    const changes = { getByType: (type: string) => (type === 'remove' ? [{ type: 'remove', id: filterNodeId(key) }] : []), applyTo: (nodes: unknown[]) => nodes };
+    state().onNodesChange(changes as never);
+    expect(state().draft.some((f) => f.key === key)).toBe(false);
+  });
+});

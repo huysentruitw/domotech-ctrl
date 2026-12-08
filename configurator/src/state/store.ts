@@ -1,0 +1,602 @@
+import type { EdgeChangeset, Node, NodeChangeset } from '@xyflow/react';
+import { create } from 'zustand';
+
+import { DeviceClient } from '../api/device';
+import type { DeviceInfo, FilterConfig, FilterTypeDef, Mapping, ModuleInfo, PinRef } from '../api/model';
+import {
+  changeType,
+  computeChanges,
+  computeModuleChanges,
+  connect,
+  disconnect,
+  draftFromDevice,
+  filterNodeId,
+  moduleNodeId,
+  newKey,
+  parseEdgeId,
+  parseNodeId,
+  prunePinNames,
+  resolveConnection,
+  setPinName,
+  suggestId,
+  toFilterConfig,
+  validateDraft,
+  validatePinName,
+  type Change,
+  type ConnectionRequest,
+  type DraftFilter,
+  type PinNameDraft,
+} from '../domain/draft';
+import { autoLayout, type XY } from '../domain/layout';
+import { loadLayout, loadSetting, saveLayout, saveSetting } from './persistence';
+
+export type ModuleNode = Node<{ address: number }, 'module'>;
+export type FilterNode = Node<{ key: string }, 'filter'>;
+export type AppNode = ModuleNode | FilterNode;
+
+export type Theme = 'system' | 'light' | 'dark';
+
+export interface Toast {
+  id: number;
+  kind: 'success' | 'error' | 'info';
+  message: string;
+}
+
+export interface ConfirmRequest {
+  title: string;
+  body: string;
+  confirmLabel: string;
+  danger?: boolean;
+  typeToConfirm?: string;
+  resolve: (confirmed: boolean) => void;
+}
+
+export interface ApplyProgress {
+  done: number;
+  total: number;
+  current?: string;
+}
+
+interface State {
+  host: string;
+  connection: 'idle' | 'loading' | 'ready' | 'error';
+  loadError?: string;
+
+  info?: DeviceInfo;
+  infoAt?: number;
+  online: boolean | null;
+
+  filterTypes: FilterTypeDef[];
+  modules: ModuleInfo[];
+  deviceFilters: FilterConfig[];
+
+  draft: DraftFilter[];
+  pinNames: PinNameDraft;
+  nodes: AppNode[];
+  selectedEdgeIds: string[];
+
+  busy: string | null;
+  applyProgress?: ApplyProgress;
+  applyErrors: Record<string, string>;
+
+  toasts: Toast[];
+  confirmRequest: ConfirmRequest | null;
+  devicePanelOpen: boolean;
+  theme: Theme;
+}
+
+interface Actions {
+  setHost(host: string): void;
+  load(options?: { keepDraft?: boolean }): Promise<void>;
+  refreshInfo(): Promise<void>;
+
+  onNodesChange(changes: NodeChangeset<AppNode>): void;
+  onEdgesChange(changes: EdgeChangeset): void;
+  connect(connection: ConnectionRequest): void;
+  explainRejectedConnection(connection: ConnectionRequest): void;
+
+  addFilter(type: string, position: XY): void;
+  renameFilter(key: string, id: string): void;
+  changeFilterType(key: string, type: string): void;
+  removeFilter(key: string): void;
+  removeMapping(key: string, mapping: Mapping): void;
+  renameModulePin(address: number, pin: PinRef, name: string): boolean;
+  select(nodeId: string | null): void;
+
+  discardChanges(): Promise<void>;
+  applyChanges(): Promise<void>;
+
+  detectModules(): Promise<void>;
+  forgetModule(address: number): Promise<void>;
+  forgetEverything(): Promise<void>;
+  factoryReset(): Promise<void>;
+
+  tidyUp(): void;
+  toast(kind: Toast['kind'], message: string): void;
+  dismissToast(id: number): void;
+  ask(request: Omit<ConfirmRequest, 'resolve'>): Promise<boolean>;
+  setDevicePanelOpen(open: boolean): void;
+  setTheme(theme: Theme): void;
+}
+
+export type Store = State & Actions;
+
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+export function changeKey(change: Change): string {
+  switch (change.kind) {
+    case 'module': return `module:${change.address}`;
+    case 'remove': return `remove:${change.original.id}`;
+    default: return change.filter.key;
+  }
+}
+
+function buildNodes(previous: AppNode[], modules: ModuleInfo[], draft: DraftFilter[], filterTypes: FilterTypeDef[], saved: Record<string, XY>): AppNode[] {
+  const byId = new Map(previous.map((node) => [node.id, node]));
+  let layout: Record<string, XY> | null = null;
+  const fallback = (id: string): XY => (layout ??= autoLayout(modules, draft, filterTypes))[id] ?? { x: 0, y: 0 };
+
+  const moduleNodes: AppNode[] = modules.map((module) => {
+    const id = moduleNodeId(module.address);
+    const existing = byId.get(id);
+    return {
+      ...existing,
+      id,
+      type: 'module',
+      position: existing?.position ?? saved[`module:${module.address}`] ?? fallback(id),
+      data: { address: module.address },
+      deletable: false,
+    } as ModuleNode;
+  });
+
+  const filterNodes: AppNode[] = draft.map((filter) => {
+    const id = filterNodeId(filter.key);
+    const existing = byId.get(id);
+    return {
+      ...existing,
+      id,
+      type: 'filter',
+      position: existing?.position ?? saved[`filter:${filter.id}`] ?? fallback(id),
+      data: { key: filter.key },
+      deletable: true,
+    } as FilterNode;
+  });
+
+  return [...moduleNodes, ...filterNodes];
+}
+
+/** Relinks filters that were created but whose response got lost */
+function reconcile(draft: DraftFilter[], device: FilterConfig[]): DraftFilter[] {
+  const linked = new Set(draft.map((f) => f.originalId).filter((id): id is string => id !== undefined));
+  return draft.map((filter) => {
+    if (filter.originalId !== undefined && device.some((d) => d.id === filter.originalId)) return filter;
+    if (!linked.has(filter.id) && device.some((d) => d.id === filter.id)) {
+      linked.add(filter.id);
+      return { ...filter, originalId: filter.id };
+    }
+    return filter.originalId !== undefined ? { ...filter, originalId: undefined } : filter;
+  });
+}
+
+let toastId = 0;
+
+export const useStore = create<Store>()((set, get) => {
+  const client = () => new DeviceClient(get().host);
+
+  const persistLayout = () => {
+    const { nodes, draft, host } = get();
+    const layout: Record<string, XY> = {};
+    for (const node of nodes) {
+      const ref = parseNodeId(node.id);
+      if (ref?.kind === 'module') layout[`module:${ref.address}`] = node.position;
+      if (ref?.kind === 'filter') {
+        const filter = draft.find((f) => f.key === ref.key);
+        if (filter) layout[`filter:${filter.id}`] = node.position;
+      }
+    }
+    saveLayout(host, layout);
+  };
+
+  const setDraft = (draft: DraftFilter[]) => {
+    const { nodes, modules, filterTypes, host } = get();
+    set({ draft, nodes: buildNodes(nodes, modules, draft, filterTypes, loadLayout(host)) });
+  };
+
+  const operate = async (label: string, operation: () => Promise<string | void>, options: { keepDraft?: boolean } = {}) => {
+    if (get().busy) return;
+    set({ busy: label });
+    try {
+      const message = await operation();
+      if (message) get().toast('success', message);
+    } catch (error) {
+      get().toast('error', messageOf(error));
+    } finally {
+      set({ busy: null });
+    }
+    await get().load(options);
+  };
+
+  const confirmDiscard = async (): Promise<boolean> => {
+    const { deviceFilters, draft, modules, pinNames } = get();
+    if (computeChanges(deviceFilters, draft).length === 0 && computeModuleChanges(modules, pinNames).length === 0) return true;
+    return get().ask({
+      title: 'Discard unapplied changes?',
+      body: 'This reloads the configuration from the controller, which drops the changes you have not applied yet.',
+      confirmLabel: 'Discard and continue',
+      danger: true,
+    });
+  };
+
+  return {
+    host: (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('host')) || loadSetting('host', '192.168.1.199'),
+    connection: 'idle',
+    online: null,
+    filterTypes: [],
+    modules: [],
+    deviceFilters: [],
+    draft: [],
+    pinNames: {},
+    nodes: [],
+    selectedEdgeIds: [],
+    busy: null,
+    applyErrors: {},
+    toasts: [],
+    confirmRequest: null,
+    devicePanelOpen: false,
+    theme: loadSetting('theme', 'system') as Theme,
+
+    setHost(host) {
+      const trimmed = host.trim();
+      if (!trimmed || trimmed === get().host) return;
+      saveSetting('host', trimmed);
+      set({ host: trimmed, nodes: [], draft: [], pinNames: {}, modules: [], deviceFilters: [], info: undefined, online: null, applyErrors: {} });
+      void get().load();
+    },
+
+    async load({ keepDraft = false } = {}) {
+      const device = client();
+      set({ connection: 'loading', loadError: undefined });
+
+      try {
+        const filterTypes = await device.getKnownFilters();
+        const modules = await device.getModules();
+        const deviceFilters = await device.getFilters();
+        if (device.host !== get().host) return; // Switched devices meanwhile
+
+        const draft = keepDraft ? reconcile(get().draft, deviceFilters) : draftFromDevice(deviceFilters);
+        set({
+          connection: 'ready',
+          online: true,
+          filterTypes,
+          modules,
+          deviceFilters,
+          draft,
+          pinNames: keepDraft ? prunePinNames(get().pinNames, modules) : {},
+          nodes: buildNodes(keepDraft ? get().nodes : [], modules, draft, filterTypes, loadLayout(device.host)),
+          applyErrors: keepDraft ? get().applyErrors : {},
+        });
+      } catch (error) {
+        if (device.host !== get().host) return;
+        set({ connection: 'error', online: false, loadError: messageOf(error) });
+      }
+
+      void get().refreshInfo();
+    },
+
+    async refreshInfo() {
+      const device = client();
+      try {
+        const info = await device.getInfo();
+        if (device.host === get().host) set({ info, infoAt: Date.now(), online: true });
+      } catch {
+        if (device.host === get().host) set({ online: false });
+      }
+    },
+
+    onNodesChange(changes) {
+      const removed = changes
+        .getByType('remove')
+        .map((change) => parseNodeId(change.id))
+        .filter((ref) => ref?.kind === 'filter') as Array<{ kind: 'filter'; key: string }>;
+
+      const dragEnded = changes.getByType('position').some((change) => change.dragging === false);
+      set({ nodes: changes.applyTo(get().nodes) });
+
+      if (removed.length > 0) {
+        const keys = new Set(removed.map((ref) => ref.key));
+        setDraft(get().draft.filter((f) => !keys.has(f.key)));
+      }
+      if (dragEnded) persistLayout();
+    },
+
+    onEdgesChange(changes) {
+      let { draft, selectedEdgeIds } = get();
+
+      for (const change of changes) {
+        if (change.type === 'select') {
+          selectedEdgeIds = change.selected
+            ? [...new Set([...selectedEdgeIds, change.id])]
+            : selectedEdgeIds.filter((id) => id !== change.id);
+        } else if (change.type === 'remove') {
+          const parsed = parseEdgeId(change.id);
+          if (parsed) draft = disconnect(draft, parsed.filterKey, parsed.mapping);
+          selectedEdgeIds = selectedEdgeIds.filter((id) => id !== change.id);
+        }
+      }
+
+      set({ selectedEdgeIds });
+      if (draft !== get().draft) setDraft(draft);
+    },
+
+    connect(connection) {
+      const { draft, modules, filterTypes } = get();
+      const resolved = resolveConnection(connection, { draft, modules, filterTypes });
+      if (!resolved.ok) {
+        get().toast('error', resolved.reason);
+        return;
+      }
+
+      const result = connect(draft, resolved.filterKey, resolved.mapping);
+      if (!result.ok) {
+        get().toast('error', result.reason);
+        return;
+      }
+
+      if (result.replaced > 0) get().toast('info', 'An input takes one wire: the previous wire was unplugged');
+      setDraft(result.draft);
+    },
+
+    explainRejectedConnection(connection) {
+      const { draft, modules, filterTypes } = get();
+      const resolved = resolveConnection(connection, { draft, modules, filterTypes });
+      if (!resolved.ok) get().toast('error', resolved.reason);
+    },
+
+    addFilter(type, position) {
+      const { draft, nodes } = get();
+      const filter: DraftFilter = { key: newKey(), id: suggestId(type, draft), type, connections: [] };
+      const node: FilterNode = { id: filterNodeId(filter.key), type: 'filter', position, data: { key: filter.key }, deletable: true, selected: true };
+      set({
+        draft: [...draft, filter],
+        nodes: [...nodes.map((n) => (n.selected ? { ...n, selected: false } : n)), node],
+      });
+    },
+
+    renameFilter(key, id) {
+      const { draft, host } = get();
+      const filter = draft.find((f) => f.key === key);
+      if (!filter || filter.id === id) return;
+
+      const layout = loadLayout(host);
+      if (layout[`filter:${filter.id}`]) {
+        layout[`filter:${id}`] = layout[`filter:${filter.id}`];
+        saveLayout(host, layout);
+      }
+      setDraft(draft.map((f) => (f.key === key ? { ...f, id } : f)));
+    },
+
+    changeFilterType(key, type) {
+      const { draft, filterTypes } = get();
+      const filter = draft.find((f) => f.key === key);
+      const newType = filterTypes.find((t) => t.type === type);
+      if (!filter || !newType || filter.type === type) return;
+
+      const result = changeType(filter, newType, filterTypes.find((t) => t.type === filter.type));
+      if (result.dropped > 0) {
+        get().toast('info', `${result.dropped} wire${result.dropped === 1 ? '' : 's'} did not fit the ${type} filter and ${result.dropped === 1 ? 'was' : 'were'} removed`);
+      }
+      setDraft(draft.map((f) => (f.key === key ? result.filter : f)));
+    },
+
+    removeFilter(key) {
+      setDraft(get().draft.filter((f) => f.key !== key));
+    },
+
+    removeMapping(key, mapping) {
+      setDraft(disconnect(get().draft, key, mapping));
+    },
+
+    renameModulePin(address, pin, name) {
+      const problem = validatePinName(name);
+      if (problem) {
+        get().toast('error', `Pin name: ${problem}`);
+        return false;
+      }
+      set({ pinNames: setPinName(get().pinNames, get().modules, address, pin, name) });
+      return true;
+    },
+
+    select(nodeId) {
+      set({ nodes: get().nodes.map((n) => ((n.id === nodeId) === !!n.selected ? n : { ...n, selected: n.id === nodeId })) });
+    },
+
+    async discardChanges() {
+      const { deviceFilters, nodes, modules, filterTypes, host } = get();
+      const draft = draftFromDevice(deviceFilters);
+      set({ draft, pinNames: {}, applyErrors: {}, nodes: buildNodes(nodes.filter((n) => n.type === 'module'), modules, draft, filterTypes, loadLayout(host)) });
+    },
+
+    async applyChanges() {
+      const { deviceFilters, draft, modules, filterTypes, pinNames } = get();
+      if (get().busy) return;
+
+      const problems = validateDraft({ draft, modules, filterTypes });
+      if (problems.size > 0) {
+        get().toast('error', 'Fix the highlighted filters first');
+        return;
+      }
+
+      // Removals free pins for updates and creations
+      const order: Record<Change['kind'], number> = { module: 0, remove: 1, update: 2, create: 3 };
+      let pending: Change[] = [...computeModuleChanges(modules, pinNames), ...computeChanges(deviceFilters, draft)].sort((a, b) => order[a.kind] - order[b.kind]);
+      if (pending.length === 0) return;
+
+      const device = client();
+      const total = pending.length;
+      const errors: Record<string, string> = {};
+      const markApplied = (key: string, id: string) =>
+        set({ draft: get().draft.map((f) => (f.key === key ? { ...f, originalId: id } : f)) });
+
+      const describe = (change: Change): string => {
+        switch (change.kind) {
+          case 'module': return `Naming pins of A${change.address}`;
+          case 'remove': return `Removing ${change.original.id}`;
+          case 'create': return `Creating ${change.filter.id}`;
+          case 'update': return `Updating ${change.filter.id}`;
+        }
+      };
+
+      const run = async (change: Change): Promise<void> => {
+        switch (change.kind) {
+          case 'module':
+            await device.updateModulePinNames(change.address, change.renames.map((r) => ({ pin: r.pin, name: r.to })));
+            break;
+          case 'remove':
+            await device.removeFilter(change.original.id);
+            break;
+          case 'update':
+            await device.updateFilter(change.original.id, toFilterConfig(change.filter));
+            markApplied(change.filter.key, change.filter.id);
+            break;
+          case 'create':
+            await device.createFilter(toFilterConfig(change.filter));
+            markApplied(change.filter.key, change.filter.id);
+            break;
+        }
+      };
+
+      set({ busy: 'Applying changes', applyProgress: { done: 0, total }, applyErrors: {} });
+
+      // Retry failures while others succeed: one change can depend on another
+      let done = 0;
+      for (let pass = 0; pass < 3 && pending.length > 0; pass++) {
+        const failed: Change[] = [];
+        for (const change of pending) {
+          set({ applyProgress: { done, total, current: describe(change) } });
+          try {
+            await run(change);
+            delete errors[changeKey(change)];
+            done++;
+          } catch (error) {
+            errors[changeKey(change)] = messageOf(error);
+            failed.push(change);
+          }
+        }
+
+        const progressed = failed.length < pending.length;
+        pending = failed;
+        if (!progressed) break;
+      }
+
+      set({ busy: null, applyProgress: undefined });
+      await get().load({ keepDraft: true });
+      set({ applyErrors: errors });
+
+      if (pending.length === 0) get().toast('success', `Applied ${total} change${total === 1 ? '' : 's'}`);
+      else get().toast('error', `${pending.length} of ${total} change${total === 1 ? '' : 's'} failed; see the changes list`);
+    },
+
+    async detectModules() {
+      if (!(await confirmDiscard())) return;
+      await operate('Scanning the bus', async () => {
+        const found = await client().detectModules();
+        return found === 0 ? 'No new modules found' : `Found ${found} new module${found === 1 ? '' : 's'}`;
+      });
+    },
+
+    async forgetModule(address) {
+      const connected = get().deviceFilters.filter((f) => f.connections.some((m) => m.address === address));
+      const confirmed = await get().ask({
+        title: `Forget module A${address}?`,
+        body:
+          connected.length > 0
+            ? `The controller also removes the ${connected.length} filter${connected.length === 1 ? '' : 's'} wired to it: ${connected.map((f) => f.id).join(', ')}. Unapplied changes are discarded.`
+            : 'The module disappears from the configuration until it is detected again. Unapplied changes are discarded.',
+        confirmLabel: 'Forget module',
+        danger: true,
+      });
+      if (!confirmed) return;
+
+      await operate('Forgetting module', async () => {
+        await client().forgetModule(address);
+        return `Forgot module A${address}`;
+      });
+    },
+
+    async forgetEverything() {
+      const confirmed = await get().ask({
+        title: 'Forget all modules and filters?',
+        body: 'This wipes the whole configuration on the controller. Wi-Fi and MQTT settings are kept.',
+        confirmLabel: 'Forget everything',
+        danger: true,
+        typeToConfirm: 'forget everything',
+      });
+      if (!confirmed) return;
+
+      await operate('Forgetting everything', async () => {
+        await client().forgetEverything();
+        return 'Forgot all modules and filters';
+      });
+    },
+
+    async factoryReset() {
+      const confirmed = await get().ask({
+        title: 'Factory reset?',
+        body: 'This clears the Wi-Fi and MQTT credentials. After a reboot the controller starts its setup access point and is no longer reachable here.',
+        confirmLabel: 'Reset credentials',
+        danger: true,
+        typeToConfirm: get().host,
+      });
+      if (!confirmed) return;
+
+      set({ busy: 'Resetting' });
+      try {
+        get().toast('success', (await client().factoryReset()).trim());
+      } catch (error) {
+        get().toast('error', messageOf(error));
+      } finally {
+        set({ busy: null });
+      }
+    },
+
+    tidyUp() {
+      const { modules, draft, filterTypes, nodes } = get();
+      const layout = autoLayout(modules, draft, filterTypes);
+      set({ nodes: nodes.map((n) => ({ ...n, position: layout[n.id] ?? n.position })) });
+      persistLayout();
+    },
+
+    toast(kind, message) {
+      const id = ++toastId;
+      set({ toasts: [...get().toasts.slice(-3), { id, kind, message }] });
+      setTimeout(() => get().dismissToast(id), kind === 'error' ? 8000 : 4500);
+    },
+
+    dismissToast(id) {
+      set({ toasts: get().toasts.filter((t) => t.id !== id) });
+    },
+
+    ask(request) {
+      return new Promise<boolean>((resolve) => {
+        set({
+          confirmRequest: {
+            ...request,
+            resolve: (confirmed) => {
+              set({ confirmRequest: null });
+              resolve(confirmed);
+            },
+          },
+        });
+      });
+    },
+
+    setDevicePanelOpen(open) {
+      set({ devicePanelOpen: open });
+    },
+
+    setTheme(theme) {
+      saveSetting('theme', theme);
+      set({ theme });
+    },
+  };
+});

@@ -1,0 +1,72 @@
+import { CircleAlert, CircleCheck, Info, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+
+import { useStore } from '../state/store';
+
+export function Toasts() {
+  const toasts = useStore((s) => s.toasts);
+  const dismiss = useStore((s) => s.dismissToast);
+
+  return (
+    <div className="toasts" aria-live="polite">
+      {toasts.map((toast) => {
+        const Icon = toast.kind === 'success' ? CircleCheck : toast.kind === 'error' ? CircleAlert : Info;
+        return (
+          <div key={toast.id} className={`toast ${toast.kind}`}>
+            <Icon size={16} />
+            <span>{toast.message}</span>
+            <button className="icon-button" onClick={() => dismiss(toast.id)} title="Dismiss">
+              <X size={14} />
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function ConfirmDialog() {
+  const request = useStore((s) => s.confirmRequest);
+  const [typed, setTyped] = useState('');
+  const inputRef = useRef<HTMLInputElement>(null);
+  const confirmRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    setTyped('');
+    requestAnimationFrame(() => (inputRef.current ?? confirmRef.current)?.focus());
+  }, [request]);
+
+  if (!request) return null;
+
+  const unlocked = !request.typeToConfirm || typed.trim() === request.typeToConfirm;
+
+  return (
+    <div className="modal-backdrop" onClick={() => request.resolve(false)} onKeyDown={(event) => event.key === 'Escape' && request.resolve(false)}>
+      <form
+        className="modal"
+        onClick={(event) => event.stopPropagation()}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (unlocked) request.resolve(true);
+        }}
+        role="alertdialog"
+        aria-label={request.title}
+      >
+        <h2>{request.title}</h2>
+        <p>{request.body}</p>
+        {request.typeToConfirm && (
+          <label className="field">
+            <span className="field-label">Type <code>{request.typeToConfirm}</code> to confirm</span>
+            <input ref={inputRef} value={typed} onChange={(event) => setTyped(event.target.value)} spellCheck={false} />
+          </label>
+        )}
+        <div className="modal-actions">
+          <button type="button" className="button ghost" onClick={() => request.resolve(false)}>Cancel</button>
+          <button ref={confirmRef} type="submit" className={`button ${request.danger ? 'danger' : 'primary'}`} disabled={!unlocked}>
+            {request.confirmLabel}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}

@@ -1,0 +1,91 @@
+# Domotech Configurator
+
+A graphical configuration tool for the Domotech controller: modules and filters on a canvas, wired pin to pin by
+dragging. Built with React, [React Flow](https://reactflow.dev) and [Tauri](https://tauri.app); the controller's HTTP API
+(`src/WebServer.cpp`) is the back end.
+
+## Running it
+
+```bash
+npm install
+npm run dev          # http://127.0.0.1:5173, talks to the controller through the dev server
+```
+
+The controller address sits in the top bar (default `192.168.1.199`) and is remembered.
+
+### Without hardware
+
+```bash
+npm run mock         # a fake controller on 127.0.0.1:8099 with a sample installation
+```
+
+Then open http://127.0.0.1:5173/?host=127.0.0.1:8099. The mock keeps its state in memory until it stops.
+
+### As a desktop app
+
+Needs [Rust](https://rustup.rs) and, on Windows, the MSVC build tools (see the Tauri
+[prerequisites](https://tauri.app/start/prerequisites/)).
+
+```bash
+npm run tauri dev    # desktop window with hot reload
+npm run tauri build  # installer in src-tauri/target/release/bundle
+```
+
+## How it talks to the controller
+
+The controller sends no CORS headers, so a browser page cannot call it directly:
+
+- **In the browser**, the page calls `/device/<host>/<path>` on the Vite dev server, which forwards the request to
+  `http://<host>/<path>` (see `vite.config.ts`). Requests from other sites are refused.
+- **In the desktop app**, requests go through Tauri's native HTTP plugin, straight to the controller.
+
+Requests are sent one at a time, since the controller serves one request at a time anyway.
+
+| Endpoint | Used for |
+| --- | --- |
+| `GET /` | Status in the top bar, refreshed every 30 seconds |
+| `GET /known-filters` | The filter palette and filter pins |
+| `GET /configuration/modules` | Modules, their pins and pin names |
+| `POST /configuration/update-module?address=` | Naming module pins |
+| `GET /files/Filter.ini` | The filters on the controller |
+| `POST /configuration/filter` | Creating a filter |
+| `POST /configuration/update-filter?id=` | Changing a filter's wires, type or name, all or nothing |
+| `POST /configuration/remove-filter?id=` | Removing a filter |
+| `POST /configuration/detect-modules` | Detect modules |
+| `POST /configuration/forget-module?address=` | Forget module (also removes the filters wired to it) |
+| `POST /configuration/forget-everything` | Device panel, danger zone |
+| `GET /diagnostics`, `GET /files`, `GET /files/<name>` | Device panel |
+| `POST /reset` | Device panel, danger zone |
+
+## Editing model
+
+Edits to filters (adding, wiring, renaming, retyping, removing) and module pin names stay local until you **Apply**
+(<kbd>Ctrl</kbd>+<kbd>S</kbd>). The changes bar lists what will happen; wires that are not on the controller yet are dashed,
+renamed pins are marked. Applying names pins first, then removes filters, updates, and creates, and retries changes that
+depended on another one (a wire moving between filters). What the controller refuses stays in the draft, with its reason.
+
+Module pins are named by double-clicking them on the canvas, or in the inspector after selecting the module. The
+controller stores the names in `Modules.ini` (`Input.0=Living`); an unnamed pin shows a default label such as "Channel 1".
+Names are at most 32 characters, without commas or line breaks.
+
+Module operations (detect, forget) act on the controller right away and reload the configuration.
+
+The canvas enforces what the firmware enforces: wires run from an output to an input of the same value type, between a
+filter and a module; an input takes one wire (a new one replaces it); a filter holds at most 8 wires and needs at least
+one. Node positions are remembered per controller in the browser (or app) storage; the controller does not store them.
+
+## Layout
+
+```
+src/api/        INI parsing, the data model, the HTTP client
+src/domain/     draft filters, wiring rules, diffing against the controller, auto layout (pure, unit tested)
+src/state/      the zustand store: loading, editing, applying
+src/ui/         React components: canvas, nodes, sidebar, inspector, changes bar, device panel
+mock/           the fake controller (also used by the store tests)
+src-tauri/      the desktop shell
+```
+
+```bash
+npm test             # unit tests, plus the store against the mock controller
+npm run typecheck
+```

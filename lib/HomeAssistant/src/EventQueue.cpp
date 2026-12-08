@@ -18,6 +18,19 @@ void EventQueue::Push(const BridgeEvent& event) noexcept
     m_count++;
 }
 
+bool EventQueue::Contains(const BridgeEvent& event) const noexcept
+{
+    LockGuard guard(m_syncRoot);
+
+    for (size_t i = 0; i < m_count; i++)
+    {
+        if (m_events[(m_head + i) % m_events.size()] == event)
+            return true;
+    }
+
+    return false;
+}
+
 bool EventQueue::TryPop(BridgeEvent& event) noexcept
 {
     LockGuard guard(m_syncRoot);

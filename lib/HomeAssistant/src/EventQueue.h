@@ -13,6 +13,7 @@ public:
     explicit EventQueue(size_t initialCapacity) noexcept;
 
     void Push(const BridgeEvent& event) noexcept;
+    bool Contains(const BridgeEvent& event) const noexcept;
     bool TryPop(BridgeEvent& event) noexcept;
 
     size_t Count() const noexcept;

@@ -7,6 +7,7 @@
     #include "esp_log.h"
 #else
     #define ESP_LOGI(...) {}
+    #define ESP_LOGD(...) {}
 #endif
 
 #define TAG "HA_PROC"
@@ -102,7 +103,7 @@ void Processor::OnMqttData(const BridgeEvent& event) noexcept
 {
     std::string_view topic = event.GetTopic();
     std::string_view payload = event.GetPayload();
-    ESP_LOGI(TAG, "OnMqttData (Topic: %.*s, Payload: %.*s)", (int)topic.length(), topic.data(), (int)payload.length(), payload.data());
+    ESP_LOGD(TAG, "OnMqttData (Topic: %.*s, Payload: %.*s)", (int)topic.length(), topic.data(), (int)payload.length(), payload.data());
 
     if (topic == HomeAssistantStatusTopic)
     {
@@ -157,7 +158,7 @@ void Processor::OnUnregisterDevice(const BridgeEvent& event) noexcept
 
 void Processor::OnPublishNextDiscovery() noexcept
 {
-    ESP_LOGI(TAG, "OnPublishNextDiscovery");
+    ESP_LOGD(TAG, "OnPublishNextDiscovery");
 
     bool hasMore = false;
     std::shared_ptr<IDevice> device;
@@ -190,7 +191,7 @@ void Processor::OnPublishNextDiscovery() noexcept
 void Processor::OnPublishState(const BridgeEvent& event) noexcept
 {
     std::string_view id = event.GetDeviceId();
-    ESP_LOGI(TAG, "OnPublishState (Id: %.*s)", (int)id.length(), id.data());
+    ESP_LOGD(TAG, "OnPublishState (Id: %.*s)", (int)id.length(), id.data());
 
     StateMessageList states;
     m_graph.RunWithGraphLocked([&]

@@ -60,10 +60,10 @@ protected:
 
     void EnqueuePublishState() const noexcept
     {
-        if (auto eventBus = m_eventBus.lock())
-        {
-            eventBus->EnqueueEvent(BridgeEvent::PublishState(m_id));
-        }
+        // A queued PublishState publishes the state as it is when processed
+        const auto event = BridgeEvent::PublishState(m_id);
+        if (auto eventBus = m_eventBus.lock(); eventBus && !eventBus->IsQueued(event))
+            eventBus->EnqueueEvent(event);
     }
 
 private:

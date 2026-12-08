@@ -23,6 +23,7 @@ public:
     void Start(std::shared_ptr<IEventProcessor> eventProcessor) noexcept;
 
     void EnqueueEvent(const BridgeEvent& event) noexcept override;
+    bool IsQueued(const BridgeEvent& event) const noexcept override;
 
 private:
     EventQueue m_queue;
@@ -46,6 +47,7 @@ public:
     void Start(std::shared_ptr<IEventProcessor> eventProcessor) noexcept {};
 
     void EnqueueEvent(const BridgeEvent& event) noexcept {};
+    bool IsQueued(const BridgeEvent& event) const noexcept { return false; };
 };
 
 #endif

@@ -16,6 +16,16 @@ public:
         m_events.push_back(event);
     }
 
+    bool IsQueued(const BridgeEvent& event) const noexcept override
+    {
+        for (const auto& queued : m_events)
+        {
+            if (queued == event)
+                return true;
+        }
+        return false;
+    }
+
     // Helper methods for testing
     size_t GetEventCount() const noexcept
     {

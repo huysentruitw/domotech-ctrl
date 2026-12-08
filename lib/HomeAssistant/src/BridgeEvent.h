@@ -33,6 +33,11 @@ public:
     std::string_view GetTopic() const noexcept;
     std::string_view GetPayload() const noexcept;
 
+    bool operator==(const BridgeEvent& other) const noexcept
+    {
+        return m_type == other.m_type && GetDeviceId() == other.GetDeviceId() && GetPayload() == other.GetPayload();
+    }
+
 private:
     Type m_type;
     uint8_t m_deviceIdOrTopicLength;

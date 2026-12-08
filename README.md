@@ -47,6 +47,8 @@ ESP32-based home automation controller for managing various modules like dimmers
   - `Storage/` - Persistent storage abstraction (LittleFS)
   - `Wifi/` - WiFi connectivity management
 - `test/` - Comprehensive unit tests for all major components
+- `configurator/` - Graphical configuration tool (React, React Flow, Tauri) that uses the HTTP API
+- `yaak/` - [Yaak](https://yaak.app) requests for every HTTP endpoint
 - `include/` - Header files
 - `partitions/` - ESP32 partition tables
 
@@ -108,7 +110,7 @@ When in setup mode:
    - Press **Save and reboot**: the device restarts and joins your WiFi network
 4. The LED blinks continuously while in setup mode
 
-Modules and filters are configured over the HTTP API of the normal web server once the device is on your network.
+Modules and filters are configured over the HTTP API of the normal web server once the device is on your network, most easily with the graphical [configurator](configurator/README.md): wire modules and filters together on a canvas.
 
 ### Configuration File
 

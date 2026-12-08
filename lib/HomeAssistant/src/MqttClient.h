@@ -2,6 +2,7 @@
 
 #include "IEventBus.h"
 #include "IMqttClient.h"
+#include "MqttStatus.h"
 
 #ifndef NATIVE_BUILD
 
@@ -10,7 +11,7 @@
 class MqttClient final : public IMqttClient
 {
 public:
-    MqttClient(const char* uri, const char* username, const char* password, IEventBus& eventBus) noexcept;
+    MqttClient(const char* uri, const char* username, const char* password, IEventBus& eventBus, MqttStatus& status) noexcept;
     ~MqttClient() noexcept;
 
     void Connect() const noexcept;
@@ -20,6 +21,7 @@ public:
 
 private:
     IEventBus& m_eventBus;
+    MqttStatus& m_status;
     esp_mqtt_client_handle_t m_client = nullptr;
 
     static void EventHandler(void* args, esp_event_base_t base, int32_t eventId, void* data) noexcept;
@@ -31,7 +33,7 @@ private:
 class MqttClient final : public IMqttClient
 {
 public:
-    MqttClient(const char* uri, const char* username, const char* password, IEventBus& eventBus) noexcept {};
+    MqttClient(const char* uri, const char* username, const char* password, IEventBus& eventBus, MqttStatus& status) noexcept {};
     ~MqttClient() noexcept {};
 
     void Connect() const noexcept {};

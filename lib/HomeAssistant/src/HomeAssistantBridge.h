@@ -2,6 +2,7 @@
 
 #include "EventBus.h"
 #include "MqttClient.h"
+#include "MqttStatus.h"
 #include "Processor.h"
 
 #include <Filter.h>
@@ -17,7 +18,11 @@ public:
     bool RegisterAsDevice(std::weak_ptr<Filter> filter) noexcept override;
     bool UnregisterAsDevice(std::weak_ptr<Filter> filter) noexcept override;
 
+    // The connection to the MQTT broker; "not started" before Init
+    const MqttStatus& GetMqttStatus() const noexcept { return m_mqttStatus; }
+
 private:
+    MqttStatus m_mqttStatus; // Before m_mqttClient, which writes to it until destroyed
     std::shared_ptr<Processor> m_processor;
     std::shared_ptr<EventBus> m_eventBus;
     std::shared_ptr<MqttClient> m_mqttClient;

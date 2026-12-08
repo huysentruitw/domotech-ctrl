@@ -2,6 +2,7 @@
 
 #include "CreateFilterResult.h"
 #include "DetectModulesResult.h"
+#include "RemoveFilterStatus.h"
 #include "FilterCollection.h"
 #include "ModuleCollection.h"
 #include "ScanLed.h"
@@ -30,6 +31,7 @@ public:
     void ForgetEverything() noexcept;
 
     CreateFilterResult CreateFilter(std::string_view id, std::string_view typeName, std::string_view connections) noexcept;
+    RemoveFilterStatus RemoveFilter(std::string_view id) noexcept;
 
     void RunWithGraphLocked(FunctionRef<void()> action) noexcept override;
 

@@ -14,7 +14,7 @@ void tearDown(void)
     // clean stuff up here
 }
 
-void test_IniReader_EmptyContent()
+void IniReader_EmptyContent()
 {
     // Arrange
     std::string content = "";
@@ -34,7 +34,7 @@ void test_IniReader_EmptyContent()
     TEST_ASSERT_EQUAL(0, keyValueCallCount);
 }
 
-void test_IniReader_SingleSection()
+void IniReader_SingleSection()
 {
     // Arrange
     std::string content = "[Section1]\nKey1=Value1";
@@ -56,7 +56,7 @@ void test_IniReader_SingleSection()
     TEST_ASSERT_EQUAL_STRING("Value1", keyValues[0].second.c_str());
 }
 
-void test_IniReader_MultipleSections()
+void IniReader_MultipleSections()
 {
     // Arrange
     std::string content = R"(
@@ -95,7 +95,7 @@ Key3=Value3
     TEST_ASSERT_EQUAL_STRING("Value3", std::get<2>(keyValues[2]).c_str());
 }
 
-void test_IniReader_IgnoresComments()
+void IniReader_IgnoresComments()
 {
     // Arrange
     std::string content = R"(
@@ -122,7 +122,7 @@ Key2=Value2
     TEST_ASSERT_EQUAL(2, keyValues.size());
 }
 
-void test_IniReader_IgnoresEmptyLines()
+void IniReader_IgnoresEmptyLines()
 {
     // Arrange
     std::string content = R"(
@@ -151,7 +151,7 @@ Key2=Value2
     TEST_ASSERT_EQUAL(2, keyValues.size());
 }
 
-void test_IniReader_HandlesWhitespace()
+void IniReader_HandlesWhitespace()
 {
     // Arrange
     std::string content = R"(
@@ -184,12 +184,12 @@ int main(void)
 {
     UNITY_BEGIN();
 
-    RUN_TEST(test_IniReader_EmptyContent);
-    RUN_TEST(test_IniReader_SingleSection);
-    RUN_TEST(test_IniReader_MultipleSections);
-    RUN_TEST(test_IniReader_IgnoresComments);
-    RUN_TEST(test_IniReader_IgnoresEmptyLines);
-    RUN_TEST(test_IniReader_HandlesWhitespace);
+    RUN_TEST(IniReader_EmptyContent);
+    RUN_TEST(IniReader_SingleSection);
+    RUN_TEST(IniReader_MultipleSections);
+    RUN_TEST(IniReader_IgnoresComments);
+    RUN_TEST(IniReader_IgnoresEmptyLines);
+    RUN_TEST(IniReader_HandlesWhitespace);
 
     return UNITY_END();
 }

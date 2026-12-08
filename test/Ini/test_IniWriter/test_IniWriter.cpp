@@ -12,7 +12,7 @@ void tearDown(void)
     // clean stuff up here
 }
 
-void test_IniWriter_EmptyContent()
+void IniWriter_EmptyContent()
 {
     // Arrange
     IniWriter writer;
@@ -24,7 +24,7 @@ void test_IniWriter_EmptyContent()
     TEST_ASSERT_EQUAL_STRING("", content.c_str());
 }
 
-void test_IniWriter_SingleSection()
+void IniWriter_SingleSection()
 {
     // Arrange
     IniWriter writer;
@@ -37,7 +37,7 @@ void test_IniWriter_SingleSection()
     TEST_ASSERT_EQUAL_STRING("[Section1]\n", content.c_str());
 }
 
-void test_IniWriter_SectionWithKeyValue()
+void IniWriter_SectionWithKeyValue()
 {
     // Arrange
     IniWriter writer;
@@ -52,7 +52,7 @@ void test_IniWriter_SectionWithKeyValue()
     TEST_ASSERT_EQUAL_STRING(expected, content.c_str());
 }
 
-void test_IniWriter_MultipleSections()
+void IniWriter_MultipleSections()
 {
     // Arrange
     IniWriter writer;
@@ -74,7 +74,7 @@ void test_IniWriter_MultipleSections()
     TEST_ASSERT_EQUAL_STRING(expected, content.c_str());
 }
 
-void test_IniWriter_Comments()
+void IniWriter_Comments()
 {
     // Arrange
     IniWriter writer;
@@ -97,7 +97,7 @@ void test_IniWriter_Comments()
     TEST_ASSERT_EQUAL_STRING(expected, content.c_str());
 }
 
-void test_IniWriter_MultipleKeyValues()
+void IniWriter_MultipleKeyValues()
 {
     // Arrange
     IniWriter writer;
@@ -118,7 +118,7 @@ void test_IniWriter_MultipleKeyValues()
     TEST_ASSERT_EQUAL_STRING(expected, content.c_str());
 }
 
-void test_IniWriter_ComplexDocument()
+void IniWriter_ComplexDocument()
 {
     // Arrange
     IniWriter writer;
@@ -154,13 +154,13 @@ int main(void)
 {
     UNITY_BEGIN();
     
-    RUN_TEST(test_IniWriter_EmptyContent);
-    RUN_TEST(test_IniWriter_SingleSection);
-    RUN_TEST(test_IniWriter_SectionWithKeyValue);
-    RUN_TEST(test_IniWriter_MultipleSections);
-    RUN_TEST(test_IniWriter_Comments);
-    RUN_TEST(test_IniWriter_MultipleKeyValues);
-    RUN_TEST(test_IniWriter_ComplexDocument);
+    RUN_TEST(IniWriter_EmptyContent);
+    RUN_TEST(IniWriter_SingleSection);
+    RUN_TEST(IniWriter_SectionWithKeyValue);
+    RUN_TEST(IniWriter_MultipleSections);
+    RUN_TEST(IniWriter_Comments);
+    RUN_TEST(IniWriter_MultipleKeyValues);
+    RUN_TEST(IniWriter_ComplexDocument);
 
     return UNITY_END();
 }

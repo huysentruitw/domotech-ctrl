@@ -17,7 +17,7 @@
 
 struct Secrets
 {
-    char WifiSsid[32];
+    char WifiSsid[33]; // Up to 32 bytes, the longest name Wi-Fi allows
     char WifiPass[64];
     char HaMqttUri[64];
     char HaMqttUser[32];

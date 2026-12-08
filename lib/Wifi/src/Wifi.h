@@ -2,6 +2,8 @@
 
 #ifndef NATIVE_BUILD
 
+#include "WifiNetworkList.h"
+
 #include "esp_event.h"
 
 #include <string_view>
@@ -24,6 +26,10 @@ public:
     bool SwitchToStationMode(std::string_view ssid, std::string_view password, TickType_t timeoutTicks) noexcept;
     bool SwitchToAccessPointMode(std::string_view ssid, std::string_view password) noexcept;
     void SwitchOff() noexcept;
+
+    // Fills `networks` with the networks in range. Works in access point mode only, which keeps the
+    // station interface up for this; blocks for the ~2 seconds a scan of all channels takes.
+    bool Scan(WifiNetworkList& networks) noexcept;
 
     int8_t GetRssi() const noexcept;
     static int8_t RssiToQuality(int8_t rssi) noexcept;

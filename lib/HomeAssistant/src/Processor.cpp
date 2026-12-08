@@ -11,6 +11,11 @@
 
 #define TAG "HA_PROC"
 
+namespace
+{
+    constexpr const char* HomeAssistantStatusTopic = "homeassistant/status";
+}
+
 Processor::Processor(IMqttClient& client, IEventBus& eventBus, IGraphAccess& graph) noexcept
     : m_syncRoot()
     , m_mqttClient(client)
@@ -74,7 +79,13 @@ void Processor::OnMqttConnected() noexcept
     ESP_LOGI(TAG, "OnMqttConnected");
 
     m_mqttClient.Subscribe("domo/dev/#");
+    m_mqttClient.Subscribe(HomeAssistantStatusTopic);
 
+    RepublishAllDiscovery();
+}
+
+void Processor::RepublishAllDiscovery() noexcept
+{
     {
         LockGuard guard(m_syncRoot);
         if (m_devices.empty())
@@ -92,6 +103,13 @@ void Processor::OnMqttData(const BridgeEvent& event) noexcept
     std::string_view topic = event.GetTopic();
     std::string_view payload = event.GetPayload();
     ESP_LOGI(TAG, "OnMqttData (Topic: %.*s, Payload: %.*s)", (int)topic.length(), topic.data(), (int)payload.length(), payload.data());
+
+    if (topic == HomeAssistantStatusTopic)
+    {
+        if (payload == "online")
+            RepublishAllDiscovery();
+        return;
+    }
 
     constexpr std::string_view prefix = "domo/dev/";
     if (!topic.starts_with(prefix))

@@ -66,8 +66,65 @@ void Processor_ProcessMqttConnected_SubscribesToTopic()
     processor.Process(event);
 
     // Assert
-    TEST_ASSERT_EQUAL(1, mockMqttClient.GetSubscriptionCount());
+    TEST_ASSERT_EQUAL(2, mockMqttClient.GetSubscriptionCount());
     TEST_ASSERT_TRUE(mockMqttClient.HasSubscription("domo/dev/#"));
+    TEST_ASSERT_TRUE(mockMqttClient.HasSubscription("homeassistant/status"));
+}
+
+// Test: Home Assistant coming online gets every discovery message again
+void Processor_HomeAssistantOnline_RepublishesAllDiscovery()
+{
+    // Arrange
+    Processor processor(mockMqttClient, mockEventBus, mockGraph);
+    processor.RegisterDevice(std::make_shared<MockDevice>("device-1"));
+    processor.RegisterDevice(std::make_shared<MockDevice>("device-2"));
+    processor.Process(BridgeEvent::MqttConnected());
+    while (mockEventBus.HasEventWithTypeValue(static_cast<int>(BridgeEvent::Type::PublishNextDiscovery)))
+    {
+        mockEventBus.ClearEvents();
+        processor.Process(BridgeEvent::PublishNextDiscovery());
+    }
+    mockMqttClient.ClearAll();
+    mockEventBus.ClearEvents();
+
+    // Act
+    processor.Process(*BridgeEvent::MqttData("homeassistant/status", "online"));
+    for (int i = 0; i < 2; i++)
+        processor.Process(BridgeEvent::PublishNextDiscovery());
+
+    // Assert
+    TEST_ASSERT_TRUE(mockMqttClient.HasPublicationWithTopic("homeassistant/switch/device-1/config"));
+    TEST_ASSERT_TRUE(mockMqttClient.HasPublicationWithTopic("homeassistant/switch/device-2/config"));
+}
+
+// Test: Home Assistant going offline needs nothing
+void Processor_HomeAssistantOffline_DoesNothing()
+{
+    // Arrange
+    Processor processor(mockMqttClient, mockEventBus, mockGraph);
+    auto device = std::make_shared<MockDevice>("homeassistant");
+    processor.RegisterDevice(device);
+    mockEventBus.ClearEvents();
+
+    // Act
+    processor.Process(*BridgeEvent::MqttData("homeassistant/status", "offline"));
+
+    // Assert
+    TEST_ASSERT_EQUAL(0, mockEventBus.GetEventCount());
+    TEST_ASSERT_EQUAL(0, device->GetProcessCommandCount());
+}
+
+// Test: Home Assistant coming online without devices needs nothing
+void Processor_HomeAssistantOnline_WithoutDevices_DoesNothing()
+{
+    // Arrange
+    Processor processor(mockMqttClient, mockEventBus, mockGraph);
+
+    // Act
+    processor.Process(*BridgeEvent::MqttData("homeassistant/status", "online"));
+
+    // Assert
+    TEST_ASSERT_EQUAL(0, mockEventBus.GetEventCount());
 }
 
 // Test: Process MqttConnected with registered devices enqueues discovery
@@ -462,6 +519,9 @@ int main(void)
     RUN_TEST(Processor_RegisterDevice_EnqueuesCompleteDeviceRegistrationEvent);
     RUN_TEST(Processor_UnregisterDevice_EnqueuesUnregisterDeviceEvent);
     RUN_TEST(Processor_ProcessMqttConnected_SubscribesToTopic);
+    RUN_TEST(Processor_HomeAssistantOnline_RepublishesAllDiscovery);
+    RUN_TEST(Processor_HomeAssistantOffline_DoesNothing);
+    RUN_TEST(Processor_HomeAssistantOnline_WithoutDevices_DoesNothing);
     RUN_TEST(Processor_ProcessMqttConnected_WithRegisteredDevices_EnqueuesDiscovery);
     RUN_TEST(Processor_ProcessCompleteDeviceRegistration_PublishesDiscoveryAndState);
     RUN_TEST(Processor_ProcessMqttData_RoutesCommandToDevice);

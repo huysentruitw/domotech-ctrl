@@ -45,6 +45,8 @@ private:
     void OnPublishState(const BridgeEvent& event) noexcept;
     void OnShutdown() noexcept;
 
+    void RepublishAllDiscovery() noexcept;
+
     void PublishDevice(IDevice& device, bool subscribe) noexcept;
     void PublishDeviceDiscovery(const IDevice& device) noexcept;
     void PublishStates(const StateMessageList& states) noexcept;

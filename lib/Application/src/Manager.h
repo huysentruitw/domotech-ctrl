@@ -19,6 +19,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 using ChunkSinkFn = FunctionRef<bool(std::string_view chunk)>;
 
@@ -33,6 +34,7 @@ public:
 
     DetectModulesResult DetectModules() noexcept;
     bool DescribeModules(ChunkSinkFn sendChunk) noexcept;
+    UpdateModuleStatus UpdateModulePinNames(uint8_t address, const std::vector<PinNameUpdate>& updates) noexcept;
     bool ForgetModule(uint8_t address) noexcept;
     void ForgetEverything() noexcept;
 

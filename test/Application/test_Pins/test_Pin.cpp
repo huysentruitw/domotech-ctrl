@@ -1,6 +1,7 @@
 #include <cstdlib>
 #include <memory>
 #include <new>
+#include <string>
 
 #include <unity.h>
 
@@ -358,10 +359,27 @@ void GetConnectedPins_Unconnected_ReturnsNothing()
     TEST_ASSERT_EQUAL(0, outputPin->GetConnectedPins().size());
 }
 
+void SetName_KeepsItsOwnCopy()
+{
+    // Arrange
+    auto pin = PinFactory::CreateInputPin<DigitalValue>();
+
+    // Act: the source of the name changes before the name is read
+    {
+        std::string name = "A name long enough to live on the heap";
+        pin->SetName(name);
+        name.assign(name.size(), 'x');
+    }
+
+    // Assert
+    TEST_ASSERT_EQUAL_STRING("A name long enough to live on the heap", std::string(pin->GetName()).c_str());
+}
+
 int main()
 {
     UNITY_BEGIN();
 
+    RUN_TEST(SetName_KeepsItsOwnCopy);
     RUN_TEST(GetConnectedPins_Input_ReturnsItsOutput);
     RUN_TEST(GetConnectedPins_Output_ReturnsItsLiveInputs);
     RUN_TEST(GetConnectedPins_Unconnected_ReturnsNothing);

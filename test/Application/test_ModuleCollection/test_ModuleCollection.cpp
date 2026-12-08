@@ -3,7 +3,10 @@
 #include <vector>
 
 #include <ModuleCollection.h>
+#include <ModuleFactory.h>
 #include <Module.h>
+
+#include <string>
 #include "../../Mocks/MockBus.h"
 #include "../../Mocks/MockModule.h"
 #include "../../Mocks/MockStorage.h"
@@ -231,9 +234,123 @@ void ModuleCollection_Clear_RemovesModulesAndFile()
     TEST_ASSERT_FALSE(reloaded.LoadFromFile([](ModuleType, uint8_t, uint16_t) -> std::unique_ptr<Module> { return nullptr; }));
 }
 
+// Real modules, so they have pins: an 8-button push button module and a (16-channel) dimmer
+static std::unique_ptr<Module> CreateRealModule(MockBus& bus, ModuleType type, uint8_t address, uint16_t initialData)
+{
+    return ModuleFactory::CreateModule(bus, type, address, initialData);
+}
+
+static std::string PinName(const ModuleCollection& collection, uint8_t address, PinDirection direction, size_t index)
+{
+    return std::string(collection.TryGetModuleByAddress(address)->GetPin(direction, index).lock()->GetName());
+}
+
+static std::string ReadFile(MockStorage& storage, std::string_view name)
+{
+    std::string content;
+    storage.ReadFileInChunks(name, [&](const char* chunk, size_t size) { content.append(chunk, size); return true; });
+    return content;
+}
+
+void ModuleCollection_LoadFromFile_AppliesPinNames()
+{
+    // Arrange: names before and after InitialData, an unknown pin and an invalid name
+    MockBus bus;
+    MockStorage storage;
+    storage.AddTestFile("modules.ini",
+        "[Module]\nType=PushButton\nAddress=3\nOutput.7=Front door\nInitialData=8000\nOutput.0=Hall\nOutput.9=Nowhere\nOutput.1=Bad,name\n\n"
+        "[Module]\nType=Dimmer\nAddress=4\nInitialData=0000\nInput.0=Living\n");
+    ModuleCollection collection(storage, "modules.ini");
+
+    // Act
+    TEST_ASSERT_TRUE(collection.LoadFromFile([&](ModuleType type, uint8_t address, uint16_t initialData) { return CreateRealModule(bus, type, address, initialData); }));
+
+    // Assert
+    TEST_ASSERT_EQUAL(2, collection.Count());
+    TEST_ASSERT_EQUAL_STRING("Hall", PinName(collection, 3, PinDirection::Output, 0).c_str());
+    TEST_ASSERT_EQUAL_STRING("", PinName(collection, 3, PinDirection::Output, 1).c_str());
+    TEST_ASSERT_EQUAL_STRING("Front door", PinName(collection, 3, PinDirection::Output, 7).c_str());
+    TEST_ASSERT_EQUAL_STRING("Living", PinName(collection, 4, PinDirection::Input, 0).c_str());
+}
+
+void ModuleCollection_SetPinNames_NamesAndSaves()
+{
+    // Arrange
+    MockBus bus;
+    MockStorage storage;
+    storage.AddTestFile("modules.ini", "[Module]\nType=Dimmer\nAddress=4\nInitialData=0000\nInput.1=Kitchen\n");
+    ModuleCollection collection(storage, "modules.ini");
+    collection.LoadFromFile([&](ModuleType type, uint8_t address, uint16_t initialData) { return CreateRealModule(bus, type, address, initialData); });
+
+    // Act: name one, clear another
+    const auto status = collection.SetPinNames(4, {
+        { .Direction = PinDirection::Input, .Index = 0, .Name = "Living" },
+        { .Direction = PinDirection::Input, .Index = 1, .Name = "" },
+    });
+
+    // Assert
+    TEST_ASSERT_EQUAL(UpdateModuleStatus::NoError, status);
+    TEST_ASSERT_EQUAL_STRING("[Module]\nType=Dimmer\nAddress=4\nInitialData=0000\nInput.0=Living\n", ReadFile(storage, "modules.ini").c_str());
+
+    ModuleCollection reloaded(storage, "modules.ini");
+    reloaded.LoadFromFile([&](ModuleType type, uint8_t address, uint16_t initialData) { return CreateRealModule(bus, type, address, initialData); });
+    TEST_ASSERT_EQUAL_STRING("Living", PinName(reloaded, 4, PinDirection::Input, 0).c_str());
+    TEST_ASSERT_EQUAL_STRING("", PinName(reloaded, 4, PinDirection::Input, 1).c_str());
+}
+
+void ModuleCollection_SetPinNames_InvalidUpdate_ChangesNothing()
+{
+    // Arrange
+    MockBus bus;
+    MockStorage storage;
+    storage.AddTestFile("modules.ini", "[Module]\nType=Dimmer\nAddress=4\nInitialData=0000\n");
+    ModuleCollection collection(storage, "modules.ini");
+    collection.LoadFromFile([&](ModuleType type, uint8_t address, uint16_t initialData) { return CreateRealModule(bus, type, address, initialData); });
+
+    // Act & Assert: the first update is fine, but the second is not, so neither happens
+    TEST_ASSERT_EQUAL(UpdateModuleStatus::PinIndexOutOfRange, collection.SetPinNames(4, {
+        { .Direction = PinDirection::Input, .Index = 0, .Name = "Living" },
+        { .Direction = PinDirection::Output, .Index = 0, .Name = "Dimmers have no outputs" },
+    }));
+    TEST_ASSERT_EQUAL(UpdateModuleStatus::InvalidPinName, collection.SetPinNames(4, {
+        { .Direction = PinDirection::Input, .Index = 0, .Name = "Living" },
+        { .Direction = PinDirection::Input, .Index = 1, .Name = "Kitchen, left" },
+    }));
+    TEST_ASSERT_EQUAL(UpdateModuleStatus::UnknownModule, collection.SetPinNames(9, {}));
+
+    TEST_ASSERT_EQUAL_STRING("", PinName(collection, 4, PinDirection::Input, 0).c_str());
+    TEST_ASSERT_EQUAL_STRING("[Module]\nType=Dimmer\nAddress=4\nInitialData=0000\n", ReadFile(storage, "modules.ini").c_str());
+}
+
+void ModuleCollection_SetPinNames_SaveFails_RestoresNames()
+{
+    // Arrange
+    MockBus bus;
+    MockStorage storage;
+    storage.AddTestFile("modules.ini", "[Module]\nType=Dimmer\nAddress=4\nInitialData=0000\nInput.0=Living\n");
+    ModuleCollection collection(storage, "modules.ini");
+    collection.LoadFromFile([&](ModuleType type, uint8_t address, uint16_t initialData) { return CreateRealModule(bus, type, address, initialData); });
+    storage.FailWrites = true;
+
+    // Act
+    const auto status = collection.SetPinNames(4, {
+        { .Direction = PinDirection::Input, .Index = 0, .Name = "First" },
+        { .Direction = PinDirection::Input, .Index = 0, .Name = "Second" },
+    });
+
+    // Assert
+    TEST_ASSERT_EQUAL(UpdateModuleStatus::FailedToStoreModules, status);
+    TEST_ASSERT_EQUAL_STRING("Living", PinName(collection, 4, PinDirection::Input, 0).c_str());
+}
+
 int main()
 {
     UNITY_BEGIN();
+
+    RUN_TEST(ModuleCollection_LoadFromFile_AppliesPinNames);
+    RUN_TEST(ModuleCollection_SetPinNames_NamesAndSaves);
+    RUN_TEST(ModuleCollection_SetPinNames_InvalidUpdate_ChangesNothing);
+    RUN_TEST(ModuleCollection_SetPinNames_SaveFails_RestoresNames);
     
     RUN_TEST(ModuleCollection_Constructor_FileMissing_InitializesEmpty);
     RUN_TEST(ModuleCollection_Constructor_FileWithContent_LoadsModules);

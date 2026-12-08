@@ -4,6 +4,7 @@
 #include <IniReader.h>
 #include <KnownFiltersWriter.h>
 #include <NumberUtilities.h>
+#include <PinNames.h>
 
 #include "KeyVault.h"
 
@@ -19,7 +20,9 @@
 #include <cstring>
 #include <memory>
 #include <new>
+#include <optional>
 #include <string>
+#include <vector>
 
 struct WebServerContext
 {
@@ -96,28 +99,63 @@ esp_err_t configuration_detect_modules_handler(httpd_req_t *req)
     return ESP_OK;
 }
 
-esp_err_t configuration_forget_module_handler(httpd_req_t *req)
+// Reads the `address` query parameter of a module; on failure, sends a 400 and returns nullopt
+static std::optional<uint8_t> TryGetAddressFromQuery(httpd_req_t *req)
 {
-    const auto* context = (WebServerContext*)req->user_ctx;
-    httpd_resp_set_hdr(req, "Connection", "close");
-
     char query[32];
     char addressText[8];
     if (httpd_req_get_url_query_str(req, query, sizeof(query)) != ESP_OK
         || httpd_query_key_value(query, "address", addressText, sizeof(addressText)) != ESP_OK)
     {
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Missing address");
-        return ESP_FAIL;
+        return std::nullopt;
     }
 
     const auto address = NumberUtilities::ParseInt(addressText);
     if (!address || *address < 1 || *address > 127)
     {
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid address");
-        return ESP_FAIL;
+        return std::nullopt;
     }
 
-    if (!context->manager->ForgetModule((uint8_t)*address))
+    return (uint8_t)*address;
+}
+
+// Feeds the request body to the reader in chunks; on failure, sends a 400 and returns false
+static bool FeedBody(httpd_req_t *req, IniReader& reader)
+{
+    char chunk[128];
+    size_t remaining = req->content_len;
+    while (remaining > 0)
+    {
+        const int received = httpd_req_recv(req, chunk, std::min(remaining, sizeof(chunk)));
+        if (received == HTTPD_SOCK_ERR_TIMEOUT)
+            continue;
+
+        if (received <= 0)
+        {
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Failed to receive body");
+            return false;
+        }
+
+        reader.Feed(chunk, received);
+        remaining -= received;
+    }
+
+    reader.Finalize();
+    return true;
+}
+
+esp_err_t configuration_forget_module_handler(httpd_req_t *req)
+{
+    const auto* context = (WebServerContext*)req->user_ctx;
+    httpd_resp_set_hdr(req, "Connection", "close");
+
+    const auto address = TryGetAddressFromQuery(req);
+    if (!address)
+        return ESP_FAIL;
+
+    if (!context->manager->ForgetModule(*address))
     {
         httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "Unknown module");
         return ESP_FAIL;
@@ -306,24 +344,8 @@ esp_err_t configuration_update_filter_handler(httpd_req_t *req)
         else if (key == "Connections") connections = value;
     });
 
-    char chunk[128];
-    size_t remaining = req->content_len;
-    while (remaining > 0)
-    {
-        const int received = httpd_req_recv(req, chunk, std::min(remaining, sizeof(chunk)));
-        if (received == HTTPD_SOCK_ERR_TIMEOUT)
-            continue;
-
-        if (received <= 0)
-        {
-            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Failed to receive body");
-            return ESP_FAIL;
-        }
-
-        reader.Feed(chunk, received);
-        remaining -= received;
-    }
-    reader.Finalize();
+    if (!FeedBody(req, reader))
+        return ESP_FAIL;
 
     if (numberOfFilterSections != 1)
     {
@@ -367,6 +389,85 @@ esp_err_t configuration_update_filter_handler(httpd_req_t *req)
 
     httpd_resp_set_type(req, "text/plain");
     httpd_resp_sendstr(req, "Filter updated");
+    return ESP_OK;
+}
+
+// Body: a single [Module] section naming pins, e.g. "Input.0=Living" or "Output.3=Hall"; an empty value clears a name.
+// Pins that are not listed keep their name. All or nothing: on failure no pin changes.
+esp_err_t configuration_update_module_handler(httpd_req_t *req)
+{
+    const auto* context = (WebServerContext*)req->user_ctx;
+    httpd_resp_set_hdr(req, "Connection", "close");
+
+    const auto address = TryGetAddressFromQuery(req);
+    if (!address)
+        return ESP_FAIL;
+
+    bool inModuleSection = false;
+    size_t numberOfModuleSections = 0;
+    std::vector<PinNameUpdate> updates;
+    std::string unknownKey;
+
+    IniReader reader;
+    reader.OnSection([&](std::string_view section)
+    {
+        inModuleSection = (section == "Module");
+        if (inModuleSection)
+            numberOfModuleSections++;
+    });
+
+    reader.OnKeyValue([&](std::string_view, std::string_view key, std::string_view value)
+    {
+        if (!inModuleSection || numberOfModuleSections != 1)
+            return;
+
+        if (const auto pinNameKey = TryParsePinNameKey(key))
+            updates.push_back({ .Direction = pinNameKey->Direction, .Index = pinNameKey->Index, .Name = std::string(value) });
+        else if (key != "Address" && key != "Id" && key != "Type" && unknownKey.empty())
+            unknownKey = key;
+    });
+
+    if (!FeedBody(req, reader))
+        return ESP_FAIL;
+
+    if (numberOfModuleSections != 1)
+    {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Expected exactly one [Module] section");
+        return ESP_FAIL;
+    }
+
+    if (!unknownKey.empty())
+    {
+        char message[64];
+        snprintf(message, sizeof(message), "Unknown key %.32s", unknownKey.c_str());
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, message);
+        return ESP_FAIL;
+    }
+
+    switch (context->manager->UpdateModulePinNames(*address, updates))
+    {
+        case UpdateModuleStatus::NoError:
+            break;
+
+        case UpdateModuleStatus::UnknownModule:
+            httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "Unknown module");
+            return ESP_FAIL;
+
+        case UpdateModuleStatus::PinIndexOutOfRange:
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Pin index out of range");
+            return ESP_FAIL;
+
+        case UpdateModuleStatus::InvalidPinName:
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid pin name: at most 32 characters, no commas, line breaks or surrounding spaces");
+            return ESP_FAIL;
+
+        case UpdateModuleStatus::FailedToStoreModules:
+            httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to update the modules file, the pins were left unchanged");
+            return ESP_FAIL;
+    }
+
+    httpd_resp_set_type(req, "text/plain");
+    httpd_resp_sendstr(req, "Module updated");
     return ESP_OK;
 }
 
@@ -472,7 +573,7 @@ void WebServer::Start(std::string_view version, IStorage& storage, Manager& mana
     httpd_handle_t server = NULL;
 
     config.stack_size = 8192;
-    config.max_uri_handlers = 13; // Exactly the handlers registered below; raise when adding one
+    config.max_uri_handlers = 14; // Exactly the handlers registered below; raise when adding one
     config.uri_match_fn = httpd_uri_match_wildcard;
 
     if (httpd_start(&server, &config) == ESP_OK)
@@ -512,6 +613,15 @@ void WebServer::Start(std::string_view version, IStorage& storage, Manager& mana
             .user_ctx  = &context,
         };
         httpd_register_uri_handler(server, &configuration_modules_uri);
+
+        httpd_uri_t configuration_update_module_uri =
+        {
+            .uri       = "/configuration/update-module",
+            .method    = HTTP_POST,
+            .handler   = configuration_update_module_handler,
+            .user_ctx  = &context,
+        };
+        httpd_register_uri_handler(server, &configuration_update_module_uri);
 
         httpd_uri_t configuration_update_filter_uri =
         {

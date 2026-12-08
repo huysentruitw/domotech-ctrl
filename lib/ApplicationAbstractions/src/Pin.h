@@ -66,7 +66,7 @@ private:
     PinState m_state;
     IPinObserver* m_observer = nullptr;
 
-    std::string_view m_name;
+    std::string m_name; // Owned: module pin names are given by the user, not literals
 
     std::weak_ptr<Pin> m_connectedOutputPin;
     std::vector<std::weak_ptr<Pin>> m_connectedInputPins;

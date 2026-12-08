@@ -1,0 +1,48 @@
+type: http_request
+model: http_request
+id: rq_Pn3mXr7KdQ
+createdAt: 2026-12-08T20:15:00
+updatedAt: 2026-12-08T20:15:00
+workspaceId: wk_u8HifqEVo2
+folderId: null
+authentication: {}
+authenticationType: null
+body:
+  text: |
+    [Module]
+    Input.0=Living
+    Input.1=Kitchen
+bodyType: other
+description: Names pins of a module. Pins that are not listed keep their name; an empty value clears one. All or nothing.
+headers:
+- enabled: true
+  name: Content-Type
+  value: text/plain
+  id: Pn3mXr7KdH
+method: POST
+name: Update Module
+sortPriority: 2750.0
+url: ${[ api_uri ]}/configuration/update-module?address=
+urlParameters:
+- enabled: true
+  name: address
+  value: '4'
+  id: Pn3mXr7KdP
+settingSendCookies:
+  enabled: false
+  value: true
+settingStoreCookies:
+  enabled: false
+  value: true
+settingValidateCertificates:
+  enabled: false
+  value: true
+settingFollowRedirects:
+  enabled: false
+  value: true
+settingRequestTimeout:
+  enabled: false
+  value: 0
+settingHttpVersion:
+  enabled: false
+  value: auto

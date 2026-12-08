@@ -16,8 +16,14 @@ public:
         return true;
     }
 
+    // Makes WriteFile fail, to test what happens when the flash is full or broken
+    bool FailWrites = false;
+
     bool WriteFile(std::string_view fileName, std::string_view content) noexcept override
     {
+        if (FailWrites)
+            return false;
+
         m_testFiles[std::string(fileName)] = std::string(content);
         return true;
     }

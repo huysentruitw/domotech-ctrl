@@ -14,7 +14,7 @@ body:
     Type=Light
     Connections=I0=A3:O1,O0=A5:I1,I1=A5:O1
 bodyType: other
-description: 'Replaces the filter named by the id query parameter, all or nothing. Id (rename) and Type are optional in the body.'
+description: Replaces the filter named by the id query parameter, all or nothing. Id (rename) and Type are optional in the body.
 headers:
 - enabled: true
   name: Content-Type
@@ -29,3 +29,21 @@ urlParameters:
   name: id
   value: Lamp bureau
   id: Uf4pFw8RtP
+settingSendCookies:
+  enabled: false
+  value: true
+settingStoreCookies:
+  enabled: false
+  value: true
+settingValidateCertificates:
+  enabled: false
+  value: true
+settingFollowRedirects:
+  enabled: false
+  value: true
+settingRequestTimeout:
+  enabled: false
+  value: 0
+settingHttpVersion:
+  enabled: false
+  value: auto

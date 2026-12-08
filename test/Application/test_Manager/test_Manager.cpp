@@ -297,9 +297,42 @@ void DescribeModules_SendFails_StopsAndReturnsFalse()
     TEST_ASSERT_EQUAL(1, calls);
 }
 
+std::string DescribeAllModules(Manager& target)
+{
+    std::string description;
+    target.DescribeModules([&](std::string_view chunk) { description.append(chunk); return true; });
+    return description;
+}
+
+void UpdateModulePinNames_ShowsInTheDescriptorAndSurvivesARestart()
+{
+    // Act
+    const auto status = manager->UpdateModulePinNames(5, {
+        { .Direction = PinDirection::Input, .Index = 0, .Name = "Lamp bureau" },
+        { .Direction = PinDirection::Output, .Index = 0, .Name = "Lamp bureau state" },
+    });
+
+    // Assert
+    TEST_ASSERT_EQUAL(UpdateModuleStatus::NoError, status);
+    TEST_ASSERT_TRUE(DescribeAllModules(*manager).find("Address=5\nInput.0=Lamp bureau,DigitalValue\n") != std::string::npos);
+    TEST_ASSERT_TRUE(ReadFile("Modules.ini").find("InitialData=0008\nInput.0=Lamp bureau\nOutput.0=Lamp bureau state\n") != std::string::npos);
+
+    Manager restarted(*storage, *bridge);
+    restarted.Start();
+    TEST_ASSERT_TRUE(DescribeAllModules(restarted).find("Output.0=Lamp bureau state,DigitalValue\n") != std::string::npos);
+}
+
+void UpdateModulePinNames_UnknownModule_Fails()
+{
+    TEST_ASSERT_EQUAL(UpdateModuleStatus::UnknownModule, manager->UpdateModulePinNames(99, {}));
+}
+
 int main(int argc, char** argv)
 {
     UNITY_BEGIN();
+
+    RUN_TEST(UpdateModulePinNames_ShowsInTheDescriptorAndSurvivesARestart);
+    RUN_TEST(UpdateModulePinNames_UnknownModule_Fails);
 
     RUN_TEST(UpdateFilter_SameConnections_TakesOverItsOwnPins);
     RUN_TEST(UpdateFilter_NewConnections_RewritesFileAndFreesOldPins);

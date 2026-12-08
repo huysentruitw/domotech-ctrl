@@ -53,6 +53,8 @@ public:
     static bool Disconnect(std::weak_ptr<Pin> inputPin, std::weak_ptr<Pin> outputPin) noexcept;
     bool IsConnected() const noexcept;
 
+    std::vector<std::weak_ptr<Pin>> GetConnectedPins() const noexcept;
+
     bool operator==(const std::shared_ptr<Pin>& other) const noexcept
     {
         return this == other.get();

@@ -1,0 +1,31 @@
+type: http_request
+model: http_request
+id: rq_Uf4pFw8RtN
+createdAt: 2026-12-08T20:00:00
+updatedAt: 2026-12-08T20:00:00
+workspaceId: wk_u8HifqEVo2
+folderId: null
+authentication: {}
+authenticationType: null
+body:
+  text: |
+    [Filter]
+    Id=Lamp bureau
+    Type=Light
+    Connections=I0=A3:O1,O0=A5:I1,I1=A5:O1
+bodyType: other
+description: 'Replaces the filter named by the id query parameter, all or nothing. Id (rename) and Type are optional in the body.'
+headers:
+- enabled: true
+  name: Content-Type
+  value: text/plain
+  id: Uf4pFw8RtH
+method: POST
+name: Update Filter
+sortPriority: 10250.0
+url: ${[ api_uri ]}/configuration/update-filter?id=
+urlParameters:
+- enabled: true
+  name: id
+  value: Lamp bureau
+  id: Uf4pFw8RtP

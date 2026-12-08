@@ -176,32 +176,73 @@ std::shared_ptr<Filter> FilterCollection::TryGetFilterById(std::string_view id) 
     return it->second;
 }
 
+std::shared_ptr<Filter> FilterCollection::ReplaceFilter(std::string_view id, std::unique_ptr<Filter> replacement, std::string_view connections) noexcept
+{
+    const auto it = m_filters.find(id);
+    if (it == m_filters.end())
+        return nullptr;
+
+    const std::string_view replacementId = replacement->GetId();
+    if (replacementId != id && TryGetFilterById(replacementId))
+        return nullptr; // Renaming onto another filter
+
+    bool replacedInFile = false;
+    const bool rewritten = RewriteFile(
+        [&](IniWriter& iniWriter, std::string_view filterId, std::string_view typeName, std::string_view filterConnections)
+        {
+            if (filterId != id)
+            {
+                WriteFilterSection(iniWriter, filterId, typeName, filterConnections);
+                return false;
+            }
+
+            WriteFilterSection(iniWriter, replacementId, GetFilterTypeName(replacement->GetType()), connections);
+            replacedInFile = true;
+            return true;
+        });
+
+    if (!rewritten || (!replacedInFile && !AppendFilterToFile(m_fileName, *replacement, connections)))
+        return nullptr;
+
+    // `id` may point into the replaced filter, so it is not used from here on
+    m_filters.erase(it);
+
+    std::shared_ptr<Filter> owned = std::move(replacement);
+    m_filters.emplace(owned->GetId(), owned);
+    return owned;
+}
+
 bool FilterCollection::RemoveFromFile(FilterPredicateFn shouldRemove) const noexcept
 {
+    return RewriteFile(
+        [&](IniWriter& iniWriter, std::string_view id, std::string_view typeName, std::string_view connections)
+        {
+            if (shouldRemove(id, connections))
+                return true;
+
+            WriteFilterSection(iniWriter, id, typeName, connections);
+            return false;
+        });
+}
+
+bool FilterCollection::RewriteFile(FilterRewriteFn rewrite) const noexcept
+{
     IniWriter iniWriter;
-    bool removedAny = false;
-    bool keptAny = false;
+    bool changed = false;
 
     const bool read = ForEachFilterInFile(m_storage, m_fileName,
         [&](std::string_view id, std::string_view typeName, std::string_view connections)
         {
-            if (shouldRemove(id, connections))
-            {
-                removedAny = true;
-                return;
-            }
-
-            WriteFilterSection(iniWriter, id, typeName, connections);
-            keptAny = true;
+            changed |= rewrite(iniWriter, id, typeName, connections);
         });
 
     if (!read)
         return false;
 
-    if (!removedAny)
+    if (!changed)
         return true;
 
-    if (!keptAny)
+    if (iniWriter.GetContent().empty())
         return m_storage.RemoveFile(m_fileName);
 
     const std::string tempFileName = std::string(m_fileName) + ".tmp";

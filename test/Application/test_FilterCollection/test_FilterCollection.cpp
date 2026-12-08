@@ -287,10 +287,107 @@ void FilterCollection_RemoveFilter_Unknown_ReturnsFalse()
     TEST_ASSERT_FALSE(collection.RemoveFilter("missing"));
 }
 
+static std::vector<std::string> ReloadFilters(MockStorage& storage)
+{
+    FilterCollection reloaded(storage, "filters.ini");
+    std::vector<std::string> loaded;
+    reloaded.LoadFromFile([&](std::string_view id, std::string_view typeName, std::string_view connections)
+    {
+        loaded.push_back(std::string(id) + "|" + std::string(typeName) + "|" + std::string(connections));
+        return std::unique_ptr<Filter>(std::make_unique<MockFilter>(id));
+    });
+    return loaded;
+}
+
+void FilterCollection_ReplaceFilter_ReplacesInPlaceInMemoryAndFile()
+{
+    // Arrange
+    MockStorage storage;
+    FilterCollection collection(storage, "filters.ini");
+    collection.AddFilter(std::make_unique<MockFilter>("one"), "I0=A1:O0");
+    const auto original = collection.AddFilter(std::make_unique<MockFilter>("two"), "I0=A2:O1");
+    collection.AddFilter(std::make_unique<MockFilter>("three"), "I0=A3:O2");
+
+    // Act
+    const auto replacement = collection.ReplaceFilter("two", std::make_unique<MockFilter>("two"), "I0=A4:O3");
+
+    // Assert
+    TEST_ASSERT_NOT_NULL(replacement.get());
+    TEST_ASSERT_TRUE(collection.TryGetFilterById("two") == replacement);
+    TEST_ASSERT_TRUE(replacement != original);
+
+    const auto loaded = ReloadFilters(storage);
+    TEST_ASSERT_EQUAL(3, loaded.size());
+    TEST_ASSERT_EQUAL_STRING("one|Switch|I0=A1:O0", loaded[0].c_str());
+    TEST_ASSERT_EQUAL_STRING("two|Switch|I0=A4:O3", loaded[1].c_str());
+    TEST_ASSERT_EQUAL_STRING("three|Switch|I0=A3:O2", loaded[2].c_str());
+}
+
+void FilterCollection_ReplaceFilter_Rename_MovesTheId()
+{
+    // Arrange
+    MockStorage storage;
+    FilterCollection collection(storage, "filters.ini");
+    collection.AddFilter(std::make_unique<MockFilter>("one"), "I0=A1:O0");
+    collection.AddFilter(std::make_unique<MockFilter>("two"), "I0=A2:O1");
+
+    // Act
+    const auto replacement = collection.ReplaceFilter("one", std::make_unique<MockFilter>("uno"), "I0=A1:O0");
+
+    // Assert
+    TEST_ASSERT_NOT_NULL(replacement.get());
+    TEST_ASSERT_NULL(collection.TryGetFilterById("one").get());
+    TEST_ASSERT_TRUE(collection.TryGetFilterById("uno") == replacement);
+
+    const auto loaded = ReloadFilters(storage);
+    TEST_ASSERT_EQUAL(2, loaded.size());
+    TEST_ASSERT_EQUAL_STRING("uno|Switch|I0=A1:O0", loaded[0].c_str());
+    TEST_ASSERT_EQUAL_STRING("two|Switch|I0=A2:O1", loaded[1].c_str());
+}
+
+void FilterCollection_ReplaceFilter_RenameOntoOtherFilter_ChangesNothing()
+{
+    // Arrange
+    MockStorage storage;
+    FilterCollection collection(storage, "filters.ini");
+    const auto one = collection.AddFilter(std::make_unique<MockFilter>("one"), "I0=A1:O0");
+    const auto two = collection.AddFilter(std::make_unique<MockFilter>("two"), "I0=A2:O1");
+
+    // Act
+    const auto replacement = collection.ReplaceFilter("one", std::make_unique<MockFilter>("two"), "I0=A3:O2");
+
+    // Assert
+    TEST_ASSERT_NULL(replacement.get());
+    TEST_ASSERT_TRUE(collection.TryGetFilterById("one") == one);
+    TEST_ASSERT_TRUE(collection.TryGetFilterById("two") == two);
+
+    const auto loaded = ReloadFilters(storage);
+    TEST_ASSERT_EQUAL(2, loaded.size());
+    TEST_ASSERT_EQUAL_STRING("one|Switch|I0=A1:O0", loaded[0].c_str());
+    TEST_ASSERT_EQUAL_STRING("two|Switch|I0=A2:O1", loaded[1].c_str());
+}
+
+void FilterCollection_ReplaceFilter_Unknown_ReturnsNull()
+{
+    // Arrange
+    MockStorage storage;
+    FilterCollection collection(storage, "filters.ini");
+    collection.AddFilter(std::make_unique<MockFilter>("one"), "I0=A1:O0");
+
+    // Act & Assert
+    TEST_ASSERT_NULL(collection.ReplaceFilter("missing", std::make_unique<MockFilter>("missing"), "I0=A1:O0").get());
+    TEST_ASSERT_NULL(collection.TryGetFilterById("missing").get());
+    TEST_ASSERT_EQUAL(1, ReloadFilters(storage).size());
+}
+
 int main()
 {
     UNITY_BEGIN();
-    
+
+    RUN_TEST(FilterCollection_ReplaceFilter_ReplacesInPlaceInMemoryAndFile);
+    RUN_TEST(FilterCollection_ReplaceFilter_Rename_MovesTheId);
+    RUN_TEST(FilterCollection_ReplaceFilter_RenameOntoOtherFilter_ChangesNothing);
+    RUN_TEST(FilterCollection_ReplaceFilter_Unknown_ReturnsNull);
     RUN_TEST(FilterCollection_Constructor_FileMissing_InitializesEmpty);
     RUN_TEST(FilterCollection_Constructor_FileWithContent_LoadsFilters);
     RUN_TEST(FilterCollection_AddFilter_AddsSingleFilter);

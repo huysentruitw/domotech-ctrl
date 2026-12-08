@@ -310,10 +310,61 @@ void PinConnection_DestroyedInputPin_ReleasesItsMemory()
     TEST_ASSERT_EQUAL(before, g_liveAllocations);
 }
 
+void GetConnectedPins_Input_ReturnsItsOutput()
+{
+    // Arrange
+    auto inputPin = PinFactory::CreateInputPin<DigitalValue>();
+    auto outputPin = PinFactory::CreateOutputPin<DigitalValue>();
+    Pin::Connect(inputPin, outputPin);
+
+    // Act
+    const auto connectedPins = inputPin->GetConnectedPins();
+
+    // Assert
+    TEST_ASSERT_EQUAL(1, connectedPins.size());
+    TEST_ASSERT_TRUE(connectedPins[0].lock() == outputPin);
+}
+
+void GetConnectedPins_Output_ReturnsItsLiveInputs()
+{
+    // Arrange
+    auto outputPin = PinFactory::CreateOutputPin<DigitalValue>();
+    auto inputPin1 = PinFactory::CreateInputPin<DigitalValue>();
+    auto inputPin2 = PinFactory::CreateInputPin<DigitalValue>();
+    Pin::Connect(inputPin1, outputPin);
+    Pin::Connect(inputPin2, outputPin);
+    {
+        auto expiredInputPin = PinFactory::CreateInputPin<DigitalValue>();
+        Pin::Connect(expiredInputPin, outputPin);
+    }
+
+    // Act
+    const auto connectedPins = outputPin->GetConnectedPins();
+
+    // Assert
+    TEST_ASSERT_EQUAL(2, connectedPins.size());
+    TEST_ASSERT_TRUE(connectedPins[0].lock() == inputPin1);
+    TEST_ASSERT_TRUE(connectedPins[1].lock() == inputPin2);
+}
+
+void GetConnectedPins_Unconnected_ReturnsNothing()
+{
+    // Arrange
+    auto inputPin = PinFactory::CreateInputPin<DigitalValue>();
+    auto outputPin = PinFactory::CreateOutputPin<DigitalValue>();
+
+    // Act & Assert
+    TEST_ASSERT_EQUAL(0, inputPin->GetConnectedPins().size());
+    TEST_ASSERT_EQUAL(0, outputPin->GetConnectedPins().size());
+}
+
 int main()
 {
     UNITY_BEGIN();
-    
+
+    RUN_TEST(GetConnectedPins_Input_ReturnsItsOutput);
+    RUN_TEST(GetConnectedPins_Output_ReturnsItsLiveInputs);
+    RUN_TEST(GetConnectedPins_Unconnected_ReturnsNothing);
     RUN_TEST(InputPin_InitialState);
     RUN_TEST(InputPin_StateChange_TriggersCallback);
     RUN_TEST(OutputPin_InitialState);

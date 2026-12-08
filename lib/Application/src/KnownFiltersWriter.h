@@ -1,10 +1,6 @@
 #pragma once
 
-#include <FunctionRef.h>
-
-#include <string_view>
-
-using ChunkSinkFn = FunctionRef<bool(std::string_view chunk)>;
+#include "Manager.h"
 
 class KnownFiltersWriter final
 {

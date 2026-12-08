@@ -4,6 +4,7 @@
 
 #include <memory>
 #include <optional>
+#include <string_view>
 
 enum class CreateFilterStatus
 {
@@ -26,3 +27,22 @@ struct CreateFilterResult
     CreateFilterStatus Status;
     std::optional<size_t> FailedAtMappingIndex = std::nullopt;
 };
+
+constexpr std::string_view DescribeCreateFilterStatus(CreateFilterStatus status) noexcept
+{
+    switch (status)
+    {
+        case CreateFilterStatus::NoError: return "No error";
+        case CreateFilterStatus::FilterAlreadyExists: return "Filter already exists";
+        case CreateFilterStatus::FailedToStoreFilter: return "Failed to store filter";
+        case CreateFilterStatus::FailedToParseConnections: return "Failed to parse connections";
+        case CreateFilterStatus::UnknownFilterType: return "Unknown filter type";
+        case CreateFilterStatus::PinDirectionsMismatch: return "Pin directions mismatch";
+        case CreateFilterStatus::UnknownRemoteModule: return "Unknown remote module";
+        case CreateFilterStatus::LocalPinIndexOutOfRange: return "Local pin index out of range";
+        case CreateFilterStatus::RemotePinIndexOutOfRange: return "Remote pin index out of range";
+        case CreateFilterStatus::PinConnectionFailed: return "Pin connection failed";
+    }
+
+    return "Unknown error";
+}

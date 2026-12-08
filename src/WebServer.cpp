@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cinttypes>
 #include <cstdio>
+#include <cstring>
 #include <memory>
 #include <new>
 #include <string>
@@ -127,25 +128,52 @@ esp_err_t configuration_forget_module_handler(httpd_req_t *req)
     return ESP_OK;
 }
 
-esp_err_t configuration_remove_filter_handler(httpd_req_t *req)
+// Reads the URL-encoded (e.g. "Lamp%20bureau") `id` query parameter, which httpd_query_key_value does not decode
+static bool TryGetIdFromQuery(httpd_req_t *req, std::string& id)
 {
-    const auto* context = (WebServerContext*)req->user_ctx;
-    httpd_resp_set_hdr(req, "Connection", "close");
-
-    // The id is URL-encoded (e.g. "Lamp%20bureau"), which httpd_query_key_value does not decode
     const size_t queryLength = httpd_req_get_url_query_len(req);
     std::string query(queryLength + 1, '\0');
-    std::string id(queryLength + 1, '\0'); // Decoding never makes it longer
+    id.assign(queryLength + 1, '\0'); // Decoding never makes it longer
     if (queryLength == 0
         || httpd_req_get_url_query_str(req, query.data(), query.size()) != ESP_OK
         || !FormDecoder::TryGetValue(std::string_view(query.data(), queryLength), "id", id.data(), id.size())
         || id[0] == '\0')
     {
+        return false;
+    }
+
+    id.resize(strlen(id.c_str()));
+    return true;
+}
+
+esp_err_t configuration_modules_handler(httpd_req_t *req)
+{
+    const auto* context = (WebServerContext*)req->user_ctx;
+    httpd_resp_set_hdr(req, "Connection", "close");
+    httpd_resp_set_type(req, "text/plain");
+
+    const bool sent = context->manager->DescribeModules([&](std::string_view chunk)
+    {
+        return httpd_resp_send_chunk(req, chunk.data(), chunk.size()) == ESP_OK;
+    });
+
+    httpd_resp_send_chunk(req, nullptr, 0);
+    return sent ? ESP_OK : ESP_FAIL;
+}
+
+esp_err_t configuration_remove_filter_handler(httpd_req_t *req)
+{
+    const auto* context = (WebServerContext*)req->user_ctx;
+    httpd_resp_set_hdr(req, "Connection", "close");
+
+    std::string id;
+    if (!TryGetIdFromQuery(req, id))
+    {
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Missing id");
         return ESP_FAIL;
     }
 
-    switch (context->manager->RemoveFilter(id.c_str()))
+    switch (context->manager->RemoveFilter(id))
     {
         case RemoveFilterStatus::NoError:
             break;
@@ -237,6 +265,108 @@ esp_err_t configuration_create_filter_handler(httpd_req_t *req)
     httpd_resp_set_hdr(req, "Connection", "close");
     httpd_resp_set_type(req, "text/plain");
     httpd_resp_sendstr(req, response);
+    return ESP_OK;
+}
+
+// Body: a single [Filter] section like the create endpoint takes. Id (rename) and Type are optional and default to
+// those of the filter being updated; Connections is required. All or nothing: on failure the filter stays as it was.
+esp_err_t configuration_update_filter_handler(httpd_req_t *req)
+{
+    const auto* context = (WebServerContext*)req->user_ctx;
+    httpd_resp_set_hdr(req, "Connection", "close");
+
+    std::string id;
+    if (!TryGetIdFromQuery(req, id))
+    {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Missing id");
+        return ESP_FAIL;
+    }
+
+    bool inFilterSection = false;
+    size_t numberOfFilterSections = 0;
+    std::string newId;
+    std::string type;
+    std::string connections;
+
+    IniReader reader;
+    reader.OnSection([&](std::string_view section)
+    {
+        inFilterSection = (section == "Filter");
+        if (inFilterSection)
+            numberOfFilterSections++;
+    });
+
+    reader.OnKeyValue([&](std::string_view, std::string_view key, std::string_view value)
+    {
+        if (!inFilterSection || numberOfFilterSections != 1)
+            return;
+
+        if (key == "Id") newId = value;
+        else if (key == "Type") type = value;
+        else if (key == "Connections") connections = value;
+    });
+
+    char chunk[128];
+    size_t remaining = req->content_len;
+    while (remaining > 0)
+    {
+        const int received = httpd_req_recv(req, chunk, std::min(remaining, sizeof(chunk)));
+        if (received == HTTPD_SOCK_ERR_TIMEOUT)
+            continue;
+
+        if (received <= 0)
+        {
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Failed to receive body");
+            return ESP_FAIL;
+        }
+
+        reader.Feed(chunk, received);
+        remaining -= received;
+    }
+    reader.Finalize();
+
+    if (numberOfFilterSections != 1)
+    {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Expected exactly one [Filter] section");
+        return ESP_FAIL;
+    }
+
+    if (connections.empty())
+    {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Missing connections");
+        return ESP_FAIL;
+    }
+
+    const auto result = context->manager->UpdateFilter(id, newId, type, connections);
+    switch (result.Status)
+    {
+        case UpdateFilterStatus::NoError:
+            break;
+
+        case UpdateFilterStatus::UnknownFilter:
+            httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "Unknown filter");
+            return ESP_FAIL;
+
+        case UpdateFilterStatus::InvalidReplacement:
+        {
+            const auto reason = DescribeCreateFilterStatus(result.Replacement.Status);
+            char message[96];
+            if (result.Replacement.FailedAtMappingIndex)
+                snprintf(message, sizeof(message), "%.*s at mapping %u", (int)reason.length(), reason.data(), (unsigned)*result.Replacement.FailedAtMappingIndex);
+            else
+                snprintf(message, sizeof(message), "%.*s", (int)reason.length(), reason.data());
+
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, message);
+            return ESP_FAIL;
+        }
+
+        case UpdateFilterStatus::FailedToStoreFilter:
+            httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to update the filters file, the filter was left unchanged");
+            return ESP_FAIL;
+    }
+
+    httpd_resp_set_type(req, "text/plain");
+    httpd_resp_sendstr(req, "Filter updated");
     return ESP_OK;
 }
 
@@ -342,7 +472,7 @@ void WebServer::Start(std::string_view version, IStorage& storage, Manager& mana
     httpd_handle_t server = NULL;
 
     config.stack_size = 8192;
-    config.max_uri_handlers = 11; // Exactly the handlers registered below; raise when adding one
+    config.max_uri_handlers = 13; // Exactly the handlers registered below; raise when adding one
     config.uri_match_fn = httpd_uri_match_wildcard;
 
     if (httpd_start(&server, &config) == ESP_OK)
@@ -373,6 +503,24 @@ void WebServer::Start(std::string_view version, IStorage& storage, Manager& mana
             .user_ctx  = &context,
         };
         httpd_register_uri_handler(server, &configuration_detect_modules_uri);
+
+        httpd_uri_t configuration_modules_uri =
+        {
+            .uri       = "/configuration/modules",
+            .method    = HTTP_GET,
+            .handler   = configuration_modules_handler,
+            .user_ctx  = &context,
+        };
+        httpd_register_uri_handler(server, &configuration_modules_uri);
+
+        httpd_uri_t configuration_update_filter_uri =
+        {
+            .uri       = "/configuration/update-filter",
+            .method    = HTTP_POST,
+            .handler   = configuration_update_filter_handler,
+            .user_ctx  = &context,
+        };
+        httpd_register_uri_handler(server, &configuration_update_filter_uri);
 
         httpd_uri_t configuration_forget_module_uri =
         {

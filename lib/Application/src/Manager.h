@@ -3,11 +3,13 @@
 #include "CreateFilterResult.h"
 #include "DetectModulesResult.h"
 #include "RemoveFilterStatus.h"
+#include "UpdateFilterResult.h"
 #include "FilterCollection.h"
 #include "ModuleCollection.h"
 #include "ScanLed.h"
 
 #include <Filter.h>
+#include <FunctionRef.h>
 #include <IBridge.h>
 #include <IGraphAccess.h>
 #include <IStorage.h>
@@ -15,7 +17,10 @@
 
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <string_view>
+
+using ChunkSinkFn = FunctionRef<bool(std::string_view chunk)>;
 
 class Manager final : public IGraphAccess
 {
@@ -27,11 +32,13 @@ public:
     void Every100Ms() noexcept;
 
     DetectModulesResult DetectModules() noexcept;
+    bool DescribeModules(ChunkSinkFn sendChunk) noexcept;
     bool ForgetModule(uint8_t address) noexcept;
     void ForgetEverything() noexcept;
 
     CreateFilterResult CreateFilter(std::string_view id, std::string_view typeName, std::string_view connections) noexcept;
     RemoveFilterStatus RemoveFilter(std::string_view id) noexcept;
+    UpdateFilterResult UpdateFilter(std::string_view id, std::string_view newId, std::string_view typeName, std::string_view connections) noexcept;
 
     void RunWithGraphLocked(FunctionRef<void()> action) noexcept override;
 
@@ -47,5 +54,6 @@ private:
     uint16_t m_tick = 0;
     ScanLed m_scanLed;
 
-    std::unique_ptr<Filter> CreateAndConnectFilter(std::string_view id, std::string_view typeName, std::string_view connections, CreateFilterResult& result) const noexcept;
+    // replacingId names a filter that is about to be replaced, whose id the new filter may therefore reuse
+    std::unique_ptr<Filter> CreateAndConnectFilter(std::string_view id, std::string_view typeName, std::string_view connections, CreateFilterResult& result, std::string_view replacingId = {}) const noexcept;
 };

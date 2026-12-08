@@ -6,6 +6,101 @@
 
 #include "esp_http_server.h"
 #include "esp_log.h"
+#include "esp_system.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+#include <cstdio>
+#include <cstring>
+
+namespace
+{
+    // The whole stylesheet. It leans on browser defaults (color-scheme gives a dark mode, accent-color
+    // themes the checkbox) to stay small in flash, and is inlined because a client of the setup
+    // access point has no internet to fetch one from.
+    constexpr char PageHead[] =
+        "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'>"
+        "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+        "<title>Domotech CTRL setup</title><style>"
+        ":root{color-scheme:light dark;accent-color:#0a7;font:16px/1.5 system-ui,sans-serif}"
+        "body{max-width:26rem;margin:2rem auto;padding:0 1rem}"
+        "h1{font-size:1.5rem;margin:0}"
+        "p{margin:.25rem 0 1.5rem;opacity:.7}"
+        "fieldset{border:1px solid #8885;border-radius:.5rem;margin:0 0 1rem;padding:0 1rem 1rem}"
+        "legend{font-weight:600;padding:0 .25rem}"
+        "label{display:block;margin-top:.75rem;font-size:.9rem}"
+        "input,button{box-sizing:border-box;width:100%;margin-top:.25rem;padding:.55rem .7rem;"
+        "font:inherit;border:1px solid #8888;border-radius:.375rem}"
+        ".c{display:flex;gap:.5rem;align-items:center;margin:0 0 1rem}"
+        ".c input{width:auto;margin:0}"
+        "button{background:#0a7;color:#fff;border:0;font-weight:600;cursor:pointer}"
+        "button:hover{filter:brightness(1.1)}"
+        "</style></head><body><h1>Domotech CTRL</h1>";
+
+    constexpr char PageTail[] = "</body></html>";
+
+    void SetHtmlHeaders(httpd_req_t* req)
+    {
+        httpd_resp_set_hdr(req, "Connection", "close");
+        httpd_resp_set_hdr(req, "Cache-Control", "no-store"); // The setup page carries the stored passwords
+        httpd_resp_set_type(req, "text/html");
+    }
+
+    bool SendChunk(httpd_req_t* req, const char* text, size_t length)
+    {
+        return length == 0 || httpd_resp_send_chunk(req, text, length) == ESP_OK;
+    }
+
+    bool SendChunk(httpd_req_t* req, const char* text)
+    {
+        return SendChunk(req, text, strlen(text));
+    }
+
+    // Sends `value` with the characters that could close an attribute or open a tag replaced by entities
+    bool SendEscaped(httpd_req_t* req, const char* value)
+    {
+        const char* pending = value;
+        for (const char* p = value; *p; ++p)
+        {
+            const char* entity;
+            switch (*p)
+            {
+                case '&':  entity = "&amp;";  break;
+                case '<':  entity = "&lt;";   break;
+                case '>':  entity = "&gt;";   break;
+                case '"':  entity = "&quot;"; break;
+                case '\'': entity = "&#39;";  break;
+                default:   continue;
+            }
+
+            if (!SendChunk(req, pending, p - pending) || !SendChunk(req, entity))
+                return false;
+
+            pending = p + 1;
+        }
+
+        return SendChunk(req, pending);
+    }
+
+    // Sends a labelled input. `size` is the size of the buffer the value is stored in,
+    // so the browser stops at what the device can store.
+    bool SendField(httpd_req_t* req, const char* label, const char* name, const char* value, size_t size, const char* attributes)
+    {
+        char html[192];
+        snprintf(html, sizeof(html), "<label>%s<input name='%s' maxlength='%u' %s value='",
+            label, name, (unsigned)(size - 1), attributes);
+
+        return SendChunk(req, html)
+            && SendEscaped(req, value)
+            && SendChunk(req, "'></label>");
+    }
+
+    void Reboot(void*)
+    {
+        vTaskDelay(pdMS_TO_TICKS(1000)); // Let the response reach the browser first
+        esp_restart();
+    }
+}
 
 esp_err_t setup_handler(httpd_req_t *req)
 {
@@ -13,33 +108,31 @@ esp_err_t setup_handler(httpd_req_t *req)
     if (!KeyVault::LoadSecrets(secrets))
         memset(&secrets, 0, sizeof(secrets));
 
-    char html[2045];
-    snprintf(html, sizeof(html),
-        "<!DOCTYPE html><html><head>"
-        "<meta name='viewport' content='width=device-width, initial-scale=1'>"
-        "</head><body>"
-        "<form method='POST' action='/'>"
-        "<h1>Domotech CTRL Setup</h1>"
-        "<h2>WiFi configuration</h2>"
-        "SSID: <input name='wifi_ssid' value='%s'><br>"
-        "Password: <input name='wifi_pass' value='%s' type='password'><br>"
-        "<h2>HA MQTT configuration</h2>"
-        "MQTT URI: <input name='ha_mqtt_uri' value='%s'><br>"
-        "MQTT User: <input name='ha_mqtt_user' value='%s'><br>"
-        "MQTT Password: <input name='ha_mqtt_pass' value='%s' type='password'><br>"
-        "<input type='submit' value='Save'>"
-        "</form>"
-        "</body></html>",
-        secrets.WifiSsid,
-        secrets.WifiPass,
-        secrets.HaMqttUri,
-        secrets.HaMqttUser,
-        secrets.HaMqttPass);
+    #define PLAIN_TEXT "autocomplete='off' autocapitalize='off' spellcheck='false'"
+    constexpr char Password[] = "class='pw' type='password' autocomplete='off'";
 
-    httpd_resp_set_hdr(req, "Connection", "close");
-    httpd_resp_set_type(req, "text/html");
-    httpd_resp_sendstr(req, html);
-    return ESP_OK;
+    SetHtmlHeaders(req);
+
+    const bool sent =
+           SendChunk(req, PageHead)
+        && SendChunk(req, "<p>Device setup</p><form method='post' action='/'><fieldset><legend>Wi-Fi</legend>")
+        && SendField(req, "Network name (SSID)", "wifi_ssid", secrets.WifiSsid, sizeof(secrets.WifiSsid), "required " PLAIN_TEXT)
+        && SendField(req, "Password", "wifi_pass", secrets.WifiPass, sizeof(secrets.WifiPass), Password)
+        && SendChunk(req, "</fieldset><fieldset><legend>Home Assistant MQTT</legend>")
+        && SendField(req, "Broker URI", "ha_mqtt_uri", secrets.HaMqttUri, sizeof(secrets.HaMqttUri),
+            "type='url' placeholder='mqtt://homeassistant.local:1883' autocomplete='off'")
+        && SendField(req, "Username", "ha_mqtt_user", secrets.HaMqttUser, sizeof(secrets.HaMqttUser), PLAIN_TEXT)
+        && SendField(req, "Password", "ha_mqtt_pass", secrets.HaMqttPass, sizeof(secrets.HaMqttPass), Password)
+        && SendChunk(req,
+            "</fieldset><label class='c'><input type='checkbox' "
+            "onchange=\"document.querySelectorAll('.pw').forEach(e=>e.type=this.checked?'text':'password')\">"
+            "Show passwords</label><button>Save and reboot</button></form>")
+        && SendChunk(req, PageTail);
+
+    #undef PLAIN_TEXT
+
+    httpd_resp_send_chunk(req, nullptr, 0);
+    return sent ? ESP_OK : ESP_FAIL;
 }
 
 esp_err_t setup_post_handler(httpd_req_t *req)
@@ -94,16 +187,21 @@ esp_err_t setup_post_handler(httpd_req_t *req)
         return ESP_FAIL;
     }
 
-    const char resp[] =
-        "<html><body>" "<h1>Saved!</h1>"
-        "<p>Your configuration has been stored.</p>"
-        "<p>The device will now reboot.</p>"
-        "</body></html>";
+    SetHtmlHeaders(req);
 
-    httpd_resp_set_hdr(req, "Connection", "close");
-    httpd_resp_set_type(req, "text/html");
-    httpd_resp_sendstr(req, resp);
-    return ESP_OK;
+    const bool sent =
+           SendChunk(req, PageHead)
+        && SendChunk(req, "<p>Configuration saved</p><fieldset><legend>Rebooting</legend>The device restarts and joins <b>")
+        && SendEscaped(req, secrets.WifiSsid)
+        && SendChunk(req, "</b>. Reconnect this phone or computer to that network to reach it.</fieldset>")
+        && SendChunk(req, PageTail);
+
+    httpd_resp_send_chunk(req, nullptr, 0);
+
+    // Without a restart the device stays in access point mode and never applies the new configuration
+    xTaskCreate(Reboot, "REBOOT", 2048, nullptr, 5, nullptr);
+
+    return sent ? ESP_OK : ESP_FAIL;
 }
 
 void SetupWebServer::Start() noexcept

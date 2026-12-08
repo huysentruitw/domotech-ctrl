@@ -1,0 +1,22 @@
+type: http_request
+model: http_request
+id: rq_41RMSh8Asa
+createdAt: 2026-12-08T17:34:20.000000
+updatedAt: 2026-12-08T17:34:20.000000
+workspaceId: wk_u8HifqEVo2
+folderId: null
+authentication: {}
+authenticationType: null
+body: {}
+bodyType: null
+description: ''
+headers: []
+method: POST
+name: Forget Module
+sortPriority: 4500.0
+url: ${[ api_uri ]}/configuration/forget-module
+urlParameters:
+- enabled: true
+  name: address
+  value: '3'
+  id: sAE9KYI2XL

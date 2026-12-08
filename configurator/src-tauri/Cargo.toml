@@ -1,0 +1,17 @@
+[package]
+name = "domotech-configurator"
+version = "0.1.0"
+description = "Graphical configuration tool for the Domotech controller"
+edition = "2021"
+
+[lib]
+# The _lib suffix keeps the library apart from the binary on Windows (cargo#8519)
+name = "domotech_configurator_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-http = "2"

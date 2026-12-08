@@ -1,0 +1,255 @@
+const FILTER_TYPES = {
+  Switch: { inputs: [['Toggle', 'DigitalValue'], ['Feedback', 'DigitalValue']], outputs: [['Control', 'DigitalValue'], ['Feedback', 'DigitalValue']] },
+  Light: { inputs: [['Toggle', 'DigitalValue'], ['Feedback', 'DigitalValue']], outputs: [['Control', 'DigitalValue'], ['Feedback', 'DigitalValue']] },
+  Dimmer: { inputs: [['Toggle', 'DigitalValue']], outputs: [['Control', 'DimmerControlValue'], ['Feedback', 'DigitalValue']] },
+  Shutter: {
+    inputs: [['Open', 'DigitalValue'], ['Close', 'DigitalValue'], ['Stop', 'DigitalValue'], ['OpenFeedback', 'DigitalValue'], ['CloseFeedback', 'DigitalValue']],
+    outputs: [['Open', 'DigitalValue'], ['Close', 'DigitalValue']],
+  },
+  Climate: { inputs: [], outputs: [] },
+  DigitalPassthrough: { inputs: [['Input', 'DigitalValue']], outputs: [['Output', 'DigitalValue']] },
+};
+
+const range = (n, valueType) => Array.from({ length: n }, () => valueType);
+
+const MODULE_TYPES = {
+  PushButton: (data) => ({ inputs: [], outputs: range((data >> 12) & 0xf, 'DigitalValue') }),
+  PushButtonWithTemperature: (data) => ({ inputs: [], outputs: [...range((data >> 12) & 0xf, 'DigitalValue'), 'TemperatureValue'] }),
+  Dimmer: () => ({ inputs: range(16, 'DimmerControlValue'), outputs: [] }), // Always 16 channels, like the firmware
+  Teleruptor: (data) => ({ inputs: range(data & 0xf, 'DigitalValue'), outputs: range(data & 0xf, 'DigitalValue') }),
+  Relais: (data) => ({ inputs: range(data & 0xf, 'DigitalValue'), outputs: range(data & 0xf, 'DigitalValue') }),
+  Input: (data) => ({ inputs: [], outputs: range((data >> 12) & 0xf || 8, 'DigitalValue') }),
+};
+
+const SAMPLE_MODULES = [
+  { type: 'PushButton', address: 3, data: 0x8000, names: { O0: 'Bureau door', O1: 'Living door' } },
+  { type: 'Dimmer', address: 4, data: 0x0000, names: { I0: 'Living' } },
+  { type: 'Teleruptor', address: 5, data: 0x0008, names: { I0: 'Bureau', O0: 'Bureau' } },
+  { type: 'PushButtonWithTemperature', address: 11, data: 0x4000 },
+  { type: 'Input', address: 54, data: 0x8000 },
+];
+const UNDETECTED_MODULES = [{ type: 'Relais', address: 21, data: 0x0004 }];
+
+export function createMockController() {
+  let modules = structuredClone(SAMPLE_MODULES);
+  let filters = [
+    { id: 'Lamp bureau', type: 'Light', connections: 'I0=A3:O0,O0=A5:I0,I1=A5:O0' },
+    { id: 'Spots living', type: 'Dimmer', connections: 'I0=A3:O1,O0=A4:I0' },
+    { id: 'Garden', type: 'Switch', connections: 'I0=A3:O2,O0=A5:I1,I1=A5:O1' },
+  ];
+  const startedAt = Date.now();
+
+  const pinsOf = (module) => MODULE_TYPES[module.type]?.(module.data) ?? { inputs: [], outputs: [] };
+
+  function parseIniSections(text) {
+    const sections = [];
+    for (const raw of text.split(/\r?\n/)) {
+      const line = raw.trim();
+      if (!line || line.startsWith(';')) continue;
+      if (line.startsWith('[') && line.endsWith(']')) sections.push({ name: line.slice(1, -1), values: {} });
+      else if (sections.length && line.includes('=')) {
+        const i = line.indexOf('=');
+        sections.at(-1).values[line.slice(0, i).trim()] = line.slice(i + 1).trim();
+      }
+    }
+    return sections;
+  }
+
+  function parseMappings(connections) {
+    const mappings = [];
+    for (const part of connections.split(',')) {
+      const match = /^\s*([IO])(\d+)\s*=\s*A(\d+)\s*:\s*([IO])(\d+)\s*$/.exec(part);
+      if (!match) return null;
+      mappings.push({ local: [match[1], +match[2]], address: +match[3], remote: [match[4], +match[5]] });
+    }
+    return mappings.length <= 8 ? mappings : null;
+  }
+
+  function validateFilter(filter, others) {
+    const type = FILTER_TYPES[filter.type];
+    if (!type) return 'Unknown filter type';
+    const mappings = parseMappings(filter.connections);
+    if (!mappings) return 'Failed to parse connections';
+
+    const usedModuleInputs = new Set();
+    for (const other of others) {
+      for (const m of parseMappings(other.connections) ?? []) if (m.local[0] === 'O') usedModuleInputs.add(`${m.address}:${m.remote[1]}`);
+    }
+
+    const usedLocalInputs = new Set();
+    for (const [i, m] of mappings.entries()) {
+      if (m.local[0] === m.remote[0]) return `Pin directions mismatch at mapping ${i}`;
+      const module = modules.find((x) => x.address === m.address);
+      if (!module) return `Unknown remote module at mapping ${i}`;
+      const localType = (m.local[0] === 'I' ? type.inputs : type.outputs)[m.local[1]]?.[1];
+      if (!localType) return `Local pin index out of range at mapping ${i}`;
+      const pins = pinsOf(module);
+      const remoteType = (m.remote[0] === 'I' ? pins.inputs : pins.outputs)[m.remote[1]];
+      if (!remoteType) return `Remote pin index out of range at mapping ${i}`;
+      if (localType !== remoteType) return `Pin connection failed at mapping ${i}`;
+      const inputKey = m.local[0] === 'I' ? `local:${m.local[1]}` : `${m.address}:${m.remote[1]}`;
+      if (usedLocalInputs.has(inputKey) || (m.local[0] === 'O' && usedModuleInputs.has(inputKey))) return `Pin connection failed at mapping ${i}`;
+      usedLocalInputs.add(inputKey);
+    }
+    return null;
+  }
+
+  const describePins = (lines, inputs, outputs, nameOf) => {
+    inputs.forEach((pin, i) => lines.push(`Input.${i}=${nameOf(pin, 'I', i)},${Array.isArray(pin) ? pin[1] : pin}`));
+    outputs.forEach((pin, i) => lines.push(`Output.${i}=${nameOf(pin, 'O', i)},${Array.isArray(pin) ? pin[1] : pin}`));
+  };
+
+  const knownFilters = () =>
+    Object.entries(FILTER_TYPES)
+      .map(([type, { inputs, outputs }]) => {
+        const lines = ['[Filter]', `Type=${type}`];
+        describePins(lines, inputs, outputs, (pin) => pin[0]);
+        return lines.join('\n') + '\n';
+      })
+      .join('\n');
+
+  const moduleDescriptors = () =>
+    modules
+      .map((module) => {
+        const { inputs, outputs } = pinsOf(module);
+        const lines = ['[Module]', `Id=A${module.address}`, `Type=${module.type}`, `Address=${module.address}`];
+        describePins(lines, inputs, outputs, (_pin, direction, index) => module.names?.[`${direction}${index}`] ?? '');
+        return lines.join('\n') + '\n';
+      })
+      .join('\n');
+
+  const filterFile = () => filters.map((f) => `[Filter]\nId=${f.id}\nType=${f.type}\nConnections=${f.connections}\n`).join('\n');
+  const modulesFile = () =>
+    modules
+      .map((m) => {
+        const names = Object.entries(m.names ?? {}).map(([pin, name]) => `${pin[0] === 'I' ? 'Input' : 'Output'}.${pin.slice(1)}=${name}\n`);
+        return `[Module]\nType=${m.type}\nAddress=${m.address}\nInitialData=${m.data.toString(16).padStart(4, '0')}\n${names.join('')}`;
+      })
+      .join('\n');
+
+  function info() {
+    const uptime = Math.floor((Date.now() - startedAt) / 1000);
+    const rssi = -60 - Math.floor(Math.random() * 20);
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    return [
+      'Domotech CTRL',
+      '',
+      'Version: 1.0-mock',
+      `Free memory: ${170000 + Math.floor(Math.random() * 8000)} bytes`,
+      `Wifi RSSI: ${rssi}dBm, quality: ${Math.min(100, 2 * (rssi + 100))}%`,
+      `MQTT: connected for ${Math.floor(uptime / 60)}m ${uptime % 60}s`,
+      `Current time: ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`,
+    ].join('\n');
+  }
+
+  const routes = {
+    'GET /': () => [200, info()],
+    'GET /known-filters': () => [200, knownFilters()],
+    'GET /configuration/modules': () => [200, moduleDescriptors()],
+    'GET /files': () => [200, ['Modules.ini', ...(filters.length ? ['Filter.ini'] : [])].join('\n') + '\n'],
+    'GET /diagnostics': () => [200, `Heap free: 176648 bytes\nHeap minimum free: 162296 bytes\nLargest free block: 110592 bytes\n\nTask             Minimum free stack (bytes)\nhttpd            5452\nmock             9999\n`],
+    'POST /configuration/detect-modules': () => {
+      const found = UNDETECTED_MODULES.filter((m) => !modules.some((x) => x.address === m.address));
+      modules.push(...structuredClone(found));
+      return [200, `Found ${found.length} new module(s)`];
+    },
+    'POST /configuration/update-module': (query, body) => {
+      const address = Number(query.get('address'));
+      if (!query.get('address')) return [400, 'Missing address'];
+      if (!Number.isInteger(address) || address < 1 || address > 127) return [400, 'Invalid address'];
+      const module = modules.find((m) => m.address === address);
+      if (!module) return [404, 'Unknown module'];
+
+      const sections = parseIniSections(body).filter((s) => s.name === 'Module');
+      if (sections.length !== 1) return [400, 'Expected exactly one [Module] section'];
+
+      const { inputs, outputs } = pinsOf(module);
+      const updates = [];
+      for (const [key, name] of Object.entries(sections[0].values)) {
+        const match = /^(Input|Output)\.(\d{1,3})$/.exec(key);
+        if (!match) {
+          if (['Address', 'Id', 'Type'].includes(key)) continue;
+          return [400, `Unknown key ${key}`];
+        }
+        const direction = match[1] === 'Input' ? 'I' : 'O';
+        if (Number(match[2]) >= (direction === 'I' ? inputs : outputs).length) return [400, 'Pin index out of range'];
+        if (name.length > 32 || name.includes(',') || /[\x00-\x1f\x7f]/.test(name)) {
+          return [400, 'Invalid pin name: at most 32 characters, no commas, line breaks or surrounding spaces'];
+        }
+        updates.push([`${direction}${Number(match[2])}`, name]);
+      }
+
+      module.names ??= {};
+      for (const [pin, name] of updates) {
+        if (name) module.names[pin] = name;
+        else delete module.names[pin];
+      }
+      return [200, 'Module updated'];
+    },
+    'POST /configuration/forget-module': (query) => {
+      const address = Number(query.get('address'));
+      if (!modules.some((m) => m.address === address)) return [404, 'Unknown module'];
+      modules = modules.filter((m) => m.address !== address);
+      filters = filters.filter((f) => !(parseMappings(f.connections) ?? []).some((m) => m.address === address));
+      return [200, 'Module forgotten'];
+    },
+    'POST /configuration/forget-everything': () => {
+      modules = [];
+      filters = [];
+      return [200, 'Forgot all modules and filters'];
+    },
+    'POST /configuration/filter': (_query, body) => {
+      let created = 0;
+      for (const section of parseIniSections(body).filter((s) => s.name === 'Filter')) {
+        const { Id: id, Type: type, Connections: connections } = section.values;
+        if (!id || !type || !connections || filters.some((f) => f.id === id)) continue;
+        const filter = { id, type, connections };
+        if (validateFilter(filter, filters) === null) {
+          filters.push(filter);
+          created++;
+        }
+      }
+      return [200, `Created ${created} filter(s)`];
+    },
+    'POST /configuration/update-filter': (query, body) => {
+      const id = query.get('id');
+      if (!id) return [400, 'Missing id'];
+      const index = filters.findIndex((f) => f.id === id);
+      if (index < 0) return [404, 'Unknown filter'];
+      const sections = parseIniSections(body).filter((s) => s.name === 'Filter');
+      if (sections.length !== 1) return [400, 'Expected exactly one [Filter] section'];
+      const { Id: newId, Type: type, Connections: connections } = sections[0].values;
+      if (!connections) return [400, 'Missing connections'];
+      const replacement = { id: newId || id, type: type || filters[index].type, connections };
+      const others = filters.filter((_, i) => i !== index);
+      if (others.some((f) => f.id === replacement.id)) return [400, 'Filter already exists'];
+      const error = validateFilter(replacement, others);
+      if (error) return [400, error];
+      filters[index] = replacement;
+      return [200, 'Filter updated'];
+    },
+    'POST /configuration/remove-filter': (query) => {
+      const id = query.get('id');
+      if (!id) return [400, 'Missing id'];
+      if (!filters.some((f) => f.id === id)) return [404, 'Unknown filter'];
+      filters = filters.filter((f) => f.id !== id);
+      return [200, 'Filter removed'];
+    },
+    'POST /reset': () => [200, 'Reset complete! Please reboot the device.'],
+  };
+
+  return {
+    handle(method, path, body = '') {
+      const url = new URL(path, 'http://mock');
+      if (method === 'GET' && url.pathname.startsWith('/files/')) {
+        const name = decodeURIComponent(url.pathname.slice('/files/'.length));
+        return [200, name === 'Modules.ini' ? modulesFile() : name === 'Filter.ini' ? filterFile() : ''];
+      }
+      const route = routes[`${method} ${url.pathname}`];
+      return route ? route(url.searchParams, body) : [404, 'Nothing matches the given URI'];
+    },
+    get filters() { return filters; },
+    get modules() { return modules; },
+  };
+}

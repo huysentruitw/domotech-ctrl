@@ -1,0 +1,219 @@
+import { Trash2, Unplug, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+
+import { formatMapping, pinKey, type Mapping } from '../api/model';
+import { findPin, parseNodeId, validateId, type DraftFilter } from '../domain/draft';
+import { orderModulePins } from '../domain/layout';
+import { useStore } from '../state/store';
+import { useFilterStatus, useModule, useProblems } from './hooks';
+import { PinNameField } from './PinName';
+import { filterTypeHint, filterTypeLabel, modulePinLabel, moduleTypeLabel, valueTypeClass } from './labels';
+import { filterIcon, moduleIcon } from './nodes';
+
+function NameField({ filter }: { filter: DraftFilter }) {
+  const renameFilter = useStore((s) => s.renameFilter);
+  const [value, setValue] = useState(filter.id);
+  useEffect(() => setValue(filter.id), [filter.id, filter.key]);
+
+  const problem = validateId(value);
+  const commit = () => {
+    if (!problem) renameFilter(filter.key, value);
+    else setValue(filter.id);
+  };
+
+  return (
+    <label className="field">
+      <span className="field-label">Name</span>
+      <input
+        value={value}
+        onChange={(event) => setValue(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') (event.target as HTMLInputElement).blur();
+          if (event.key === 'Escape') setValue(filter.id);
+        }}
+        spellCheck={false}
+      />
+      {problem && value !== filter.id && <span className="field-error">{problem}</span>}
+      <span className="field-hint">Also the device name in Home Assistant.</span>
+    </label>
+  );
+}
+
+function MappingRow({ filter, mapping }: { filter: DraftFilter; mapping: Mapping }) {
+  const filterType = useStore((s) => s.filterTypes.find((t) => t.type === filter.type));
+  const module = useModule(mapping.address);
+  const removeMapping = useStore((s) => s.removeMapping);
+
+  const localPin = findPin(filterType, mapping.local);
+  const remotePin = findPin(module, mapping.remote);
+  const local = localPin?.name || pinKey(mapping.local);
+  const remote = module && remotePin ? `${modulePinLabel(module.type, remotePin)} · A${mapping.address}` : `A${mapping.address}:${pinKey(mapping.remote)}`;
+  const incoming = mapping.local.direction === 'I';
+
+  return (
+    <li className="mapping-row" title={formatMapping(mapping)}>
+      <span className={`type-dot ${valueTypeClass(localPin?.valueType ?? '')}`} />
+      <span className="mapping-text">
+        {incoming ? <><b>{remote}</b> → {local}</> : <>{local} → <b>{remote}</b></>}
+      </span>
+      <button className="icon-button" onClick={() => removeMapping(filter.key, mapping)} title="Unplug this wire">
+        <Unplug size={14} />
+      </button>
+    </li>
+  );
+}
+
+function FilterInspector({ filter }: { filter: DraftFilter }) {
+  const filterTypes = useStore((s) => s.filterTypes);
+  const changeFilterType = useStore((s) => s.changeFilterType);
+  const removeFilter = useStore((s) => s.removeFilter);
+  const applyError = useStore((s) => s.applyErrors[filter.key]);
+  const problems = useProblems().get(filter.key) ?? [];
+  const status = useFilterStatus(filter.key);
+  const Icon = filterIcon(filter.type);
+
+  const sorted = [...filter.connections].sort(
+    (a, b) => (a.local.direction === b.local.direction ? a.local.index - b.local.index : a.local.direction === 'I' ? -1 : 1),
+  );
+
+  return (
+    <>
+      <div className={`inspector-heading ft-${filter.type}`}>
+        <span className="node-icon"><Icon size={16} /></span>
+        <div>
+          <div className="inspector-title">{filter.id}</div>
+          <div className="inspector-subtitle">
+            {filterTypeLabel(filter.type)} filter · {status === 'applied' ? 'on the controller' : status === 'new' ? 'not applied yet' : 'edited'}
+          </div>
+        </div>
+      </div>
+
+      {(applyError || problems.length > 0) && (
+        <ul className="problems">
+          {applyError && <li><b>Controller:</b> {applyError}</li>}
+          {problems.map((problem) => <li key={problem}>{problem}</li>)}
+        </ul>
+      )}
+
+      <NameField filter={filter} />
+
+      <label className="field">
+        <span className="field-label">Type</span>
+        <select value={filter.type} onChange={(event) => changeFilterType(filter.key, event.target.value)}>
+          {filterTypes.map((type) => (
+            <option key={type.type} value={type.type} disabled={type.inputs.length + type.outputs.length === 0}>
+              {filterTypeLabel(type.type)}
+            </option>
+          ))}
+        </select>
+        <span className="field-hint">{filterTypeHint(filter.type)}</span>
+      </label>
+
+      <div className="field">
+        <span className="field-label">Wires <span className="count">{filter.connections.length}/8</span></span>
+        {sorted.length === 0 ? (
+          <p className="hint">Drag from a pin of this filter to a module pin.</p>
+        ) : (
+          <ul className="mapping-list">
+            {sorted.map((mapping) => <MappingRow key={formatMapping(mapping)} filter={filter} mapping={mapping} />)}
+          </ul>
+        )}
+      </div>
+
+      <button className="button danger block" onClick={() => removeFilter(filter.key)}>
+        <Trash2 size={15} /> Remove filter
+      </button>
+    </>
+  );
+}
+
+function ModuleInspector({ address }: { address: number }) {
+  const module = useModule(address);
+  const applyError = useStore((s) => s.applyErrors[`module:${address}`]);
+  const draft = useStore((s) => s.draft);
+  const forgetModule = useStore((s) => s.forgetModule);
+  const busy = useStore((s) => s.busy);
+  if (!module) return null;
+
+  const Icon = moduleIcon(module.type);
+  const wiredFilters = draft.filter((f) => f.connections.some((m) => m.address === address));
+
+  return (
+    <>
+      <div className="inspector-heading module">
+        <span className="node-icon"><Icon size={16} /></span>
+        <div>
+          <div className="inspector-title">{moduleTypeLabel(module.type)}</div>
+          <div className="inspector-subtitle">{module.type} at bus address {module.address}</div>
+        </div>
+      </div>
+
+      {applyError && (
+        <ul className="problems">
+          <li><b>Controller:</b> {applyError}</li>
+        </ul>
+      )}
+
+      <div className="field">
+        <span className="field-label">Pin names <span className="count">{module.inputs.length + module.outputs.length}</span></span>
+        <span className="field-hint">Name the pins after what they are wired to; the controller stores the names.</span>
+        <ul className="pin-table">
+          {orderModulePins(module).map((pin) => {
+            const users = draft.filter((f) => f.connections.some((m) => m.address === address && m.remote.direction === pin.direction && m.remote.index === pin.index));
+            return (
+              <li key={pinKey(pin)} title={users.length > 0 ? `Wired to ${users.map((f) => f.id).join(', ')}` : 'Not wired'}>
+                <span className={`type-dot ${valueTypeClass(pin.valueType)}${users.length > 0 ? '' : ' hollow'}`} />
+                <span className="pin-key">{pinKey(pin)}</span>
+                <PinNameField address={address} moduleType={module.type} pin={pin} />
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+
+      <div className="field">
+        <span className="field-label">Used by</span>
+        <p className="hint">{wiredFilters.length > 0 ? wiredFilters.map((f) => f.id).join(', ') : 'No filter uses this module yet.'}</p>
+      </div>
+
+      <button className="button danger block" onClick={() => forgetModule(address)} disabled={!!busy}>
+        <Trash2 size={15} /> Forget module
+      </button>
+    </>
+  );
+}
+
+export function Inspector() {
+  const selectedId = useStore((s) => {
+    const selected = s.nodes.filter((n) => n.selected);
+    return selected.length === 1 ? selected[0].id : null;
+  });
+  const ref = selectedId ? parseNodeId(selectedId) : null;
+  const filter = useStore((s) => (ref?.kind === 'filter' ? s.draft.find((f) => f.key === ref.key) : undefined));
+  const select = useStore((s) => s.select);
+
+  return (
+    <aside className="inspector">
+      {ref && (
+        <button className="icon-button inspector-close" onClick={() => select(null)} title="Close">
+          <X size={15} />
+        </button>
+      )}
+      {ref?.kind === 'filter' && filter && <FilterInspector filter={filter} />}
+      {ref?.kind === 'module' && <ModuleInspector address={ref.address} />}
+      {!ref && (
+        <div className="inspector-empty">
+          <h2>Getting around</h2>
+          <ul className="tips">
+            <li><b>Drag</b> a filter from the left onto the canvas.</li>
+            <li><b>Wire</b> by dragging from a pin to a pin; colors must match.</li>
+            <li><b>Select</b> a wire or filter and press <kbd>Delete</kbd> to remove it.</li>
+            <li><b>Double-click</b> a module pin to give it a name.</li>
+            <li>Nothing reaches the controller until you <b>Apply</b> (<kbd>Ctrl</kbd>+<kbd>S</kbd>).</li>
+          </ul>
+        </div>
+      )}
+    </aside>
+  );
+}

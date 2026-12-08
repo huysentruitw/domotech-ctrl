@@ -1,0 +1,185 @@
+import { FileText, RefreshCw, RotateCcw, Trash2, X } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+
+import { DeviceClient } from '../api/device';
+import { useStore } from '../state/store';
+
+function useDeviceText(load: (client: DeviceClient) => Promise<string>, autoRefreshMs?: number) {
+  const host = useStore((s) => s.host);
+  const [text, setText] = useState<string>('');
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    try {
+      setText(await load(new DeviceClient(host)));
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
+    }
+  }, [host, load]);
+
+  useEffect(() => {
+    void refresh();
+    if (!autoRefreshMs) return;
+    const timer = setInterval(() => void refresh(), autoRefreshMs);
+    return () => clearInterval(timer);
+  }, [refresh, autoRefreshMs]);
+
+  return { text, error, loading, refresh };
+}
+
+const loadDiagnostics = (client: DeviceClient) => client.getDiagnostics();
+
+function Diagnostics() {
+  const [auto, setAuto] = useState(false);
+  const { text, error, loading, refresh } = useDeviceText(loadDiagnostics, auto ? 5_000 : undefined);
+
+  return (
+    <section className="panel-section">
+      <div className="section-title-row">
+        <h2>Diagnostics</h2>
+        <label className="toggle">
+          <input type="checkbox" checked={auto} onChange={(event) => setAuto(event.target.checked)} /> every 5 s
+        </label>
+        <button className="icon-button" onClick={() => void refresh()} title="Refresh">
+          <RefreshCw size={14} className={loading ? 'spin' : undefined} />
+        </button>
+      </div>
+      {error ? <p className="error-text">{error}</p> : <pre className="raw">{text || '…'}</pre>}
+    </section>
+  );
+}
+
+function Info() {
+  const info = useStore((s) => s.info);
+  return (
+    <section className="panel-section">
+      <h2>Info</h2>
+      <pre className="raw">{info?.raw ?? '…'}</pre>
+    </section>
+  );
+}
+
+function Files() {
+  const host = useStore((s) => s.host);
+  const [files, setFiles] = useState<string[]>([]);
+  const [open, setOpen] = useState<string | null>(null);
+  const [content, setContent] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    try {
+      setFiles(await new DeviceClient(host).listFiles());
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }, [host]);
+
+  useEffect(() => void refresh(), [refresh]);
+
+  const show = async (name: string) => {
+    if (open === name) {
+      setOpen(null);
+      return;
+    }
+    setOpen(name);
+    setContent('…');
+    try {
+      setContent((await new DeviceClient(host).getFile(name)) || '(empty)');
+    } catch (e) {
+      setContent(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  return (
+    <section className="panel-section">
+      <div className="section-title-row">
+        <h2>Files</h2>
+        <button className="icon-button" onClick={() => void refresh()} title="Refresh">
+          <RefreshCw size={14} />
+        </button>
+      </div>
+      {error && <p className="error-text">{error}</p>}
+      <ul className="file-list">
+        {files.map((name) => (
+          <li key={name}>
+            <button className={`file-item${open === name ? ' open' : ''}`} onClick={() => void show(name)}>
+              <FileText size={14} /> {name}
+            </button>
+            {open === name && <pre className="raw">{content}</pre>}
+          </li>
+        ))}
+        {files.length === 0 && !error && <li className="hint">No files.</li>}
+      </ul>
+    </section>
+  );
+}
+
+function DangerZone() {
+  const busy = useStore((s) => s.busy);
+  const forgetEverything = useStore((s) => s.forgetEverything);
+  const factoryReset = useStore((s) => s.factoryReset);
+
+  return (
+    <section className="panel-section danger-zone">
+      <h2>Danger zone</h2>
+      <div className="danger-row">
+        <div>
+          <b>Forget everything</b>
+          <p className="hint">Removes all modules and filters. Wi-Fi and MQTT settings stay.</p>
+        </div>
+        <button className="button danger" onClick={() => void forgetEverything()} disabled={!!busy}>
+          <Trash2 size={15} /> Forget
+        </button>
+      </div>
+      <div className="danger-row">
+        <div>
+          <b>Factory reset</b>
+          <p className="hint">Clears the Wi-Fi and MQTT credentials. The controller starts in setup mode after a reboot.</p>
+        </div>
+        <button className="button danger" onClick={() => void factoryReset()} disabled={!!busy}>
+          <RotateCcw size={15} /> Reset
+        </button>
+      </div>
+    </section>
+  );
+}
+
+export function DevicePanel() {
+  const open = useStore((s) => s.devicePanelOpen);
+  const setOpen = useStore((s) => s.setDevicePanelOpen);
+  const host = useStore((s) => s.host);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => event.key === 'Escape' && setOpen(false);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, setOpen]);
+
+  if (!open) return null;
+
+  return (
+    <div className="drawer-backdrop" onClick={() => setOpen(false)}>
+      <div className="drawer" onClick={(event) => event.stopPropagation()} role="dialog" aria-label="Device">
+        <header className="drawer-header">
+          <h1>Controller <span className="muted">{host}</span></h1>
+          <button className="icon-button" onClick={() => setOpen(false)} title="Close">
+            <X size={16} />
+          </button>
+        </header>
+        <div className="drawer-body">
+          <Info />
+          <Diagnostics />
+          <Files />
+          <DangerZone />
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,338 @@
+import {
+  MAX_MAPPINGS_PER_FILTER,
+  formatMapping,
+  parsePinKey,
+  pinKey,
+  sameMapping,
+  samePin,
+  type FilterConfig,
+  type FilterTypeDef,
+  type Mapping,
+  type ModuleInfo,
+  type PinDef,
+  type PinRef,
+} from '../api/model';
+
+/** originalId: the id of the filter on the controller this one started from */
+export interface DraftFilter {
+  key: string;
+  id: string;
+  type: string;
+  connections: Mapping[];
+  originalId?: string;
+}
+
+let nextKey = 1;
+export const newKey = (): string => `k${Date.now().toString(36)}${(nextKey++).toString(36)}`;
+
+export function draftFromDevice(filters: FilterConfig[]): DraftFilter[] {
+  return filters.map((filter) => ({ key: newKey(), ...filter, connections: [...filter.connections], originalId: filter.id }));
+}
+
+export const moduleNodeId = (address: number): string => `m:${address}`;
+export const filterNodeId = (key: string): string => `f:${key}`;
+
+export type NodeRef = { kind: 'module'; address: number } | { kind: 'filter'; key: string };
+
+export function parseNodeId(id: string): NodeRef | null {
+  if (id.startsWith('m:')) {
+    const address = Number(id.slice(2));
+    return Number.isInteger(address) ? { kind: 'module', address } : null;
+  }
+  if (id.startsWith('f:')) return { kind: 'filter', key: id.slice(2) };
+  return null;
+}
+
+export function findPin(owner: { inputs: PinDef[]; outputs: PinDef[] } | undefined, pin: PinRef): PinDef | undefined {
+  return (pin.direction === 'I' ? owner?.inputs : owner?.outputs)?.find((p) => p.index === pin.index);
+}
+
+export interface ConnectionRequest {
+  source: string;
+  sourceHandle: string | null;
+  target: string;
+  targetHandle: string | null;
+}
+
+export interface GraphContext {
+  draft: DraftFilter[];
+  modules: ModuleInfo[];
+  filterTypes: FilterTypeDef[];
+}
+
+export type ResolvedConnection = { ok: true; filterKey: string; mapping: Mapping } | { ok: false; reason: string };
+
+export function resolveConnection(connection: ConnectionRequest, context: GraphContext): ResolvedConnection {
+  const source = parseNodeId(connection.source);
+  const target = parseNodeId(connection.target);
+  const sourcePin = connection.sourceHandle ? parsePinKey(connection.sourceHandle) : null;
+  const targetPin = connection.targetHandle ? parsePinKey(connection.targetHandle) : null;
+
+  if (!source || !target || !sourcePin || !targetPin) return { ok: false, reason: 'Unknown pin' };
+  if (sourcePin.direction !== 'O' || targetPin.direction !== 'I') return { ok: false, reason: 'Wires run from an output to an input' };
+  if (source.kind === target.kind) {
+    return { ok: false, reason: source.kind === 'module' ? 'Modules are wired through a filter' : 'Filters connect to modules, not to other filters' };
+  }
+
+  const filterKey = source.kind === 'filter' ? source.key : (target as { key: string }).key;
+  const address = source.kind === 'module' ? source.address : (target as { address: number }).address;
+  const filterPin = source.kind === 'filter' ? sourcePin : targetPin;
+  const modulePin = source.kind === 'module' ? sourcePin : targetPin;
+
+  const filter = context.draft.find((f) => f.key === filterKey);
+  const module = context.modules.find((m) => m.address === address);
+  if (!filter || !module) return { ok: false, reason: 'Unknown filter or module' };
+
+  const filterPinDef = findPin(context.filterTypes.find((t) => t.type === filter.type), filterPin);
+  const modulePinDef = findPin(module, modulePin);
+  if (!filterPinDef || !modulePinDef) return { ok: false, reason: 'Unknown pin' };
+
+  if (filterPinDef.valueType !== modulePinDef.valueType) {
+    return { ok: false, reason: `${describeValueType(modulePinDef.valueType)} cannot be wired to ${describeValueType(filterPinDef.valueType)}` };
+  }
+
+  return { ok: true, filterKey, mapping: { local: filterPin, address, remote: modulePin } };
+}
+
+export function describeValueType(valueType: string): string {
+  switch (valueType) {
+    case 'DigitalValue': return 'On/off';
+    case 'DimmerControlValue': return 'Dimmer level';
+    case 'TemperatureValue': return 'Temperature';
+    default: return valueType.replace(/Value$/, '');
+  }
+}
+
+export type ConnectResult = { ok: true; draft: DraftFilter[]; replaced: number } | { ok: false; reason: string };
+
+/** An input takes one wire, so whatever was plugged into it is unplugged first */
+export function connect(draft: DraftFilter[], filterKey: string, mapping: Mapping): ConnectResult {
+  const filter = draft.find((f) => f.key === filterKey);
+  if (!filter) return { ok: false, reason: 'Unknown filter' };
+  if (filter.connections.some((m) => sameMapping(m, mapping))) return { ok: true, draft, replaced: 0 };
+
+  const occupiesSameInput = (m: Mapping): boolean =>
+    mapping.local.direction === 'I'
+      ? m.local.direction === 'I' && samePin(m.local, mapping.local)
+      : m.address === mapping.address && samePin(m.remote, mapping.remote);
+
+  let replaced = 0;
+  const next = draft.map((f) => {
+    const relevant = mapping.local.direction === 'I' ? f.key === filterKey : true;
+    if (!relevant) return f;
+
+    const kept = f.connections.filter((m) => !occupiesSameInput(m));
+    replaced += f.connections.length - kept.length;
+    return kept.length === f.connections.length ? f : { ...f, connections: kept };
+  });
+
+  const updated = next.find((f) => f.key === filterKey)!;
+  if (updated.connections.length >= MAX_MAPPINGS_PER_FILTER) {
+    return { ok: false, reason: `A filter holds at most ${MAX_MAPPINGS_PER_FILTER} connections` };
+  }
+
+  return {
+    ok: true,
+    replaced,
+    draft: next.map((f) => (f.key === filterKey ? { ...f, connections: [...f.connections, mapping] } : f)),
+  };
+}
+
+export function disconnect(draft: DraftFilter[], filterKey: string, mapping: Mapping): DraftFilter[] {
+  return draft.map((f) =>
+    f.key === filterKey ? { ...f, connections: f.connections.filter((m) => !sameMapping(m, mapping)) } : f,
+  );
+}
+
+export function changeType(filter: DraftFilter, newType: FilterTypeDef, oldType: FilterTypeDef | undefined): { filter: DraftFilter; dropped: number } {
+  const connections = filter.connections.filter((m) => {
+    const oldPin = findPin(oldType, m.local);
+    const newPin = findPin(newType, m.local);
+    return newPin !== undefined && (oldPin === undefined || oldPin.valueType === newPin.valueType);
+  });
+  return { filter: { ...filter, type: newType.type, connections }, dropped: filter.connections.length - connections.length };
+}
+
+export const edgeId = (filterKey: string, mapping: Mapping): string => `${filterKey}|${formatMapping(mapping)}`;
+
+export function parseEdgeId(id: string): { filterKey: string; mapping: Mapping } | null {
+  const separator = id.indexOf('|');
+  if (separator < 0) return null;
+  const match = /^([IO]\d+)=A(\d+):([IO]\d+)$/.exec(id.slice(separator + 1));
+  const local = match ? parsePinKey(match[1]) : null;
+  const remote = match ? parsePinKey(match[3]) : null;
+  if (!match || !local || !remote) return null;
+  return { filterKey: id.slice(0, separator), mapping: { local, address: Number(match[2]), remote } };
+}
+
+const ID_PATTERN = /^[^\r\n\t[\];=]+$/;
+
+export function validateId(id: string): string | null {
+  const trimmed = id.trim();
+  if (trimmed === '') return 'Give the filter a name';
+  if (trimmed !== id) return 'No leading or trailing spaces';
+  if (trimmed.length > 48) return 'At most 48 characters';
+  if (!ID_PATTERN.test(trimmed)) return 'Avoid [ ] ; = and line breaks';
+  return null;
+}
+
+export function validateDraft(context: GraphContext): Map<string, string[]> {
+  const problems = new Map<string, string[]>();
+  const add = (key: string, problem: string) => problems.set(key, [...(problems.get(key) ?? []), problem]);
+
+  const idCounts = new Map<string, number>();
+  for (const filter of context.draft) idCounts.set(filter.id, (idCounts.get(filter.id) ?? 0) + 1);
+
+  for (const filter of context.draft) {
+    const idProblem = validateId(filter.id);
+    if (idProblem) add(filter.key, idProblem);
+    if ((idCounts.get(filter.id) ?? 0) > 1) add(filter.key, `Another filter is also named "${filter.id}"`);
+
+    const type = context.filterTypes.find((t) => t.type === filter.type);
+    if (!type) add(filter.key, `The controller does not know the ${filter.type} filter type`);
+
+    if (filter.connections.length === 0) add(filter.key, 'Wire at least one pin; the controller does not store unwired filters');
+    if (filter.connections.length > MAX_MAPPINGS_PER_FILTER) add(filter.key, `At most ${MAX_MAPPINGS_PER_FILTER} connections`);
+
+    for (const mapping of filter.connections) {
+      const module = context.modules.find((m) => m.address === mapping.address);
+      if (!module) add(filter.key, `${pinKey(mapping.local)} is wired to module A${mapping.address}, which is gone`);
+      else if (type && !findPin(type, mapping.local)) add(filter.key, `${filter.type} has no pin ${pinKey(mapping.local)}`);
+    }
+  }
+
+  return problems;
+}
+
+export type FilterChange =
+  | { kind: 'create'; filter: DraftFilter }
+  | { kind: 'update'; filter: DraftFilter; original: FilterConfig; details: string[] }
+  | { kind: 'remove'; original: FilterConfig };
+
+const connectionSet = (mappings: Mapping[]) => new Set(mappings.map(formatMapping));
+
+export function describeUpdate(original: FilterConfig, filter: DraftFilter): string[] {
+  const details: string[] = [];
+  if (original.id !== filter.id) details.push(`renamed from "${original.id}"`);
+  if (original.type !== filter.type) details.push(`${original.type} → ${filter.type}`);
+
+  const before = connectionSet(original.connections);
+  const after = connectionSet(filter.connections);
+  const added = [...after].filter((m) => !before.has(m)).length;
+  const removed = [...before].filter((m) => !after.has(m)).length;
+  if (added) details.push(`+${added} wire${added === 1 ? '' : 's'}`);
+  if (removed) details.push(`−${removed} wire${removed === 1 ? '' : 's'}`);
+  return details;
+}
+
+export function computeChanges(device: FilterConfig[], draft: DraftFilter[]): FilterChange[] {
+  const changes: FilterChange[] = [];
+  const byId = new Map(device.map((f) => [f.id, f]));
+  const kept = new Set<string>();
+
+  for (const filter of draft) {
+    const original = filter.originalId !== undefined ? byId.get(filter.originalId) : undefined;
+    if (!original) {
+      changes.push({ kind: 'create', filter });
+      continue;
+    }
+
+    kept.add(original.id);
+    const details = describeUpdate(original, filter);
+    if (details.length > 0) changes.push({ kind: 'update', filter, original, details });
+  }
+
+  for (const original of device) {
+    if (!kept.has(original.id)) changes.push({ kind: 'remove', original });
+  }
+
+  return changes;
+}
+
+export function isMappingApplied(device: FilterConfig[], filter: DraftFilter, mapping: Mapping): boolean {
+  const original = filter.originalId !== undefined ? device.find((f) => f.id === filter.originalId) : undefined;
+  return original !== undefined && original.connections.some((m) => sameMapping(m, mapping));
+}
+
+export const toFilterConfig = (filter: DraftFilter): FilterConfig => ({ id: filter.id, type: filter.type, connections: filter.connections });
+
+// Only names that differ from the controller: "4:I0" → "Living"; "" clears a name
+export type PinNameDraft = Record<string, string>;
+
+export const pinNameKey = (address: number, pin: PinRef): string => `${address}:${pinKey(pin)}`;
+
+// Same rules as IsValidPinName in the firmware
+export const MAX_PIN_NAME_LENGTH = 32;
+
+export function validatePinName(name: string): string | null {
+  if (name.length > MAX_PIN_NAME_LENGTH) return `At most ${MAX_PIN_NAME_LENGTH} characters`;
+  if (name !== name.trim()) return 'No leading or trailing spaces';
+  if (name.includes(',')) return 'No commas';
+  if (/[\x00-\x1f\x7f]/.test(name)) return 'No line breaks or control characters';
+  return null;
+}
+
+export function applyPinNames(modules: ModuleInfo[], names: PinNameDraft): ModuleInfo[] {
+  if (Object.keys(names).length === 0) return modules;
+  const rename = (address: number) => (pin: PinDef): PinDef => {
+    const name = names[pinNameKey(address, pin)];
+    return name === undefined ? pin : { ...pin, name };
+  };
+  return modules.map((module) => ({ ...module, inputs: module.inputs.map(rename(module.address)), outputs: module.outputs.map(rename(module.address)) }));
+}
+
+export function setPinName(names: PinNameDraft, modules: ModuleInfo[], address: number, pin: PinRef, name: string): PinNameDraft {
+  const key = pinNameKey(address, pin);
+  const current = findPin(modules.find((m) => m.address === address), pin)?.name ?? '';
+  const next = { ...names };
+  if (name === current) delete next[key];
+  else next[key] = name;
+  return next;
+}
+
+export function prunePinNames(names: PinNameDraft, modules: ModuleInfo[]): PinNameDraft {
+  const next: PinNameDraft = {};
+  for (const [key, name] of Object.entries(names)) {
+    const [address, pin] = key.split(':');
+    const pinRef = parsePinKey(pin);
+    const current = pinRef ? findPin(modules.find((m) => m.address === Number(address)), pinRef) : undefined;
+    if (current && current.name !== name) next[key] = name;
+  }
+  return next;
+}
+
+export interface PinRename {
+  pin: PinRef;
+  from: string;
+  to: string;
+}
+
+export interface ModuleChange {
+  kind: 'module';
+  address: number;
+  moduleType: string;
+  renames: PinRename[];
+}
+
+export function computeModuleChanges(modules: ModuleInfo[], names: PinNameDraft): ModuleChange[] {
+  const changes: ModuleChange[] = [];
+  for (const module of modules) {
+    const renames: PinRename[] = [];
+    for (const pin of [...module.inputs, ...module.outputs]) {
+      const name = names[pinNameKey(module.address, pin)];
+      if (name !== undefined && name !== pin.name) renames.push({ pin: { direction: pin.direction, index: pin.index }, from: pin.name, to: name });
+    }
+    if (renames.length > 0) changes.push({ kind: 'module', address: module.address, moduleType: module.type, renames });
+  }
+  return changes;
+}
+
+export type Change = ModuleChange | FilterChange;
+
+export function suggestId(type: string, draft: DraftFilter[]): string {
+  const taken = new Set(draft.map((f) => f.id));
+  for (let n = 1; ; n++) {
+    const id = `${type} ${n}`;
+    if (!taken.has(id)) return id;
+  }
+}

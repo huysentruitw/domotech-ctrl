@@ -8,6 +8,7 @@
 
 #include "esp_heap_caps.h"
 #include "esp_http_server.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -25,13 +26,14 @@ struct WebServerContext
     Manager* manager;
     SystemClock* systemClock;
     Wifi* wifi;
+    const HomeAssistantBridge* homeAssistantBridge;
 };
 
 esp_err_t index_handler(httpd_req_t *req)
 {
     const auto* context = (WebServerContext*)req->user_ctx;
 
-    char response[256];
+    char response[384];
     size_t length = 0;
 
     auto append = [&](int written)
@@ -51,6 +53,11 @@ esp_err_t index_handler(httpd_req_t *req)
         append(snprintf(response + length, sizeof(response) - length,
             "Wifi RSSI: %ddBm, quality: %d%%\n", (int)rssi, (int)Wifi::RssiToQuality(rssi)));
     }
+
+    append(snprintf(response + length, sizeof(response) - length, "MQTT: "));
+    length += context->homeAssistantBridge->GetMqttStatus().Describe(
+        (uint32_t)(esp_timer_get_time() / 1000000), response + length, sizeof(response) - length);
+    append(snprintf(response + length, sizeof(response) - length, "\n"));
 
     append(snprintf(response + length, sizeof(response) - length, "Current time: "));
     length += context->systemClock->WriteCurrentTime(response + length, sizeof(response) - length);
@@ -281,7 +288,7 @@ esp_err_t reset_handler(httpd_req_t *req)
     return ESP_OK;
 }
 
-void WebServer::Start(std::string_view version, IStorage& storage, Manager& manager, SystemClock& systemClock, Wifi& wifi) noexcept
+void WebServer::Start(std::string_view version, IStorage& storage, Manager& manager, SystemClock& systemClock, Wifi& wifi, const HomeAssistantBridge& homeAssistantBridge) noexcept
 {
     static WebServerContext context
     {
@@ -290,6 +297,7 @@ void WebServer::Start(std::string_view version, IStorage& storage, Manager& mana
         .manager = &manager,
         .systemClock = &systemClock,
         .wifi = &wifi,
+        .homeAssistantBridge = &homeAssistantBridge,
     };
 
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();

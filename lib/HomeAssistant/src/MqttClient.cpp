@@ -3,13 +3,32 @@
 #include "MqttClient.h"
 
 #include "esp_log.h"
+#include "esp_timer.h"
+#include "esp_tls_errors.h"
 
 #define TAG "HA_CLIENT"
 
 static const char* ToString(esp_mqtt_event_id_t id) noexcept; // forward declaration
 
-MqttClient::MqttClient(const char* uri, const char* username, const char* password, IEventBus& eventBus) noexcept
+static uint32_t UptimeSeconds() noexcept
+{
+    return (uint32_t)(esp_timer_get_time() / 1000000);
+}
+
+static MqttError ToMqttError(esp_err_t tlsError) noexcept
+{
+    switch (tlsError)
+    {
+        case ESP_ERR_ESP_TLS_CANNOT_RESOLVE_HOSTNAME: return MqttError::HostNotFound;
+        case ESP_ERR_ESP_TLS_FAILED_CONNECT_TO_HOST:  return MqttError::ConnectionFailed;
+        case ESP_ERR_ESP_TLS_CONNECTION_TIMEOUT:      return MqttError::Timeout;
+        default:                                      return MqttError::Network;
+    }
+}
+
+MqttClient::MqttClient(const char* uri, const char* username, const char* password, IEventBus& eventBus, MqttStatus& status) noexcept
     : m_eventBus(eventBus)
+    , m_status(status)
 {
     esp_mqtt_client_config_t config = {};
     config.broker.address.uri = uri;
@@ -35,7 +54,8 @@ void MqttClient::Connect() const noexcept
 {
     if (esp_mqtt_client_start(m_client) == ESP_OK)
     {
-        ESP_LOGI(TAG, "Connected");
+        m_status.OnStarted(UptimeSeconds());
+        ESP_LOGI(TAG, "Started");
     }
     else
     {
@@ -67,7 +87,19 @@ void MqttClient::ForwardEvent(esp_mqtt_event_handle_t handle) noexcept
     switch (static_cast<int>(handle->event_id))
     {
         case MQTT_EVENT_CONNECTED:
+            m_status.OnConnected(UptimeSeconds());
             m_eventBus.EnqueueEvent(BridgeEvent::MqttConnected());
+            break;
+
+        case MQTT_EVENT_DISCONNECTED:
+            m_status.OnDisconnected(UptimeSeconds());
+            break;
+
+        case MQTT_EVENT_ERROR:
+            if (handle->error_handle->error_type == MQTT_ERROR_TYPE_CONNECTION_REFUSED)
+                m_status.OnConnectionRefused((uint8_t)handle->error_handle->connect_return_code);
+            else if (handle->error_handle->error_type == MQTT_ERROR_TYPE_TCP_TRANSPORT)
+                m_status.OnError(ToMqttError(handle->error_handle->esp_tls_last_esp_err));
             break;
 
         case MQTT_EVENT_DATA:

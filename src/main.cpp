@@ -91,5 +91,6 @@ extern "C" void app_main()
         storage,
         manager,
         systemClock,
-        wifi);
+        wifi,
+        homeAssistantBridge);
 }

@@ -3,6 +3,7 @@
 #include "ConnectionsParser.h"
 
 #include <FilterFactory.h>
+#include <IniWriter.h>
 #include <LockGuard.h>
 #include <ModuleFactory.h>
 #include <ModuleScanner.h>
@@ -83,6 +84,33 @@ DetectModulesResult Manager::DetectModules() noexcept
     return { .NumberOfDetectedModules = numberOfDetectedModules };
 }
 
+bool Manager::DescribeModules(ChunkSinkFn sendChunk) noexcept
+{
+    // Take a snapshot of the modules, so the lock can be released while sending
+    std::vector<std::shared_ptr<Module>> modules;
+    {
+        LockGuard guard(m_syncRoot);
+        modules.assign(m_modules.begin(), m_modules.end());
+    }
+
+    bool first = true;
+    for (const auto& module : modules)
+    {
+        IniWriter iniWriter;
+        {
+            LockGuard guard(m_syncRoot);
+            module->WriteDescriptor(iniWriter);
+        }
+
+        if ((!first && !sendChunk("\n")) || !sendChunk(iniWriter.GetContent()))
+            return false;
+
+        first = false;
+    }
+
+    return true;
+}
+
 bool Manager::ForgetModule(uint8_t address) noexcept
 {
     LockGuard guard(m_syncRoot);
@@ -140,7 +168,82 @@ RemoveFilterStatus Manager::RemoveFilter(std::string_view id) noexcept
     return stored ? RemoveFilterStatus::NoError : RemoveFilterStatus::FailedToStoreFilters;
 }
 
-std::unique_ptr<Filter> Manager::CreateAndConnectFilter(std::string_view id, std::string_view typeName, std::string_view connections, CreateFilterResult& result) const noexcept
+namespace
+{
+    using PinConnections = std::vector<std::pair<std::weak_ptr<Pin>, std::weak_ptr<Pin>>>; // (input, output)
+
+    // Outputs first: resetting the inputs afterwards then cannot ripple through to the pins on the other side
+    PinConnections DisconnectAllPins(const Node& node) noexcept
+    {
+        PinConnections disconnected;
+
+        for (const auto direction : { PinDirection::Output, PinDirection::Input })
+        {
+            for (size_t i = 0; i < node.GetPinCount(direction); i++)
+            {
+                const auto pin = node.GetPin(direction, i);
+                if (pin.expired())
+                    continue;
+
+                for (const auto& otherPin : pin.lock()->GetConnectedPins())
+                {
+                    const auto& inputPin = direction == PinDirection::Input ? pin : otherPin;
+                    const auto& outputPin = direction == PinDirection::Input ? otherPin : pin;
+                    if (Pin::Disconnect(inputPin, outputPin))
+                        disconnected.emplace_back(inputPin, outputPin);
+                }
+            }
+        }
+
+        return disconnected;
+    }
+
+    void Reconnect(const PinConnections& connections) noexcept
+    {
+        for (auto it = connections.rbegin(); it != connections.rend(); ++it)
+            Pin::Connect(it->first, it->second);
+    }
+}
+
+UpdateFilterResult Manager::UpdateFilter(std::string_view id, std::string_view newId, std::string_view typeName, std::string_view connections) noexcept
+{
+    LockGuard guard(m_syncRoot);
+
+    // Keeps the existing filter, and so `id` when it points into it, alive until the end
+    const auto existing = m_filters.TryGetFilterById(id);
+    if (!existing)
+        return { .Status = UpdateFilterStatus::UnknownFilter };
+
+    const std::string replacementId(newId.empty() ? id : newId);
+    const std::string replacementTypeName(typeName.empty() ? GetFilterTypeName(existing->GetType()) : typeName);
+
+    // Frees the module pins, so the replacement can take over (some of) the same connections
+    const auto previousConnections = DisconnectAllPins(*existing);
+
+    UpdateFilterResult result { .Status = UpdateFilterStatus::NoError };
+    auto replacement = CreateAndConnectFilter(replacementId, replacementTypeName, connections, result.Replacement, id);
+    if (!replacement)
+    {
+        Reconnect(previousConnections);
+        result.Status = UpdateFilterStatus::InvalidReplacement;
+        return result;
+    }
+
+    // On failure, this destroys the replacement, which disconnects its pins again
+    const auto storedReplacement = m_filters.ReplaceFilter(id, std::move(replacement), connections);
+    if (!storedReplacement)
+    {
+        Reconnect(previousConnections);
+        result.Status = UpdateFilterStatus::FailedToStoreFilter;
+        return result;
+    }
+
+    m_bridge.UnregisterAsDevice(existing);
+    m_bridge.RegisterAsDevice(storedReplacement);
+    return result;
+}
+
+std::unique_ptr<Filter> Manager::CreateAndConnectFilter(std::string_view id, std::string_view typeName, std::string_view connections, CreateFilterResult& result, std::string_view replacingId) const noexcept
 {
     std::vector<std::pair<std::weak_ptr<Pin>, std::weak_ptr<Pin>>> pinConnections;
     auto fail = [&](CreateFilterStatus status, std::optional<size_t> failedAtMappingIndex = std::nullopt) -> std::unique_ptr<Filter>
@@ -152,7 +255,7 @@ std::unique_ptr<Filter> Manager::CreateAndConnectFilter(std::string_view id, std
         return nullptr;
     };
 
-    if (m_filters.TryGetFilterById(id) != nullptr)
+    if (id != replacingId && m_filters.TryGetFilterById(id) != nullptr)
         return fail(CreateFilterStatus::FilterAlreadyExists);
 
     auto filter = FilterFactory::TryCreateFilterByTypeName(typeName, id);

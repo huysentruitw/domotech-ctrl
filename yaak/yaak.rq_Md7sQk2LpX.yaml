@@ -1,0 +1,18 @@
+type: http_request
+model: http_request
+id: rq_Md7sQk2LpX
+createdAt: 2026-12-08T20:00:00
+updatedAt: 2026-12-08T20:00:00
+workspaceId: wk_u8HifqEVo2
+folderId: null
+authentication: {}
+authenticationType: null
+body: {}
+bodyType: null
+description: ''
+headers: []
+method: GET
+name: Get Modules
+sortPriority: 2500.0
+url: ${[ api_uri ]}/configuration/modules
+urlParameters: []

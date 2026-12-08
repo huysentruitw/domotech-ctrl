@@ -132,6 +132,22 @@ bool Pin::IsConnected() const noexcept
     return false;
 }
 
+std::vector<std::weak_ptr<Pin>> Pin::GetConnectedPins() const noexcept
+{
+    std::vector<std::weak_ptr<Pin>> connectedPins;
+
+    if (!m_connectedOutputPin.expired())
+        connectedPins.push_back(m_connectedOutputPin);
+
+    for (const auto& pin : m_connectedInputPins)
+    {
+        if (!pin.expired())
+            connectedPins.push_back(pin);
+    }
+
+    return connectedPins;
+}
+
 void Pin::NotifyConnectedInputPins(const PinState& newState) noexcept
 {
     // Index based: an observer may connect or destroy pins while we notify, which would invalidate iterators into m_connectedInputPins

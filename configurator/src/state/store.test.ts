@@ -47,7 +47,7 @@ describe('load', () => {
   it('builds a node per module and filter, and a clean draft', () => {
     expect(state().connection).toBe('ready');
     expect(state().nodes.filter((n) => n.type === 'module')).toHaveLength(5);
-    expect(state().draft.map((f) => f.id)).toEqual(['Lamp bureau', 'Spots living', 'Garden']);
+    expect(state().draft.map((f) => f.id)).toEqual(['Lamp bureau', 'Spots living', 'Garden', 'Office heating', 'Boiler']);
     expect(pendingChanges()).toEqual([]);
   });
 
@@ -79,7 +79,7 @@ describe('apply', () => {
 
     expect(state().applyErrors).toEqual({});
     expect(pendingChanges()).toEqual([]);
-    expect(deviceFilter('Hall')).toEqual({ id: 'Hall', type: 'DigitalPassthrough', connections: 'I0=A3:O3,O0=A5:I2' });
+    expect(deviceFilter('Hall')).toMatchObject({ id: 'Hall', type: 'DigitalPassthrough', connections: 'I0=A3:O3,O0=A5:I2' });
     expect(deviceFilter('Lamp bureau')?.connections).toBe('O0=A5:I0,I1=A5:O0,I0=A3:O4');
     expect(deviceFilter('Garden')).toBeUndefined();
 
@@ -113,12 +113,12 @@ describe('apply', () => {
 
   it('keeps what failed, with the reason, and applies the rest', async () => {
     // Someone else grabs teleruptor input 8 behind our back
-    device.controller!.handle('POST', '/configuration/filter', '[Filter]\nId=Intruder\nType=DigitalPassthrough\nConnections=I0=A3:O7,O0=A5:I7\n');
+    device.controller!.handle('POST', '/configuration/filter', '[Filter]\nId=Intruder\nType=DigitalPassthrough\nConnections=I0=A3:O7,O0=A5:I5\n');
 
     state().addFilter('DigitalPassthrough', { x: 0, y: 0 });
     const doomed = state().draft.at(-1)!;
     wire([moduleNodeId(3), 'O6'], [filterNodeId(doomed.key), 'I0']);
-    wire([filterNodeId(doomed.key), 'O0'], [moduleNodeId(5), 'I7']);
+    wire([filterNodeId(doomed.key), 'O0'], [moduleNodeId(5), 'I5']);
     state().renameFilter(filterKey('Garden'), 'Tuin');
 
     await state().applyChanges();
@@ -133,6 +133,35 @@ describe('apply', () => {
     state().addFilter('Light', { x: 0, y: 0 }); // No wires
     await state().applyChanges();
     expect(device.requests.filter((r) => r.startsWith('POST'))).toEqual([]);
+  });
+});
+
+describe('settings', () => {
+  it('applies a changed setting and keeps the others', async () => {
+    state().setFilterSetting(filterKey('Office heating'), 'NightTemperature', 16.5);
+    expect(pendingChanges()).toEqual([expect.objectContaining({ kind: 'update', details: ['settings'] })]);
+
+    await state().applyChanges();
+
+    expect(state().applyErrors).toEqual({});
+    expect(deviceFilter('Office heating')).toMatchObject({ settings: 'DayTemperature:21,NightTemperature:16.5' });
+    expect(pendingChanges()).toEqual([]);
+  });
+
+  it('refuses to apply an invalid setting', async () => {
+    state().setFilterSetting(filterKey('Boiler'), 'StartDelay', 12.5);
+    await state().applyChanges();
+    expect(device.requests.filter((r) => r.startsWith('POST'))).toEqual([]);
+  });
+
+  it('gives a new filter the defaults', async () => {
+    state().addFilter('HeatingSource', { x: 0, y: 0 });
+    const heating = state().draft.at(-1)!;
+    wire([moduleNodeId(5), 'O5'], [filterNodeId(heating.key), 'I0']);
+
+    await state().applyChanges();
+
+    expect(deviceFilter(heating.id)?.settings).toBe('StartDelay:120,PumpOverrun:300');
   });
 });
 
@@ -196,7 +225,7 @@ describe('editing', () => {
     state().addFilter('Light', { x: 0, y: 0 });
     await state().discardChanges();
     expect(pendingChanges()).toEqual([]);
-    expect(state().nodes.filter((n) => n.type === 'filter')).toHaveLength(3);
+    expect(state().nodes.filter((n) => n.type === 'filter')).toHaveLength(5);
   });
 
   it('changing the type keeps the wires that still fit', () => {

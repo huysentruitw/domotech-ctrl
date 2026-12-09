@@ -14,6 +14,7 @@ import {
   prunePinNames,
   resolveConnection,
   setPinName,
+  settingValue,
   suggestId,
   validateDraft,
   validateId,
@@ -36,11 +37,13 @@ const TYPES: FilterTypeDef[] = [
     type: 'Light',
     inputs: [{ direction: 'I', index: 0, name: 'Toggle', valueType: 'DigitalValue' }, { direction: 'I', index: 1, name: 'Feedback', valueType: 'DigitalValue' }],
     outputs: [{ direction: 'O', index: 0, name: 'Control', valueType: 'DigitalValue' }, { direction: 'O', index: 1, name: 'Feedback', valueType: 'DigitalValue' }],
+    settings: [],
   },
   {
     type: 'Dimmer',
     inputs: [{ direction: 'I', index: 0, name: 'Toggle', valueType: 'DigitalValue' }],
     outputs: [{ direction: 'O', index: 0, name: 'Control', valueType: 'DimmerControlValue' }, { direction: 'O', index: 1, name: 'Feedback', valueType: 'DigitalValue' }],
+    settings: [{ name: 'FadeTime', unit: 'Seconds', default: 2, min: 0, max: 10, step: 1 }],
   },
 ];
 
@@ -51,11 +54,17 @@ const lamp = (connections = 'I0=A3:O1,O0=A5:I1,I1=A5:O1', extra: Partial<DraftFi
   id: 'Lamp bureau',
   type: 'Light',
   connections: parseConnections(connections)!,
+  settings: {},
   originalId: 'Lamp bureau',
   ...extra,
 });
 
-const device = (id: string, type: string, connections: string): FilterConfig => ({ id, type, connections: parseConnections(connections)! });
+const device = (id: string, type: string, connections: string, settings = {}): FilterConfig => ({
+  id,
+  type,
+  connections: parseConnections(connections)!,
+  settings,
+});
 
 describe('resolveConnection', () => {
   const context = { draft: [lamp('')], modules: MODULES, filterTypes: TYPES };
@@ -147,7 +156,7 @@ describe('computeChanges', () => {
   it('sees creations, updates and removals', () => {
     const draft: DraftFilter[] = [
       lamp('I0=A3:O2,O0=A5:I1,I1=A5:O1', { id: 'Lamp keuken' }),
-      { key: 'new', id: 'Hall', type: 'Light', connections: [m('I0=A3:O3')] },
+      { key: 'new', id: 'Hall', type: 'Light', connections: [m('I0=A3:O3')], settings: {} },
     ];
     const changes = computeChanges(onDevice, draft);
     expect(changes.map((c) => c.kind)).toEqual(['update', 'create', 'remove']);
@@ -196,6 +205,34 @@ describe('helpers', () => {
 
   it('suggests the next free name', () => {
     expect(suggestId('Light', [lamp('', { id: 'Light 1' })])).toBe('Light 2');
+  });
+});
+
+describe('settings', () => {
+  const dimmer = (settings: Record<string, number>, extra: Partial<DraftFilter> = {}) =>
+    lamp('I0=A3:O1', { key: 'dimmer', id: 'Spots', type: 'Dimmer', originalId: 'Spots', settings, ...extra });
+
+  it('sees a changed value, not a different order', () => {
+    const onDevice = [device('Spots', 'Dimmer', 'I0=A3:O1', { FadeTime: 2 })];
+    expect(computeChanges(onDevice, [dimmer({ FadeTime: 2 })])).toEqual([]);
+    expect(computeChanges(onDevice, [dimmer({ FadeTime: 3 })])[0]).toMatchObject({ kind: 'update', details: ['settings'] });
+  });
+
+  it('validates against the definition', () => {
+    const validate = (settings: Record<string, number>) => validateDraft({ draft: [dimmer(settings)], modules: MODULES, filterTypes: TYPES }).get('dimmer') ?? [];
+    expect(validate({ FadeTime: 4 })).toEqual([]);
+    expect(validate({ FadeTime: 11 })).toEqual([expect.stringMatching(/between 0 and 10/)]);
+    expect(validate({ FadeTime: 2.5 })).toEqual([expect.stringMatching(/steps of 1/)]);
+    expect(validate({ Speed: 1 })).toEqual([expect.stringMatching(/no setting Speed/)]);
+  });
+
+  it('falls back to the default', () => {
+    expect(settingValue(dimmer({}), TYPES[1], 'FadeTime')).toBe(2);
+    expect(settingValue(dimmer({ FadeTime: 5 }), TYPES[1], 'FadeTime')).toBe(5);
+  });
+
+  it('start over when the type changes', () => {
+    expect(changeType(dimmer({ FadeTime: 5 }), TYPES[0], TYPES[1]).filter.settings).toEqual({});
   });
 });
 

@@ -8,6 +8,7 @@
 #else
     #define ESP_LOGI(...) {}
     #define ESP_LOGD(...) {}
+    #define ESP_LOGW(...) {}
 #endif
 
 #define TAG "HA_PROC"
@@ -229,9 +230,13 @@ void Processor::PublishDeviceDiscovery(const IDevice& device) noexcept
     ESP_LOGI(TAG, "PublishDeviceDiscovery (Id: %.*s)", (int)id.length(), id.data());
 
     char topic[64];
-    char payload[640];
-    device.BuildDiscoveryTopic(topic, sizeof(topic));
-    device.BuildDiscoveryPayload(payload, sizeof(payload));
+    char payload[1024];
+    if (!device.BuildDiscoveryTopic(topic, sizeof(topic)) || !device.BuildDiscoveryPayload(payload, sizeof(payload)))
+    {
+        ESP_LOGW(TAG, "Discovery of %.*s does not fit, not published", (int)id.length(), id.data());
+        return;
+    }
+
     m_mqttClient.Publish(topic, payload, false);
 }
 

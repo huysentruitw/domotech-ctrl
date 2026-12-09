@@ -35,10 +35,15 @@ void Manager::Start() noexcept
         });
 
     m_filters.LoadFromFile(
-        [&](std::string_view id, std::string_view typeName, std::string_view connections)
+        [&](std::string_view id, std::string_view typeName, std::string_view connections, std::string_view settings)
         {
-            CreateFilterResult _{};
-            return CreateAndConnectFilter(id, typeName, connections, _);
+            CreateFilterResult result{};
+            auto filter = CreateAndConnectFilter(id, typeName, connections, settings, result);
+
+            if (result.Status == CreateFilterStatus::InvalidSettings)
+                filter = CreateAndConnectFilter(id, typeName, connections, {}, result);
+
+            return filter;
         });
 
     for (auto& filter : m_filters)
@@ -141,12 +146,12 @@ void Manager::ForgetEverything() noexcept
     m_modules.Clear();
 }
 
-CreateFilterResult Manager::CreateFilter(std::string_view id, std::string_view typeName, std::string_view connections) noexcept
+CreateFilterResult Manager::CreateFilter(std::string_view id, std::string_view typeName, std::string_view connections, std::string_view settings) noexcept
 {
     LockGuard guard(m_syncRoot);
 
     CreateFilterResult result{};
-    auto filter = CreateAndConnectFilter(id, typeName, connections, result);
+    auto filter = CreateAndConnectFilter(id, typeName, connections, settings, result);
     if (result.Status != CreateFilterStatus::NoError)
         return result;
 
@@ -211,7 +216,7 @@ namespace
     }
 }
 
-UpdateFilterResult Manager::UpdateFilter(std::string_view id, std::string_view newId, std::string_view typeName, std::string_view connections) noexcept
+UpdateFilterResult Manager::UpdateFilter(std::string_view id, std::string_view newId, std::string_view typeName, std::string_view connections, std::optional<std::string_view> settings) noexcept
 {
     LockGuard guard(m_syncRoot);
 
@@ -222,12 +227,14 @@ UpdateFilterResult Manager::UpdateFilter(std::string_view id, std::string_view n
 
     const std::string replacementId(newId.empty() ? id : newId);
     const std::string replacementTypeName(typeName.empty() ? GetFilterTypeName(existing->GetType()) : typeName);
+    const bool sameType = replacementTypeName == GetFilterTypeName(existing->GetType());
+    const std::string replacementSettings(settings ? *settings : sameType ? existing->FormatSettings() : std::string());
 
     // Frees the module pins, so the replacement can take over (some of) the same connections
     const auto previousConnections = DisconnectAllPins(*existing);
 
     UpdateFilterResult result { .Status = UpdateFilterStatus::NoError };
-    auto replacement = CreateAndConnectFilter(replacementId, replacementTypeName, connections, result.Replacement, id);
+    auto replacement = CreateAndConnectFilter(replacementId, replacementTypeName, connections, replacementSettings, result.Replacement, id);
     if (!replacement)
     {
         Reconnect(previousConnections);
@@ -249,7 +256,7 @@ UpdateFilterResult Manager::UpdateFilter(std::string_view id, std::string_view n
     return result;
 }
 
-std::unique_ptr<Filter> Manager::CreateAndConnectFilter(std::string_view id, std::string_view typeName, std::string_view connections, CreateFilterResult& result, std::string_view replacingId) const noexcept
+std::unique_ptr<Filter> Manager::CreateAndConnectFilter(std::string_view id, std::string_view typeName, std::string_view connections, std::string_view settings, CreateFilterResult& result, std::string_view replacingId) const noexcept
 {
     std::vector<std::pair<std::weak_ptr<Pin>, std::weak_ptr<Pin>>> pinConnections;
     auto fail = [&](CreateFilterStatus status, std::optional<size_t> failedAtMappingIndex = std::nullopt) -> std::unique_ptr<Filter>
@@ -267,6 +274,9 @@ std::unique_ptr<Filter> Manager::CreateAndConnectFilter(std::string_view id, std
     auto filter = FilterFactory::TryCreateFilterByTypeName(typeName, id);
     if (filter == nullptr)
         return fail(CreateFilterStatus::UnknownFilterType);
+
+    if (!filter->TryApplySettings(settings))
+        return fail(CreateFilterStatus::InvalidSettings);
 
     const auto mappings = TryParseConnections<8>(connections);
     if (!mappings)

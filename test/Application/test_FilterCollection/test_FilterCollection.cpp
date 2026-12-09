@@ -4,6 +4,8 @@
 
 #include <FilterCollection.h>
 #include <Filter.h>
+#include <Filters/HeatingSourceFilter.h>
+#include <string>
 #include "../../Mocks/MockFilter.h"
 #include "../../Mocks/MockStorage.h"
 
@@ -47,7 +49,7 @@ void FilterCollection_Constructor_FileWithContent_LoadsFilters()
     FilterCollection collection(mockStorage, "filters.ini");
     
     // Create a simple factory that properly converts string_views to strings
-    auto factory = [](std::string_view id, std::string_view typeName, std::string_view connections)
+    auto factory = [](std::string_view id, std::string_view typeName, std::string_view connections, std::string_view)
     {
         return std::make_unique<MockFilter>(id);
     };
@@ -189,7 +191,7 @@ void FilterCollection_RemoveFiltersConnectedTo_RemovesOnlyConnectedFilters()
 
     FilterCollection reloaded(storage, "filters.ini");
     std::vector<std::string> loaded;
-    reloaded.LoadFromFile([&](std::string_view id, std::string_view, std::string_view connections) -> std::unique_ptr<Filter>
+    reloaded.LoadFromFile([&](std::string_view id, std::string_view, std::string_view connections, std::string_view) -> std::unique_ptr<Filter>
     {
         loaded.push_back(std::string(id) + "|" + std::string(connections));
         return std::make_unique<MockFilter>(id);
@@ -224,7 +226,7 @@ void FilterCollection_RemoveFiltersConnectedTo_LastFilter_RemovesFile()
 
     // Assert
     FilterCollection reloaded(storage, "filters.ini");
-    TEST_ASSERT_FALSE(reloaded.LoadFromFile([](std::string_view id, std::string_view, std::string_view) -> std::unique_ptr<Filter>
+    TEST_ASSERT_FALSE(reloaded.LoadFromFile([](std::string_view id, std::string_view, std::string_view, std::string_view) -> std::unique_ptr<Filter>
     {
         return std::make_unique<MockFilter>(id);
     }));
@@ -249,7 +251,7 @@ void FilterCollection_RemoveFilter_RemovesFromMemoryAndFile()
 
     FilterCollection reloaded(storage, "filters.ini");
     std::vector<std::string> loaded;
-    reloaded.LoadFromFile([&](std::string_view id, std::string_view typeName, std::string_view connections)
+    reloaded.LoadFromFile([&](std::string_view id, std::string_view typeName, std::string_view connections, std::string_view)
     {
         loaded.push_back(std::string(id) + "|" + std::string(typeName) + "|" + std::string(connections));
         return std::unique_ptr<Filter>(std::make_unique<MockFilter>(id));
@@ -274,7 +276,7 @@ void FilterCollection_RemoveFilter_LastFilter_RemovesFile()
     // Assert
     TEST_ASSERT_TRUE(removed);
     FilterCollection reloaded(storage, "filters.ini");
-    TEST_ASSERT_FALSE(reloaded.LoadFromFile([](std::string_view, std::string_view, std::string_view) { return std::unique_ptr<Filter>(); }));
+    TEST_ASSERT_FALSE(reloaded.LoadFromFile([](std::string_view, std::string_view, std::string_view, std::string_view) { return std::unique_ptr<Filter>(); }));
 }
 
 void FilterCollection_RemoveFilter_Unknown_ReturnsFalse()
@@ -291,7 +293,7 @@ static std::vector<std::string> ReloadFilters(MockStorage& storage)
 {
     FilterCollection reloaded(storage, "filters.ini");
     std::vector<std::string> loaded;
-    reloaded.LoadFromFile([&](std::string_view id, std::string_view typeName, std::string_view connections)
+    reloaded.LoadFromFile([&](std::string_view id, std::string_view typeName, std::string_view connections, std::string_view)
     {
         loaded.push_back(std::string(id) + "|" + std::string(typeName) + "|" + std::string(connections));
         return std::unique_ptr<Filter>(std::make_unique<MockFilter>(id));
@@ -380,10 +382,51 @@ void FilterCollection_ReplaceFilter_Unknown_ReturnsNull()
     TEST_ASSERT_EQUAL(1, ReloadFilters(storage).size());
 }
 
+void FilterCollection_Settings_AreStoredAndSurviveRewrites()
+{
+    // Arrange
+    MockStorage storage;
+    FilterCollection collection(storage, "filters.ini");
+    auto heating = std::make_unique<HeatingSourceFilter>("heating");
+    heating->TryApplySettings("StartDelay:60");
+    collection.AddFilter(std::move(heating), "I0=A1:O0");
+    collection.AddFilter(std::make_unique<MockFilter>("other"), "I0=A2:O1");
+
+    // Act
+    collection.RemoveFilter("other");
+
+    // Assert
+    FilterCollection reloaded(storage, "filters.ini");
+    std::string settings = "<none>";
+    reloaded.LoadFromFile([&](std::string_view id, std::string_view, std::string_view, std::string_view filterSettings)
+    {
+        settings = std::string(filterSettings);
+        return std::unique_ptr<Filter>(std::make_unique<MockFilter>(id));
+    });
+    TEST_ASSERT_EQUAL_STRING("StartDelay:60,PumpOverrun:300", settings.c_str());
+}
+
+void FilterCollection_FilterWithoutSettings_WritesNoSettingsLine()
+{
+    // Arrange
+    MockStorage storage;
+    FilterCollection collection(storage, "filters.ini");
+
+    // Act
+    collection.AddFilter(std::make_unique<MockFilter>("one"), "I0=A1:O0");
+
+    // Assert
+    std::string content;
+    storage.ReadFileInChunks("filters.ini", [&](const char* chunk, size_t size) { content.append(chunk, size); return true; });
+    TEST_ASSERT_EQUAL_STRING("[Filter]\nId=one\nType=Switch\nConnections=I0=A1:O0\n\n", content.c_str());
+}
+
 int main()
 {
     UNITY_BEGIN();
 
+    RUN_TEST(FilterCollection_Settings_AreStoredAndSurviveRewrites);
+    RUN_TEST(FilterCollection_FilterWithoutSettings_WritesNoSettingsLine);
     RUN_TEST(FilterCollection_ReplaceFilter_ReplacesInPlaceInMemoryAndFile);
     RUN_TEST(FilterCollection_ReplaceFilter_Rename_MovesTheId);
     RUN_TEST(FilterCollection_ReplaceFilter_RenameOntoOtherFilter_ChangesNothing);

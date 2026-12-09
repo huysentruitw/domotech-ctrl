@@ -14,6 +14,7 @@ enum class CreateFilterStatus
     FailedToStoreFilter = 2,
     FailedToParseConnections = 3,
     UnknownFilterType = 4,
+    InvalidSettings = 5,
 
     PinDirectionsMismatch = 10,
     UnknownRemoteModule = 11,
@@ -37,6 +38,7 @@ constexpr std::string_view DescribeCreateFilterStatus(CreateFilterStatus status)
         case CreateFilterStatus::FailedToStoreFilter: return "Failed to store filter";
         case CreateFilterStatus::FailedToParseConnections: return "Failed to parse connections";
         case CreateFilterStatus::UnknownFilterType: return "Unknown filter type";
+        case CreateFilterStatus::InvalidSettings: return "Invalid settings";
         case CreateFilterStatus::PinDirectionsMismatch: return "Pin directions mismatch";
         case CreateFilterStatus::UnknownRemoteModule: return "Unknown remote module";
         case CreateFilterStatus::LocalPinIndexOutOfRange: return "Local pin index out of range";

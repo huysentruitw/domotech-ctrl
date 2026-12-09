@@ -126,7 +126,7 @@ void RemoveFilter_Last_RemovesFile()
 
 void UpdateFilter_SameConnections_TakesOverItsOwnPins()
 {
-    // Act: the replacement can only connect to the teleruptor input once the existing filter let go of it
+    // Act
     const auto result = manager->UpdateFilter("Lamp bureau", "", "", LampConnections);
 
     // Assert
@@ -203,7 +203,7 @@ void UpdateFilter_Unknown_ReturnsUnknownFilter()
 
 void UpdateFilter_PinTakenByOtherFilter_KeepsTheExistingFilterConnected()
 {
-    // Act: A5:I0 belongs to "Wouter"
+    // Act
     const auto result = manager->UpdateFilter("Lamp bureau", "", "", "I0=A3:O1,O0=A5:I0,I1=A5:O1");
 
     // Assert
@@ -327,9 +327,94 @@ void UpdateModulePinNames_UnknownModule_Fails()
     TEST_ASSERT_EQUAL(UpdateModuleStatus::UnknownModule, manager->UpdateModulePinNames(99, {}));
 }
 
+constexpr char HeatingConnections[] = "I0=A5:O2,O0=A5:I2";
+
+void CreateFilter_WithSettings_StoresThem()
+{
+    // Act
+    const auto result = manager->CreateFilter("Heating", "HeatingSource", HeatingConnections, "StartDelay:60");
+
+    // Assert
+    TEST_ASSERT_EQUAL(CreateFilterStatus::NoError, result.Status);
+    TEST_ASSERT_TRUE(ReadFile("Filter.ini").find("Id=Heating\nType=HeatingSource\nConnections=I0=A5:O2,O0=A5:I2\nSettings=StartDelay:60,PumpOverrun:300\n") != std::string::npos);
+}
+
+void CreateFilter_InvalidSettings_Fails()
+{
+    // Act
+    const auto result = manager->CreateFilter("Heating", "HeatingSource", HeatingConnections, "StartDelay:soon");
+
+    // Assert
+    TEST_ASSERT_EQUAL(CreateFilterStatus::InvalidSettings, result.Status);
+    TEST_ASSERT_EQUAL_STRING(Filters, ReadFile("Filter.ini").c_str());
+
+    TEST_ASSERT_EQUAL(CreateFilterStatus::NoError, manager->CreateFilter("Heating", "HeatingSource", HeatingConnections).Status);
+}
+
+void UpdateFilter_WithoutSettings_KeepsThem()
+{
+    // Arrange
+    manager->CreateFilter("Heating", "HeatingSource", HeatingConnections, "StartDelay:60");
+
+    // Act
+    const auto result = manager->UpdateFilter("Heating", "", "", "I0=A5:O3,O0=A5:I3");
+
+    // Assert
+    TEST_ASSERT_EQUAL(UpdateFilterStatus::NoError, result.Status);
+    TEST_ASSERT_TRUE(ReadFile("Filter.ini").find("Connections=I0=A5:O3,O0=A5:I3\nSettings=StartDelay:60,PumpOverrun:300\n") != std::string::npos);
+}
+
+void UpdateFilter_WithSettings_StartsFromTheDefaults()
+{
+    // Arrange
+    manager->CreateFilter("Heating", "HeatingSource", HeatingConnections, "StartDelay:60");
+
+    // Act
+    const auto result = manager->UpdateFilter("Heating", "", "", HeatingConnections, "PumpOverrun:30");
+
+    // Assert
+    TEST_ASSERT_EQUAL(UpdateFilterStatus::NoError, result.Status);
+    TEST_ASSERT_TRUE(ReadFile("Filter.ini").find("Settings=StartDelay:120,PumpOverrun:30\n") != std::string::npos);
+}
+
+void UpdateFilter_InvalidSettings_KeepsTheFilterAsItWas()
+{
+    // Arrange
+    manager->CreateFilter("Heating", "HeatingSource", HeatingConnections, "StartDelay:60");
+    const std::string before = ReadFile("Filter.ini");
+
+    // Act
+    const auto result = manager->UpdateFilter("Heating", "", "", HeatingConnections, "StartDelay:5000");
+
+    // Assert
+    TEST_ASSERT_EQUAL(UpdateFilterStatus::InvalidReplacement, result.Status);
+    TEST_ASSERT_EQUAL(CreateFilterStatus::InvalidSettings, result.Replacement.Status);
+    TEST_ASSERT_EQUAL_STRING(before.c_str(), ReadFile("Filter.ini").c_str());
+}
+
+void Start_InvalidSettingsInTheFile_FallsBackToTheDefaults()
+{
+    // Arrange
+    storage->WriteFile("Filter.ini", "[Filter]\nId=Heating\nType=HeatingSource\nConnections=I0=A5:O2,O0=A5:I2\nSettings=StartDelay:soon\n");
+
+    // Act
+    Manager restarted(*storage, *bridge);
+    restarted.Start();
+
+    // Assert
+    TEST_ASSERT_EQUAL(RemoveFilterStatus::NoError, restarted.RemoveFilter("Heating"));
+}
+
 int main(int argc, char** argv)
 {
     UNITY_BEGIN();
+
+    RUN_TEST(CreateFilter_WithSettings_StoresThem);
+    RUN_TEST(CreateFilter_InvalidSettings_Fails);
+    RUN_TEST(UpdateFilter_WithoutSettings_KeepsThem);
+    RUN_TEST(UpdateFilter_WithSettings_StartsFromTheDefaults);
+    RUN_TEST(UpdateFilter_InvalidSettings_KeepsTheFilterAsItWas);
+    RUN_TEST(Start_InvalidSettingsInTheFile_FallsBackToTheDefaults);
 
     RUN_TEST(UpdateModulePinNames_ShowsInTheDescriptorAndSurvivesARestart);
     RUN_TEST(UpdateModulePinNames_UnknownModule_Fails);

@@ -1,6 +1,8 @@
 import {
   MAX_MAPPINGS_PER_FILTER,
   formatMapping,
+  formatSettings,
+  isValidSetting,
   parsePinKey,
   pinKey,
   sameMapping,
@@ -11,6 +13,7 @@ import {
   type ModuleInfo,
   type PinDef,
   type PinRef,
+  type Settings,
 } from '../api/model';
 
 /** originalId: the id of the filter on the controller this one started from */
@@ -19,6 +22,7 @@ export interface DraftFilter {
   id: string;
   type: string;
   connections: Mapping[];
+  settings: Settings;
   originalId?: string;
 }
 
@@ -26,7 +30,13 @@ let nextKey = 1;
 export const newKey = (): string => `k${Date.now().toString(36)}${(nextKey++).toString(36)}`;
 
 export function draftFromDevice(filters: FilterConfig[]): DraftFilter[] {
-  return filters.map((filter) => ({ key: newKey(), ...filter, connections: [...filter.connections], originalId: filter.id }));
+  return filters.map((filter) => ({
+    key: newKey(),
+    ...filter,
+    connections: [...filter.connections],
+    settings: { ...filter.settings },
+    originalId: filter.id,
+  }));
 }
 
 export const moduleNodeId = (address: number): string => `m:${address}`;
@@ -150,8 +160,15 @@ export function changeType(filter: DraftFilter, newType: FilterTypeDef, oldType:
     const newPin = findPin(newType, m.local);
     return newPin !== undefined && (oldPin === undefined || oldPin.valueType === newPin.valueType);
   });
-  return { filter: { ...filter, type: newType.type, connections }, dropped: filter.connections.length - connections.length };
+  return { filter: { ...filter, type: newType.type, connections, settings: {} }, dropped: filter.connections.length - connections.length };
 }
+
+export function settingValue(filter: DraftFilter, type: FilterTypeDef | undefined, name: string): number | undefined {
+  return filter.settings[name] ?? type?.settings.find((s) => s.name === name)?.default;
+}
+
+const sameSettings = (a: Settings, b: Settings) =>
+  formatSettings(Object.fromEntries(Object.entries(a).sort())) === formatSettings(Object.fromEntries(Object.entries(b).sort()));
 
 export const edgeId = (filterKey: string, mapping: Mapping): string => `${filterKey}|${formatMapping(mapping)}`;
 
@@ -199,6 +216,12 @@ export function validateDraft(context: GraphContext): Map<string, string[]> {
       if (!module) add(filter.key, `${pinKey(mapping.local)} is wired to module A${mapping.address}, which is gone`);
       else if (type && !findPin(type, mapping.local)) add(filter.key, `${filter.type} has no pin ${pinKey(mapping.local)}`);
     }
+
+    for (const [name, value] of Object.entries(filter.settings)) {
+      const def = type?.settings.find((s) => s.name === name);
+      if (type && !def) add(filter.key, `${filter.type} has no setting ${name}`);
+      else if (def && !isValidSetting(def, value)) add(filter.key, `${name} must be between ${def.min} and ${def.max}, in steps of ${def.step}`);
+    }
   }
 
   return problems;
@@ -222,6 +245,7 @@ export function describeUpdate(original: FilterConfig, filter: DraftFilter): str
   const removed = [...before].filter((m) => !after.has(m)).length;
   if (added) details.push(`+${added} wire${added === 1 ? '' : 's'}`);
   if (removed) details.push(`−${removed} wire${removed === 1 ? '' : 's'}`);
+  if (!sameSettings(original.settings, filter.settings)) details.push('settings');
   return details;
 }
 
@@ -254,7 +278,12 @@ export function isMappingApplied(device: FilterConfig[], filter: DraftFilter, ma
   return original !== undefined && original.connections.some((m) => sameMapping(m, mapping));
 }
 
-export const toFilterConfig = (filter: DraftFilter): FilterConfig => ({ id: filter.id, type: filter.type, connections: filter.connections });
+export const toFilterConfig = (filter: DraftFilter): FilterConfig => ({
+  id: filter.id,
+  type: filter.type,
+  connections: filter.connections,
+  settings: filter.settings,
+});
 
 // Only names that differ from the controller: "4:I0" → "Living"; "" clears a name
 export type PinNameDraft = Record<string, string>;

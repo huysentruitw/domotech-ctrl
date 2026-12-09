@@ -3,6 +3,8 @@
 #include <Filters/ClimateFilter.h>
 #include <PinFactory.h>
 
+#include "../../Mocks/MockFilterStateStore.h"
+
 #include <memory>
 
 namespace
@@ -271,6 +273,58 @@ void ClimateFilter_Settings_EmptyKeepsTheCurrentValues()
     TEST_ASSERT_EQUAL_STRING("DayTemperature:20,NightTemperature:15", room.filter->FormatSettings().c_str());
 }
 
+void ClimateFilter_State_IsLoadedWhenCreated()
+{
+    // Arrange
+    MockFilterStateStore store;
+    store.States["room"] = "[State]\nMode=Off\nPreset=Night\n";
+
+    // Act
+    ClimateFilter filter("room", &store);
+
+    // Assert
+    TEST_ASSERT_EQUAL(ClimateMode::Off, filter.GetMode());
+    TEST_ASSERT_EQUAL(ClimatePreset::Night, filter.GetPreset());
+}
+
+void ClimateFilter_State_IgnoresWhatItDoesNotKnow()
+{
+    // Arrange
+    MockFilterStateStore store;
+    store.States["room"] = "[State]\nMode=Cool\nPreset=Night\nFan=High\n";
+
+    // Act
+    ClimateFilter filter("room", &store);
+
+    // Assert
+    TEST_ASSERT_EQUAL(ClimateMode::Heat, filter.GetMode());
+    TEST_ASSERT_EQUAL(ClimatePreset::Night, filter.GetPreset());
+}
+
+void ClimateFilter_State_IsSavedOnANewModeOrPreset()
+{
+    // Arrange
+    MockFilterStateStore store;
+    ClimateFilter filter("room", &store);
+
+    // Act & Assert
+    filter.SetPreset(ClimatePreset::Day);
+    filter.SetMode(ClimateMode::Heat);
+    filter.SetTargetTemperature(23.0f);
+    TEST_ASSERT_EQUAL(0, store.Saves);
+
+    filter.SetPreset(ClimatePreset::Night);
+    TEST_ASSERT_EQUAL(1, store.Saves);
+    TEST_ASSERT_EQUAL_STRING("[State]\nMode=Heat\nPreset=Night\n", store.States["room"].c_str());
+
+    filter.SetMode(ClimateMode::Off);
+    TEST_ASSERT_EQUAL(2, store.Saves);
+    TEST_ASSERT_EQUAL_STRING("[State]\nMode=Off\nPreset=Night\n", store.States["room"].c_str());
+
+    filter.SetPreset(ClimatePreset::Night);
+    TEST_ASSERT_EQUAL(3, store.Saves);
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -288,6 +342,9 @@ int main()
     RUN_TEST(ClimateFilter_Settings_SetThePresetTemperatures);
     RUN_TEST(ClimateFilter_Settings_InvalidValues_ChangeNothing);
     RUN_TEST(ClimateFilter_Settings_EmptyKeepsTheCurrentValues);
+    RUN_TEST(ClimateFilter_State_IsLoadedWhenCreated);
+    RUN_TEST(ClimateFilter_State_IgnoresWhatItDoesNotKnow);
+    RUN_TEST(ClimateFilter_State_IsSavedOnANewModeOrPreset);
 
     return UNITY_END();
 }

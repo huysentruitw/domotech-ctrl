@@ -19,8 +19,9 @@ namespace
     constexpr float Epsilon = 0.01f;
 }
 
-ClimateFilter::ClimateFilter(std::string_view id) noexcept
+ClimateFilter::ClimateFilter(std::string_view id, IFilterStateStore* stateStore) noexcept
     : Filter(FilterType::Climate, id)
+    , m_stateStore(stateStore)
     , m_stateChangedPin(PinFactory::CreateOutputPin<DigitalValue>("StateChanged"))
 {
     m_inputPins = {
@@ -35,6 +36,7 @@ ClimateFilter::ClimateFilter(std::string_view id) noexcept
     };
 
     DefineSettings(Settings);
+    LoadState();
 }
 
 void ClimateFilter::Every100Ms() noexcept
@@ -78,16 +80,28 @@ bool ClimateFilter::IsHeating() const noexcept
 
 void ClimateFilter::SetMode(ClimateMode mode) noexcept
 {
+    const bool changed = mode != m_mode;
+
     m_mode = mode;
     m_overrideTemperature.reset();
+
+    if (changed)
+        SaveState();
+
     OnCommand();
 }
 
 void ClimateFilter::SetPreset(ClimatePreset preset) noexcept
 {
+    const bool changed = m_mode != ClimateMode::Heat || preset != m_preset;
+
     m_mode = ClimateMode::Heat;
     m_preset = preset;
     m_overrideTemperature.reset();
+
+    if (changed)
+        SaveState();
+
     OnCommand();
 }
 
@@ -165,4 +179,36 @@ void ClimateFilter::OnCommand() noexcept
 void ClimateFilter::NotifyStateChanged() noexcept
 {
     m_stateChangedPin->SetState(DigitalValue(!m_stateChangedPin->GetStateAs<DigitalValue>()));
+}
+
+void ClimateFilter::LoadState() noexcept
+{
+    if (!m_stateStore)
+        return;
+
+    m_stateStore->LoadState(GetId(),
+        [&](std::string_view key, std::string_view value)
+        {
+            if (key == "Mode" && value == "Off")
+                m_mode = ClimateMode::Off;
+            else if (key == "Mode" && value == "Heat")
+                m_mode = ClimateMode::Heat;
+            else if (key == "Preset" && value == "Day")
+                m_preset = ClimatePreset::Day;
+            else if (key == "Preset" && value == "Night")
+                m_preset = ClimatePreset::Night;
+        });
+}
+
+void ClimateFilter::SaveState() const noexcept
+{
+    if (!m_stateStore)
+        return;
+
+    m_stateStore->SaveState(GetId(),
+        [&](IniWriter& iniWriter)
+        {
+            iniWriter.WriteKeyValue("Mode", m_mode == ClimateMode::Off ? "Off" : "Heat");
+            iniWriter.WriteKeyValue("Preset", m_preset == ClimatePreset::Night ? "Night" : "Day");
+        });
 }

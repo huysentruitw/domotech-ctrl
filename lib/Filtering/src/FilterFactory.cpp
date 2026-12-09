@@ -8,7 +8,7 @@
 #include "Filters/ShutterFilter.h"
 #include "Filters/SwitchFilter.h"
 
-std::unique_ptr<Filter> FilterFactory::TryCreateFilter(FilterType type, std::string_view id) noexcept
+std::unique_ptr<Filter> FilterFactory::TryCreateFilter(FilterType type, std::string_view id, IFilterStateStore* stateStore) noexcept
 {
     switch (type)
     {
@@ -16,7 +16,7 @@ std::unique_ptr<Filter> FilterFactory::TryCreateFilter(FilterType type, std::str
         case FilterType::Light: return std::make_unique<LightFilter>(id);
         case FilterType::Dimmer: return std::make_unique<DimmerFilter>(id);
         case FilterType::Shutter: return std::make_unique<ShutterFilter>(id);
-        case FilterType::Climate: return std::make_unique<ClimateFilter>(id);
+        case FilterType::Climate: return std::make_unique<ClimateFilter>(id, stateStore);
         case FilterType::DigitalPassthrough: return std::make_unique<DigitalPassthroughFilter>(id);
         case FilterType::HeatingSource: return std::make_unique<HeatingSourceFilter>(id);
     }
@@ -24,8 +24,8 @@ std::unique_ptr<Filter> FilterFactory::TryCreateFilter(FilterType type, std::str
     return nullptr;
 }
 
-std::unique_ptr<Filter> FilterFactory::TryCreateFilterByTypeName(std::string_view typeName, std::string_view id) noexcept
+std::unique_ptr<Filter> FilterFactory::TryCreateFilterByTypeName(std::string_view typeName, std::string_view id, IFilterStateStore* stateStore) noexcept
 {
     const auto type = GetFilterType(typeName);
-    return type ? TryCreateFilter(*type, id) : nullptr;
+    return type ? TryCreateFilter(*type, id, stateStore) : nullptr;
 }

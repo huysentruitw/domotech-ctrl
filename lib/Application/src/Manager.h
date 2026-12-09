@@ -5,6 +5,7 @@
 #include "RemoveFilterStatus.h"
 #include "UpdateFilterResult.h"
 #include "FilterCollection.h"
+#include "FilterStateStore.h"
 #include "ModuleCollection.h"
 #include "ScanLed.h"
 
@@ -53,10 +54,11 @@ private:
     Bus m_bus;
     ModuleCollection m_modules;
     FilterCollection m_filters;
+    FilterStateStore m_filterStates;
 
     uint16_t m_tick = 0;
     ScanLed m_scanLed;
 
     // replacingId names a filter that is about to be replaced, whose id the new filter may therefore reuse
-    std::unique_ptr<Filter> CreateAndConnectFilter(std::string_view id, std::string_view typeName, std::string_view connections, std::string_view settings, CreateFilterResult& result, std::string_view replacingId = {}) const noexcept;
+    std::unique_ptr<Filter> CreateAndConnectFilter(std::string_view id, std::string_view typeName, std::string_view connections, std::string_view settings, CreateFilterResult& result, std::string_view replacingId = {}) noexcept;
 };

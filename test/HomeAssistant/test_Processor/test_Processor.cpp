@@ -71,6 +71,27 @@ void Processor_ProcessMqttConnected_SubscribesToTopic()
     TEST_ASSERT_TRUE(mockMqttClient.HasSubscription("homeassistant/status"));
 }
 
+// Test: Process MqttConnected announces the controller online, retained, before any discovery
+void Processor_ProcessMqttConnected_PublishesOnlineRetainedBeforeDiscovery()
+{
+    // Arrange
+    Processor processor(mockMqttClient, mockEventBus, mockGraph);
+    processor.RegisterDevice(std::make_shared<MockDevice>("device-1"));
+    mockEventBus.ClearEvents();
+
+    // Act
+    processor.Process(BridgeEvent::MqttConnected());
+    processor.Process(BridgeEvent::PublishNextDiscovery());
+
+    // Assert
+    TEST_ASSERT_TRUE(mockMqttClient.GetPublicationCount() > 1);
+    const auto& status = mockMqttClient.GetPublicationAt(0);
+    TEST_ASSERT_EQUAL_STRING("domo/status", status.topic.c_str());
+    TEST_ASSERT_EQUAL_STRING("online", status.payload.c_str());
+    TEST_ASSERT_TRUE(status.retain);
+    TEST_ASSERT_TRUE(mockMqttClient.HasPublicationWithTopic("homeassistant/switch/device-1/config"));
+}
+
 // Test: Home Assistant coming online gets every discovery message again
 void Processor_HomeAssistantOnline_RepublishesAllDiscovery()
 {
@@ -519,6 +540,7 @@ int main(void)
     RUN_TEST(Processor_RegisterDevice_EnqueuesCompleteDeviceRegistrationEvent);
     RUN_TEST(Processor_UnregisterDevice_EnqueuesUnregisterDeviceEvent);
     RUN_TEST(Processor_ProcessMqttConnected_SubscribesToTopic);
+    RUN_TEST(Processor_ProcessMqttConnected_PublishesOnlineRetainedBeforeDiscovery);
     RUN_TEST(Processor_HomeAssistantOnline_RepublishesAllDiscovery);
     RUN_TEST(Processor_HomeAssistantOffline_DoesNothing);
     RUN_TEST(Processor_HomeAssistantOnline_WithoutDevices_DoesNothing);

@@ -29,7 +29,7 @@ bool CoverDevice::BuildDiscoveryPayload(char* buffer, size_t bufferLength) const
         "\"state_opening\": \"OPENING\","
         "\"state_closing\": \"CLOSING\","
         "\"state_stopped\": \"STOPPED\","
-        "\"optimistic\": false,"
+        "\"optimistic\": true,"
         "\"retain\": true"
         "}",
         (int)id.length(), id.data(),

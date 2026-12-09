@@ -54,6 +54,11 @@ export function ConfirmDialog() {
       >
         <h2>{request.title}</h2>
         <p>{request.body}</p>
+        {request.details && request.details.length > 0 && (
+          <ul className="modal-details">
+            {request.details.map((detail) => <li key={detail}>{detail}</li>)}
+          </ul>
+        )}
         {request.typeToConfirm && (
           <label className="field">
             <span className="field-label">Type <code>{request.typeToConfirm}</code> to confirm</span>

@@ -10,7 +10,7 @@ authenticationType: null
 body:
   text: |
     [Filter]
-    Id=Lamp bureau
+    Name=Lamp bureau
     Type=Light
     Connections=I0=A3:O1,O0=A5:I1,I1=A5:O1
 bodyType: other

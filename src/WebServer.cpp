@@ -166,7 +166,7 @@ esp_err_t configuration_forget_module_handler(httpd_req_t *req)
     return ESP_OK;
 }
 
-// Reads the URL-encoded (e.g. "Lamp%20bureau") `id` query parameter, which httpd_query_key_value does not decode
+// Reads the URL-encoded `id` query parameter, which httpd_query_key_value does not decode
 static bool TryGetIdFromQuery(httpd_req_t *req, std::string& id)
 {
     const size_t queryLength = httpd_req_get_url_query_len(req);
@@ -240,45 +240,44 @@ esp_err_t configuration_forget_everything_handler(httpd_req_t *req)
     return ESP_OK;
 }
 
+static void SendCreateFilterError(httpd_req_t *req, const CreateFilterResult& result)
+{
+    const auto reason = DescribeCreateFilterStatus(result.Status);
+    char message[96];
+    if (result.FailedAtMappingIndex)
+        snprintf(message, sizeof(message), "%.*s at mapping %u", (int)reason.length(), reason.data(), (unsigned)*result.FailedAtMappingIndex);
+    else
+        snprintf(message, sizeof(message), "%.*s", (int)reason.length(), reason.data());
+
+    httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, message);
+}
+
 esp_err_t configuration_create_filter_handler(httpd_req_t *req)
 {
     const auto* context = (WebServerContext*)req->user_ctx;
     httpd_resp_set_hdr(req, "Connection", "close");
 
     bool inFilterSection = false;
-    std::string id;
+    size_t numberOfFilterSections = 0;
+    std::string name;
     std::string type;
     std::string connections;
     std::string settings;
-    size_t numberOfFiltersCreated = 0;
-
-    auto createPendingFilter = [&]()
-    {
-        if (inFilterSection && !id.empty() && !type.empty() && !connections.empty()
-            && context->manager->CreateFilter(id, type, connections, settings).Status == CreateFilterStatus::NoError)
-        {
-            numberOfFiltersCreated++;
-        }
-
-        id.clear();
-        type.clear();
-        connections.clear();
-        settings.clear();
-    };
 
     IniReader reader;
     reader.OnSection([&](std::string_view section)
     {
-        createPendingFilter();
         inFilterSection = (section == "Filter");
+        if (inFilterSection)
+            numberOfFilterSections++;
     });
 
     reader.OnKeyValue([&](std::string_view, std::string_view key, std::string_view value)
     {
-        if (!inFilterSection)
+        if (!inFilterSection || numberOfFilterSections != 1)
             return;
 
-        if (key == "Id") id = value;
+        if (key == "Name") name = value;
         else if (key == "Type") type = value;
         else if (key == "Connections") connections = value;
         else if (key == "Settings") settings = value;
@@ -287,17 +286,39 @@ esp_err_t configuration_create_filter_handler(httpd_req_t *req)
     if (!FeedBody(req, reader))
         return ESP_FAIL;
 
-    createPendingFilter();
+    if (numberOfFilterSections != 1)
+    {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Expected exactly one [Filter] section");
+        return ESP_FAIL;
+    }
 
-    char response[32];
-    snprintf(response, sizeof(response), "Created %u filter(s)", (unsigned)numberOfFiltersCreated);
+    if (connections.empty())
+    {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Missing connections");
+        return ESP_FAIL;
+    }
+
+    const auto result = context->manager->CreateFilter(name, type, connections, settings);
+    if (result.Status == CreateFilterStatus::FailedToStoreFilter)
+    {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to update the filters file, the filter was not created");
+        return ESP_FAIL;
+    }
+
+    if (result.Status != CreateFilterStatus::NoError)
+    {
+        SendCreateFilterError(req, result);
+        return ESP_FAIL;
+    }
+
     httpd_resp_set_type(req, "text/plain");
-    httpd_resp_sendstr(req, response);
+    httpd_resp_send(req, result.Id.data(), result.Id.length());
     return ESP_OK;
 }
 
-// Body: a single [Filter] section like the create endpoint takes. Id (rename), Type and Settings are optional and default
-// to those of the filter being updated; Connections is required. All or nothing: on failure the filter stays as it was.
+// Body: a single [Filter] section like the create endpoint takes. Name, Type and Settings are optional and default to
+// those of the filter being updated, and Type must be the same; Connections is required. All or nothing: on failure
+// the filter stays as it was.
 esp_err_t configuration_update_filter_handler(httpd_req_t *req)
 {
     const auto* context = (WebServerContext*)req->user_ctx;
@@ -312,7 +333,7 @@ esp_err_t configuration_update_filter_handler(httpd_req_t *req)
 
     bool inFilterSection = false;
     size_t numberOfFilterSections = 0;
-    std::string newId;
+    std::string name;
     std::string type;
     std::string connections;
     std::optional<std::string> settings;
@@ -330,7 +351,7 @@ esp_err_t configuration_update_filter_handler(httpd_req_t *req)
         if (!inFilterSection || numberOfFilterSections != 1)
             return;
 
-        if (key == "Id") newId = value;
+        if (key == "Name") name = value;
         else if (key == "Type") type = value;
         else if (key == "Connections") connections = value;
         else if (key == "Settings") settings = std::string(value);
@@ -351,7 +372,7 @@ esp_err_t configuration_update_filter_handler(httpd_req_t *req)
         return ESP_FAIL;
     }
 
-    const auto result = context->manager->UpdateFilter(id, newId, type, connections, settings);
+    const auto result = context->manager->UpdateFilter(id, name, type, connections, settings);
     switch (result.Status)
     {
         case UpdateFilterStatus::NoError:
@@ -361,18 +382,13 @@ esp_err_t configuration_update_filter_handler(httpd_req_t *req)
             httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "Unknown filter");
             return ESP_FAIL;
 
-        case UpdateFilterStatus::InvalidReplacement:
-        {
-            const auto reason = DescribeCreateFilterStatus(result.Replacement.Status);
-            char message[96];
-            if (result.Replacement.FailedAtMappingIndex)
-                snprintf(message, sizeof(message), "%.*s at mapping %u", (int)reason.length(), reason.data(), (unsigned)*result.Replacement.FailedAtMappingIndex);
-            else
-                snprintf(message, sizeof(message), "%.*s", (int)reason.length(), reason.data());
-
-            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, message);
+        case UpdateFilterStatus::TypeMismatch:
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "The type of a filter cannot change");
             return ESP_FAIL;
-        }
+
+        case UpdateFilterStatus::InvalidReplacement:
+            SendCreateFilterError(req, result.Replacement);
+            return ESP_FAIL;
 
         case UpdateFilterStatus::FailedToStoreFilter:
             httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to update the filters file, the filter was left unchanged");

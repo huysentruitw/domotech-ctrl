@@ -6,7 +6,6 @@
 #include "Devices/DimmableLightDevice.h"
 #include "Devices/LightDevice.h"
 #include "Devices/SwitchDevice.h"
-#include "IdSanitizer.h"
 
 #include <Filters/ClimateFilter.h>
 #include <Filters/DigitalPassthroughFilter.h>
@@ -41,7 +40,7 @@ bool HomeAssistantBridge::RegisterAsDevice(std::weak_ptr<Filter> filter) noexcep
     if (!filterPtr)
         return false;
 
-    const std::string deviceId = IdSanitizer::Sanitize(filterPtr->GetId());
+    const std::string& deviceId = filterPtr->GetId();
     ESP_LOGI(TAG, "RegisterAsDevice (Id: %.*s)", (int)deviceId.length(), deviceId.data());
 
     const auto filterType = filterPtr->GetType();
@@ -96,7 +95,7 @@ bool HomeAssistantBridge::UnregisterAsDevice(std::weak_ptr<Filter> filter) noexc
     if (!filterPtr)
         return false;
 
-    const std::string deviceId = IdSanitizer::Sanitize(filterPtr->GetId());
+    const std::string& deviceId = filterPtr->GetId();
     ESP_LOGI(TAG, "UnregisterAsDevice (Id: %.*s)", (int)deviceId.length(), deviceId.data());
     m_processor->UnregisterDevice(deviceId);
     return true;

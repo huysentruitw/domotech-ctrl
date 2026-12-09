@@ -48,11 +48,15 @@ export interface Mapping {
   remote: PinRef;
 }
 
-export interface FilterConfig {
-  id: string;
+export interface FilterDefinition {
+  name: string;
   type: string;
   connections: Mapping[];
   settings: Settings;
+}
+
+export interface FilterConfig extends FilterDefinition {
+  id: string;
 }
 
 export interface DeviceInfo {
@@ -196,16 +200,17 @@ export function parseFiltersFile(text: string): FilterConfig[] {
     .filter((section) => section.name === 'Filter')
     .flatMap((section) => {
       const id = getValue(section, 'Id');
+      const name = getValue(section, 'Name') ?? '';
       const type = getValue(section, 'Type');
       const connections = parseConnections(getValue(section, 'Connections') ?? '');
       if (!id || !type || !connections || connections.length === 0) return [];
-      return [{ id, type, connections, settings: parseSettings(getValue(section, 'Settings') ?? '') }];
+      return [{ id, name, type, connections, settings: parseSettings(getValue(section, 'Settings') ?? '') }];
     });
 }
 
-export function filterToIni(filter: FilterConfig): IniSection {
+export function filterToIni(filter: FilterDefinition): IniSection {
   const entries: IniSection['entries'] = [
-    ['Id', filter.id],
+    ['Name', filter.name],
     ['Type', filter.type],
     ['Connections', formatConnections(filter.connections)],
   ];
@@ -253,10 +258,5 @@ export function parseDeviceInfo(text: string): DeviceInfo {
 
 export function parseDetectedModules(text: string): number | null {
   const match = /Found\s+(\d+)/i.exec(text);
-  return match ? Number(match[1]) : null;
-}
-
-export function parseCreatedFilters(text: string): number | null {
-  const match = /Created\s+(\d+)/i.exec(text);
   return match ? Number(match[1]) : null;
 }

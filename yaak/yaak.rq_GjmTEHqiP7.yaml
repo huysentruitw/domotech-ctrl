@@ -10,7 +10,7 @@ authenticationType: null
 body:
   text: |
     [Filter]
-    Id=Wouter
+    Name=Wouter
     Type=Switch
     Connections=I0=A3:O0,O0=A5:I0,I1=A5:O0
 bodyType: other

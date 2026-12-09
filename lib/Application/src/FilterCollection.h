@@ -11,12 +11,13 @@
 #include <unordered_map>
 #include <vector>
 
-using FilterFactoryFn = FunctionRef<std::unique_ptr<Filter>(std::string_view id, std::string_view typeName, std::string_view connections, std::string_view settings)>;
+using FilterFactoryFn = FunctionRef<std::unique_ptr<Filter>(std::string_view id, std::string_view name, std::string_view typeName, std::string_view connections, std::string_view settings)>;
 using FilterPredicateFn = FunctionRef<bool(std::string_view id, std::string_view connections)>;
 
 struct FilterSection
 {
     std::string_view Id;
+    std::string_view Name;
     std::string_view TypeName;
     std::string_view Connections;
     std::string_view Settings;
@@ -49,14 +50,13 @@ public:
     bool LoadFromFile(FilterFactoryFn factory) noexcept;
     bool Clear() noexcept;
 
+    std::string GenerateUnusedId() const noexcept;
+
     std::shared_ptr<Filter> AddFilter(std::unique_ptr<Filter> filter, std::string_view connections) noexcept;
     bool RemoveFilter(std::string_view id) noexcept;
     std::vector<std::shared_ptr<Filter>> RemoveFiltersConnectedTo(uint8_t moduleAddress) noexcept;
 
-    // Swaps the filter with the given id for another one, which may have a different id (rename), in place in the file.
-    // Returns nullptr, and leaves both the collection and the file as they were, when there is no filter with that id,
-    // when the replacement's id is taken by another filter, or when the file could not be written.
-    std::shared_ptr<Filter> ReplaceFilter(std::string_view id, std::unique_ptr<Filter> replacement, std::string_view connections) noexcept;
+    std::shared_ptr<Filter> ReplaceFilter(std::unique_ptr<Filter> replacement, std::string_view connections) noexcept;
 
     std::shared_ptr<Filter> TryGetFilterById(std::string_view id) const noexcept;
 

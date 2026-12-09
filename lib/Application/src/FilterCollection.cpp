@@ -5,8 +5,27 @@
 #include <IniReader.h>
 #include <IniWriter.h>
 
+#include <cinttypes>
+#include <cstdio>
+
+#ifndef NATIVE_BUILD
+    #include "esp_random.h"
+#else
+    #include <random>
+#endif
+
 namespace
 {
+    uint32_t RandomUInt32() noexcept
+    {
+#ifndef NATIVE_BUILD
+        return esp_random();
+#else
+        static std::mt19937 generator { std::random_device{}() };
+        return generator();
+#endif
+    }
+
     using FilterSectionFn = FunctionRef<void(const FilterSection& section)>;
 
     bool ForEachFilterInFile(IStorage& storage, std::string_view fileName, FilterSectionFn onFilter) noexcept
@@ -14,6 +33,7 @@ namespace
         IniReader iniReader;
 
         std::string id;
+        std::string name;
         std::string typeName;
         std::string connections;
         std::string settings;
@@ -21,9 +41,10 @@ namespace
         auto finalizeFilter = [&]()
         {
             if (!id.empty() && !typeName.empty() && !connections.empty())
-                onFilter({ .Id = id, .TypeName = typeName, .Connections = connections, .Settings = settings });
+                onFilter({ .Id = id, .Name = name, .TypeName = typeName, .Connections = connections, .Settings = settings });
 
             id.clear();
+            name.clear();
             typeName.clear();
             connections.clear();
             settings.clear();
@@ -40,6 +61,7 @@ namespace
                 return;
 
             if (key == "Id") id = value;
+            else if (key == "Name") name = value;
             else if (key == "Type") typeName = value;
             else if (key == "Connections") connections = value;
             else if (key == "Settings") settings = value;
@@ -65,6 +87,7 @@ namespace
     {
         iniWriter.WriteSection("Filter");
         iniWriter.WriteKeyValue("Id", section.Id);
+        iniWriter.WriteKeyValue("Name", section.Name);
         iniWriter.WriteKeyValue("Type", section.TypeName);
         iniWriter.WriteKeyValue("Connections", section.Connections);
         if (!section.Settings.empty())
@@ -97,7 +120,7 @@ bool FilterCollection::LoadFromFile(FilterFactoryFn factory) noexcept
     const bool loaded = ForEachFilterInFile(m_storage, m_fileName,
         [&](const FilterSection& section)
         {
-            if (auto filter = factory(section.Id, section.TypeName, section.Connections, section.Settings))
+            if (auto filter = factory(section.Id, section.Name, section.TypeName, section.Connections, section.Settings))
                 pendingFilters.push_back(std::move(filter));
         });
 
@@ -121,6 +144,17 @@ bool FilterCollection::Clear() noexcept
     m_storage.RemoveFile(m_fileName); // ignore result
     m_filters.clear();
     return true;
+}
+
+std::string FilterCollection::GenerateUnusedId() const noexcept
+{
+    char id[9];
+    do
+    {
+        snprintf(id, sizeof(id), "%08" PRIx32, RandomUInt32());
+    } while (TryGetFilterById(id));
+
+    return id;
 }
 
 std::shared_ptr<Filter> FilterCollection::AddFilter(std::unique_ptr<Filter> filter, std::string_view connections) noexcept
@@ -181,15 +215,12 @@ std::shared_ptr<Filter> FilterCollection::TryGetFilterById(std::string_view id) 
     return it->second;
 }
 
-std::shared_ptr<Filter> FilterCollection::ReplaceFilter(std::string_view id, std::unique_ptr<Filter> replacement, std::string_view connections) noexcept
+std::shared_ptr<Filter> FilterCollection::ReplaceFilter(std::unique_ptr<Filter> replacement, std::string_view connections) noexcept
 {
+    const std::string_view id = replacement->GetId();
     const auto it = m_filters.find(id);
     if (it == m_filters.end())
         return nullptr;
-
-    const std::string_view replacementId = replacement->GetId();
-    if (replacementId != id && TryGetFilterById(replacementId))
-        return nullptr; // Renaming onto another filter
 
     const std::string replacementSettings = replacement->FormatSettings();
     bool replacedInFile = false;
@@ -203,7 +234,8 @@ std::shared_ptr<Filter> FilterCollection::ReplaceFilter(std::string_view id, std
             }
 
             WriteFilterSection(iniWriter, {
-                .Id = replacementId,
+                .Id = id,
+                .Name = replacement->GetName(),
                 .TypeName = GetFilterTypeName(replacement->GetType()),
                 .Connections = connections,
                 .Settings = replacementSettings,
@@ -215,7 +247,6 @@ std::shared_ptr<Filter> FilterCollection::ReplaceFilter(std::string_view id, std
     if (!rewritten || (!replacedInFile && !AppendFilterToFile(m_fileName, *replacement, connections)))
         return nullptr;
 
-    // `id` may point into the replaced filter, so it is not used from here on
     m_filters.erase(it);
 
     std::shared_ptr<Filter> owned = std::move(replacement);
@@ -273,6 +304,7 @@ bool FilterCollection::AppendFilterToFile(std::string_view fileName, const Filte
     IniWriter iniWriter;
     WriteFilterSection(iniWriter, {
         .Id = filter.GetId(),
+        .Name = filter.GetName(),
         .TypeName = GetFilterTypeName(filter.GetType()),
         .Connections = connections,
         .Settings = settings,

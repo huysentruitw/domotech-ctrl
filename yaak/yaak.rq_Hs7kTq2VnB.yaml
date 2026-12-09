@@ -10,7 +10,7 @@ authenticationType: null
 body:
   text: |
     [Filter]
-    Id=Heating
+    Name=Heating
     Type=HeatingSource
     Connections=I0=A21:O0,I1=A21:O1,I2=A21:O2,I3=A21:O3,O0=A22:I0,O1=A22:I1
     Settings=StartDelay:120,PumpOverrun:300

@@ -9,6 +9,7 @@ enum class UpdateFilterStatus
     UnknownFilter = 1,
     InvalidReplacement = 2,
     FailedToStoreFilter = 3,
+    TypeMismatch = 4,
 };
 
 struct UpdateFilterResult

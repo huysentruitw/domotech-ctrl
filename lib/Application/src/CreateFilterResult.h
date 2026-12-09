@@ -4,13 +4,14 @@
 
 #include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
 
 enum class CreateFilterStatus
 {
     NoError = 0,
 
-    FilterAlreadyExists = 1,
+    InvalidName = 1,
     FailedToStoreFilter = 2,
     FailedToParseConnections = 3,
     UnknownFilterType = 4,
@@ -27,6 +28,7 @@ struct CreateFilterResult
 {
     CreateFilterStatus Status;
     std::optional<size_t> FailedAtMappingIndex = std::nullopt;
+    std::string Id = {};
 };
 
 constexpr std::string_view DescribeCreateFilterStatus(CreateFilterStatus status) noexcept
@@ -34,7 +36,7 @@ constexpr std::string_view DescribeCreateFilterStatus(CreateFilterStatus status)
     switch (status)
     {
         case CreateFilterStatus::NoError: return "No error";
-        case CreateFilterStatus::FilterAlreadyExists: return "Filter already exists";
+        case CreateFilterStatus::InvalidName: return "Invalid name";
         case CreateFilterStatus::FailedToStoreFilter: return "Failed to store filter";
         case CreateFilterStatus::FailedToParseConnections: return "Failed to parse connections";
         case CreateFilterStatus::UnknownFilterType: return "Unknown filter type";

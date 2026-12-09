@@ -15,9 +15,9 @@ import {
   resolveConnection,
   setPinName,
   settingValue,
-  suggestId,
+  suggestName,
   validateDraft,
-  validateId,
+  validateName,
   validatePinName,
   type DraftFilter,
 } from './draft';
@@ -51,16 +51,17 @@ const m = (text: string): Mapping => parseConnections(text)![0];
 
 const lamp = (connections = 'I0=A3:O1,O0=A5:I1,I1=A5:O1', extra: Partial<DraftFilter> = {}): DraftFilter => ({
   key: 'lamp',
-  id: 'Lamp bureau',
+  name: 'Lamp bureau',
   type: 'Light',
   connections: parseConnections(connections)!,
   settings: {},
-  originalId: 'Lamp bureau',
+  deviceId: '0000000b',
   ...extra,
 });
 
-const device = (id: string, type: string, connections: string, settings = {}): FilterConfig => ({
+const device = (id: string, name: string, type: string, connections: string, settings = {}): FilterConfig => ({
   id,
+  name,
   type,
   connections: parseConnections(connections)!,
   settings,
@@ -81,7 +82,7 @@ describe('resolveConnection', () => {
 
   it('refuses module to module and filter to filter', () => {
     expect(resolveConnection({ source: 'm:3', sourceHandle: 'O0', target: 'm:5', targetHandle: 'I0' }, context).ok).toBe(false);
-    const twoFilters = { ...context, draft: [lamp(''), lamp('', { key: 'other', id: 'Other' })] };
+    const twoFilters = { ...context, draft: [lamp(''), lamp('', { key: 'other', name: 'Other' })] };
     expect(resolveConnection({ source: 'f:lamp', sourceHandle: 'O0', target: 'f:other', targetHandle: 'I0' }, twoFilters).ok).toBe(false);
   });
 
@@ -108,14 +109,14 @@ describe('connect', () => {
   });
 
   it('takes an occupied module input away from another filter', () => {
-    const other = lamp('O0=A5:I1', { key: 'other', id: 'Other' });
+    const other = lamp('O0=A5:I1', { key: 'other', name: 'Other' });
     const result = connect([lamp(''), other], 'lamp', m('O0=A5:I1'));
     expect(result.ok && result.replaced).toBe(1);
     expect(result.ok && result.draft[1].connections).toEqual([]);
   });
 
   it('lets one module output feed several filters', () => {
-    const other = lamp('I0=A3:O1', { key: 'other', id: 'Other' });
+    const other = lamp('I0=A3:O1', { key: 'other', name: 'Other' });
     const result = connect([lamp(''), other], 'lamp', m('I0=A3:O1'));
     expect(result.ok && result.replaced).toBe(0);
     expect(result.ok && result.draft[1].connections).toHaveLength(1);
@@ -145,7 +146,7 @@ describe('changeType', () => {
 });
 
 describe('computeChanges', () => {
-  const onDevice = [device('Lamp bureau', 'Light', 'I0=A3:O1,O0=A5:I1,I1=A5:O1'), device('Wouter', 'Light', 'I0=A3:O0')];
+  const onDevice = [device('0000000b', 'Lamp bureau', 'Light', 'I0=A3:O1,O0=A5:I1,I1=A5:O1'), device('0000000a', 'Wouter', 'Light', 'I0=A3:O0')];
 
   it('sees nothing when the draft matches, even in another order', () => {
     const draft = draftFromDevice(onDevice);
@@ -155,13 +156,20 @@ describe('computeChanges', () => {
 
   it('sees creations, updates and removals', () => {
     const draft: DraftFilter[] = [
-      lamp('I0=A3:O2,O0=A5:I1,I1=A5:O1', { id: 'Lamp keuken' }),
-      { key: 'new', id: 'Hall', type: 'Light', connections: [m('I0=A3:O3')], settings: {} },
+      lamp('I0=A3:O2,O0=A5:I1,I1=A5:O1', { name: 'Lamp keuken' }),
+      { key: 'new', name: 'Hall', type: 'Light', connections: [m('I0=A3:O3')], settings: {} },
     ];
     const changes = computeChanges(onDevice, draft);
     expect(changes.map((c) => c.kind)).toEqual(['update', 'create', 'remove']);
     expect(changes[0].kind === 'update' && changes[0].details).toEqual(['renamed from "Lamp bureau"', '+1 wire', '−1 wire']);
-    expect(changes[2].kind === 'remove' && changes[2].original.id).toBe('Wouter');
+    expect(changes[2].kind === 'remove' && changes[2].original.name).toBe('Wouter');
+  });
+
+  it('replaces a filter whose type changed', () => {
+    const draft: DraftFilter[] = [lamp('I0=A3:O1', { type: 'Dimmer' }), ...draftFromDevice(onDevice).slice(1)];
+    const changes = computeChanges(onDevice, draft);
+    expect(changes.map((c) => c.kind)).toEqual(['create', 'remove']);
+    expect(changes[1].kind === 'remove' && changes[1].original.id).toBe('0000000b');
   });
 
   it('marks only new wires as unapplied', () => {
@@ -179,7 +187,7 @@ describe('validateDraft', () => {
   });
 
   it('wants a name, a unique one and at least one wire', () => {
-    const problems = validate([lamp('', { key: 'a', id: 'Same' }), lamp('I0=A3:O1', { key: 'b', id: 'Same' }), lamp('I0=A3:O1', { key: 'c', id: ' ' })]);
+    const problems = validate([lamp('', { key: 'a', name: 'Same' }), lamp('I0=A3:O1', { key: 'b', name: 'Same' }), lamp('I0=A3:O1', { key: 'c', name: ' ' })]);
     expect(problems.get('a')).toEqual(expect.arrayContaining([expect.stringMatching(/also named/), expect.stringMatching(/at least one pin/)]));
     expect(problems.get('b')).toEqual([expect.stringMatching(/also named/)]);
     expect(problems.get('c')).toBeDefined();
@@ -191,11 +199,11 @@ describe('validateDraft', () => {
 });
 
 describe('helpers', () => {
-  it('validates ids the INI format can carry', () => {
-    expect(validateId('Lamp bureau')).toBeNull();
-    expect(validateId('a=b')).not.toBeNull();
-    expect(validateId('[x]')).not.toBeNull();
-    expect(validateId(' padded')).not.toBeNull();
+  it('validates names the INI format can carry', () => {
+    expect(validateName('Lamp bureau')).toBeNull();
+    expect(validateName('a=b')).not.toBeNull();
+    expect(validateName('[x]')).not.toBeNull();
+    expect(validateName(' padded')).not.toBeNull();
   });
 
   it('round-trips edge ids, also for keys and names with odd characters', () => {
@@ -204,16 +212,16 @@ describe('helpers', () => {
   });
 
   it('suggests the next free name', () => {
-    expect(suggestId('Light', [lamp('', { id: 'Light 1' })])).toBe('Light 2');
+    expect(suggestName('Light', [lamp('', { name: 'Light 1' })])).toBe('Light 2');
   });
 });
 
 describe('settings', () => {
   const dimmer = (settings: Record<string, number>, extra: Partial<DraftFilter> = {}) =>
-    lamp('I0=A3:O1', { key: 'dimmer', id: 'Spots', type: 'Dimmer', originalId: 'Spots', settings, ...extra });
+    lamp('I0=A3:O1', { key: 'dimmer', name: 'Spots', type: 'Dimmer', deviceId: '0000000c', settings, ...extra });
 
   it('sees a changed value, not a different order', () => {
-    const onDevice = [device('Spots', 'Dimmer', 'I0=A3:O1', { FadeTime: 2 })];
+    const onDevice = [device('0000000c', 'Spots', 'Dimmer', 'I0=A3:O1', { FadeTime: 2 })];
     expect(computeChanges(onDevice, [dimmer({ FadeTime: 2 })])).toEqual([]);
     expect(computeChanges(onDevice, [dimmer({ FadeTime: 3 })])[0]).toMatchObject({ kind: 'update', details: ['settings'] });
   });

@@ -42,7 +42,7 @@ export type FilterStatus = 'new' | 'edited' | 'applied';
 export function useFilterStatus(key: string): FilterStatus {
   return useStore((s) => {
     const filter = s.draft.find((f) => f.key === key);
-    const original = filter?.originalId !== undefined ? s.deviceFilters.find((f) => f.id === filter.originalId) : undefined;
+    const original = filter?.deviceId !== undefined ? s.deviceFilters.find((f) => f.id === filter.deviceId) : undefined;
     if (!filter || !original) return 'new';
     return describeUpdate(original, filter).length > 0 ? 'edited' : 'applied';
   });

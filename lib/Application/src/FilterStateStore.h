@@ -5,11 +5,7 @@
 
 #include <string>
 #include <string_view>
-#include <utility>
-#include <vector>
 
-// One file per filter. The file holds the filter id too, because different ids can map to the same file name:
-// a filter never gets, renames or removes the state of another one.
 class FilterStateStore final : public IFilterStateStore
 {
 public:
@@ -19,13 +15,9 @@ public:
     bool SaveState(std::string_view filterId, FunctionRef<void(IniWriter& iniWriter)> writeState) noexcept override;
 
     bool RemoveState(std::string_view filterId) noexcept;
-    bool RenameState(std::string_view filterId, std::string_view newFilterId) noexcept;
 
 private:
-    using Values = std::vector<std::pair<std::string, std::string>>;
-
     IStorage& m_storage;
 
-    static std::string GenerateFileName(std::string_view filterId) noexcept;
-    bool TryReadState(std::string_view fileName, std::string_view filterId, Values& values) const noexcept;
+    static std::string GetFileName(std::string_view filterId) noexcept;
 };

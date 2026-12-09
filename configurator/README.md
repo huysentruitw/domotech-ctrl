@@ -48,8 +48,8 @@ Requests are sent one at a time, since the controller serves one request at a ti
 | `GET /configuration/modules` | Modules, their pins and pin names |
 | `POST /configuration/update-module?address=` | Naming module pins |
 | `GET /files/Filter.ini` | The filters on the controller |
-| `POST /configuration/filter` | Creating a filter |
-| `POST /configuration/update-filter?id=` | Changing a filter's wires, type or name, all or nothing |
+| `POST /configuration/filter` | Creating a filter; answers with the id it got |
+| `POST /configuration/update-filter?id=` | Changing a filter's wires, settings or name, all or nothing; not its type |
 | `POST /configuration/remove-filter?id=` | Removing a filter |
 | `POST /configuration/detect-modules` | Detect modules |
 | `POST /configuration/forget-module?address=` | Forget module (also removes the filters wired to it) |

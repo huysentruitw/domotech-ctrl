@@ -10,7 +10,7 @@ authenticationType: null
 body:
   text: |
     [Filter]
-    Id=Dimmer bureau
+    Name=Dimmer bureau
     Type=Dimmer
     Connections=I0=A3:O2,O0=A4:I0
 bodyType: other

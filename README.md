@@ -145,6 +145,7 @@ Filters connect module pins together and expose them to Home Assistant:
 - **Shutter**: Open/close/stop motor control with feedback, exposed as a cover
 - **Climate**: Exposed as a climate device (not implemented yet)
 - **DigitalPassthrough**: Forwards a digital input to a digital output, exposed as a binary sensor
+- **TemperatureSensor**: Reads a module's temperature, exposed as a temperature sensor
 
 ## License
 

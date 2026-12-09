@@ -6,6 +6,7 @@
 #include "Devices/DimmableLightDevice.h"
 #include "Devices/LightDevice.h"
 #include "Devices/SwitchDevice.h"
+#include "Devices/TemperatureSensorDevice.h"
 
 #include <Filters/ClimateFilter.h>
 #include <Filters/DigitalPassthroughFilter.h>
@@ -13,6 +14,7 @@
 #include <Filters/LightFilter.h>
 #include <Filters/ShutterFilter.h>
 #include <Filters/SwitchFilter.h>
+#include <Filters/TemperatureSensorFilter.h>
 #include <PinFactory.h>
 
 #ifndef NATIVE_BUILD
@@ -83,6 +85,13 @@ bool HomeAssistantBridge::RegisterAsDevice(std::weak_ptr<Filter> filter) noexcep
     {
         auto digitalPassthroughFilter = std::static_pointer_cast<DigitalPassthroughFilter>(filterPtr);
         m_processor->RegisterDevice(std::make_shared<BinarySensorDevice>(deviceId, digitalPassthroughFilter, m_eventBus));
+        return true;
+    }
+
+    if (filterType == FilterType::TemperatureSensor)
+    {
+        auto temperatureSensorFilter = std::static_pointer_cast<TemperatureSensorFilter>(filterPtr);
+        m_processor->RegisterDevice(std::make_shared<TemperatureSensorDevice>(deviceId, temperatureSensorFilter, m_eventBus));
         return true;
     }
 

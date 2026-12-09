@@ -7,6 +7,7 @@
 #include "Filters/LightFilter.h"
 #include "Filters/ShutterFilter.h"
 #include "Filters/SwitchFilter.h"
+#include "Filters/TemperatureSensorFilter.h"
 
 std::unique_ptr<Filter> FilterFactory::TryCreateFilter(FilterType type, std::string_view id, IFilterStateStore* stateStore) noexcept
 {
@@ -19,6 +20,7 @@ std::unique_ptr<Filter> FilterFactory::TryCreateFilter(FilterType type, std::str
         case FilterType::Climate: return std::make_unique<ClimateFilter>(id, stateStore);
         case FilterType::DigitalPassthrough: return std::make_unique<DigitalPassthroughFilter>(id);
         case FilterType::HeatingSource: return std::make_unique<HeatingSourceFilter>(id);
+        case FilterType::TemperatureSensor: return std::make_unique<TemperatureSensorFilter>(id);
     }
 
     return nullptr;

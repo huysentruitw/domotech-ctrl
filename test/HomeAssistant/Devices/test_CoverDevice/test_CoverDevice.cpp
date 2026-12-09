@@ -55,7 +55,7 @@ void CoverDevice_BuildDiscoveryPayload_ReturnsValidPayload()
     auto filter = std::make_shared<ShutterFilter>("test");
     auto eventBus = std::make_shared<MockEventBus>();
     CoverDevice device("my-shutter", filter, eventBus);
-    char buffer[640];
+    char buffer[1024];
 
     // Act
     bool result = device.BuildDiscoveryPayload(buffer, sizeof(buffer));

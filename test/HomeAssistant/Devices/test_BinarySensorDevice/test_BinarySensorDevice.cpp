@@ -55,7 +55,7 @@ void BinarySensorDevice_BuildDiscoveryPayload_ReturnsValidPayload()
     auto filter = std::make_shared<DigitalPassthroughFilter>("test");
     auto eventBus = std::make_shared<MockEventBus>();
     BinarySensorDevice device("my-binary", filter, eventBus);
-    char buffer[640];
+    char buffer[1024];
 
     // Act
     bool result = device.BuildDiscoveryPayload(buffer, sizeof(buffer));

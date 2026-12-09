@@ -71,7 +71,7 @@ void SwitchDevice_BuildDiscoveryPayload_ReturnsValidPayload()
     auto filter = std::make_shared<SwitchFilter>("test");
     auto eventBus = std::make_shared<MockEventBus>();
     SwitchDevice device("my-switch", filter, eventBus);
-    char buffer[640];
+    char buffer[1024];
 
     // Act
     bool result = device.BuildDiscoveryPayload(buffer, sizeof(buffer));
@@ -82,22 +82,25 @@ void SwitchDevice_BuildDiscoveryPayload_ReturnsValidPayload()
     TEST_ASSERT(strstr(buffer, "my-switch") != NULL);
 }
 
-// Test: BuildDiscoveryPayload names the entity after the filter, escaped for JSON
-void SwitchDevice_BuildDiscoveryPayload_UsesTheEscapedFilterName()
+// Test: BuildDiscoveryPayload makes the filter a device, named after it, with the entity as its main feature
+void SwitchDevice_BuildDiscoveryPayload_DescribesTheFilterAsDevice()
 {
     // Arrange
     auto filter = std::make_shared<SwitchFilter>("test");
     filter->SetName("Living \"room\" \\ hall");
     auto eventBus = std::make_shared<MockEventBus>();
     SwitchDevice device("3fa9c2e1", filter, eventBus);
-    char buffer[640];
+    char buffer[1024];
 
     // Act
     bool result = device.BuildDiscoveryPayload(buffer, sizeof(buffer));
 
     // Assert
     TEST_ASSERT_TRUE(result);
-    TEST_ASSERT(strstr(buffer, "\"unique_id\": \"3fa9c2e1\",\"name\": \"Living \\\"room\\\" \\\\ hall\",") != NULL);
+    TEST_ASSERT(strstr(buffer,
+        "\"unique_id\": \"3fa9c2e1\","
+        "\"name\": null,"
+        "\"device\": {\"identifiers\": [\"domotech_3fa9c2e1\"], \"name\": \"Living \\\"room\\\" \\\\ hall\", \"manufacturer\": \"Domotech\", \"model\": \"Switch\"},") != NULL);
 }
 
 // Test: BuildStateMessages can be called
@@ -174,7 +177,7 @@ int main(void)
     RUN_TEST(SwitchDevice_BuildDiscoveryTopic_ReturnsValidTopic);
     RUN_TEST(SwitchDevice_BuildDiscoveryTopic_BufferTooSmall_ReturnsFalse);
     RUN_TEST(SwitchDevice_BuildDiscoveryPayload_ReturnsValidPayload);
-    RUN_TEST(SwitchDevice_BuildDiscoveryPayload_UsesTheEscapedFilterName);
+    RUN_TEST(SwitchDevice_BuildDiscoveryPayload_DescribesTheFilterAsDevice);
     RUN_TEST(SwitchDevice_BuildStateMessages_ReturnsStateMessage);
     RUN_TEST(SwitchDevice_SubscribeToStateChanges_Succeeds);
     RUN_TEST(SwitchDevice_ProcessCommand_HandlesSetCommand);

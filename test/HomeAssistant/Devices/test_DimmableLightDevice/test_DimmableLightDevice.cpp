@@ -55,7 +55,7 @@ void DimmableLightDevice_BuildDiscoveryPayload_IncludesBrightness()
     auto filter = std::make_shared<DimmerFilter>("test");
     auto eventBus = std::make_shared<MockEventBus>();
     DimmableLightDevice device("my-dimmer", filter, eventBus);
-    char buffer[512];
+    char buffer[1024];
 
     // Act
     bool result = device.BuildDiscoveryPayload(buffer, sizeof(buffer));

@@ -22,6 +22,7 @@ public:
         FilterType::Climate,
         FilterType::DigitalPassthrough,
         FilterType::HeatingSource,
+        FilterType::TemperatureSensor,
     };
 
     static std::unique_ptr<Filter> TryCreateFilter(FilterType type, std::string_view id, IFilterStateStore* stateStore = nullptr) noexcept;

@@ -126,6 +126,24 @@ void HomeAssistantBridge_RegisterDigitalPassthroughFilter_CreatesDevice()
     TEST_ASSERT_TRUE(result);
 }
 
+// Test: Register TemperatureSensor filter creates device
+void HomeAssistantBridge_RegisterTemperatureSensorFilter_CreatesDevice()
+{
+    // Arrange
+    HomeAssistantBridge bridge;
+    bridge.Init("mqtt://localhost", "user", "pass", mockGraph);
+
+    auto filter = std::shared_ptr<Filter>(FilterFactory::TryCreateFilterByTypeName(
+        GetFilterTypeName(FilterType::TemperatureSensor), "test-temperature"));
+    TEST_ASSERT_NOT_NULL(filter.get());
+
+    // Act
+    bool result = bridge.RegisterAsDevice(filter);
+
+    // Assert
+    TEST_ASSERT_TRUE(result);
+}
+
 // Test: Unregister device returns true
 void HomeAssistantBridge_UnregisterDevice_ReturnsTrue()
 {
@@ -206,6 +224,7 @@ int main(void)
     RUN_TEST(HomeAssistantBridge_RegisterShutterFilter_CreatesDevice);
     RUN_TEST(HomeAssistantBridge_RegisterClimateFilter_CreatesDevice);
     RUN_TEST(HomeAssistantBridge_RegisterDigitalPassthroughFilter_CreatesDevice);
+    RUN_TEST(HomeAssistantBridge_RegisterTemperatureSensorFilter_CreatesDevice);
     RUN_TEST(HomeAssistantBridge_UnregisterDevice_ReturnsTrue);
     RUN_TEST(HomeAssistantBridge_RegisterNullWeakPtr_ReturnsFalse);
     RUN_TEST(HomeAssistantBridge_UnregisterNullWeakPtr_ReturnsFalse);

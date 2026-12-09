@@ -8,6 +8,7 @@ import {
   computeChanges,
   computeModuleChanges,
   connect,
+  defaultSettings,
   disconnect,
   draftFromDevice,
   filterNodeId,
@@ -354,8 +355,9 @@ export const useStore = create<Store>()((set, get) => {
     },
 
     addFilter(type, position) {
-      const { draft, nodes } = get();
-      const filter: DraftFilter = { key: newKey(), id: suggestId(type, draft), type, connections: [], settings: {} };
+      const { draft, nodes, filterTypes } = get();
+      const settings = defaultSettings(filterTypes.find((t) => t.type === type));
+      const filter: DraftFilter = { key: newKey(), id: suggestId(type, draft), type, connections: [], settings };
       const node: FilterNode = { id: filterNodeId(filter.key), type: 'filter', position, data: { key: filter.key }, deletable: true, selected: true };
       set({
         draft: [...draft, filter],

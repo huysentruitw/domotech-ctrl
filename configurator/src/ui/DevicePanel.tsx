@@ -1,5 +1,5 @@
-import { FileText, KeyRound, RefreshCw, RotateCcw, Trash2, X } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { FileText, KeyRound, RefreshCw, RotateCcw, Trash2, Upload, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 
 import { DeviceClient } from '../api/device';
 import { useStore } from '../state/store';
@@ -147,6 +147,45 @@ function Password() {
   );
 }
 
+const firmwarePhaseText = {
+  uploading: 'Uploading the new firmware…',
+  restarting: 'Waiting for the controller to restart…',
+};
+
+function Firmware() {
+  const busy = useStore((s) => s.busy);
+  const info = useStore((s) => s.info);
+  const phase = useStore((s) => s.firmwareUpdate);
+  const updateFirmware = useStore((s) => s.updateFirmware);
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  const onFilePicked = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (file) void updateFirmware(file);
+  };
+
+  return (
+    <section className="panel-section">
+      <h2>Firmware</h2>
+      <div className="danger-row">
+        <div>
+          <b>Version {info?.version ?? '…'}</b>
+          <p className="hint">
+            {phase
+              ? firmwarePhaseText[phase]
+              : `Running from partition ${info?.partition ?? '?'}. Pick a firmware.bin to update it over the network; the controller restarts.`}
+          </p>
+        </div>
+        <input ref={fileInput} type="file" accept=".bin" hidden onChange={onFilePicked} />
+        <button className="button" onClick={() => fileInput.current?.click()} disabled={!!busy}>
+          {phase ? <RefreshCw size={15} className="spin" /> : <Upload size={15} />} {phase ? 'Updating' : 'Update'}
+        </button>
+      </div>
+    </section>
+  );
+}
+
 function DangerZone() {
   const busy = useStore((s) => s.busy);
   const forgetEverything = useStore((s) => s.forgetEverything);
@@ -205,6 +244,7 @@ export function DevicePanel() {
           <Diagnostics />
           <Files />
           <Password />
+          <Firmware />
           <DangerZone />
         </div>
       </div>

@@ -35,11 +35,13 @@ ESP32-based home automation controller for managing various modules like dimmers
   - `SetupWebServer.*` - HTTP server for setup mode
   - `SystemClock.*` - SNTP time synchronization and time zone
   - `KeyVault.h` - Credentials management (stored in NVS)
+  - `OtaFirmwareWriter.h`, `FirmwareRollback.*` - Firmware updates over the network and rolling back a failed one
 - `lib/` - Project libraries
   - `Application/` - Core application logic and module management
   - `ApplicationAbstractions/` - Interface definitions
   - `Bus/` - RS-485 bus communication system
   - `Filtering/` - Input filtering and processing implementations
+  - `Firmware/` - Validating and writing a firmware update
   - `HomeAssistant/` - MQTT integration and device bridge
   - `Ini/` - Configuration file handling (reading/writing)
   - `Locking/` - Thread-safe synchronization primitives
@@ -90,6 +92,27 @@ pio run -e esp32dev -t upload
 # Monitor serial output
 pio run -e esp32dev -t monitor
 ```
+
+### Firmware Updates Over the Network
+
+The flash holds two app partitions of 1.5 MB (`app0` and `app1`, see `partitions/two_ota_apps.csv`): an update goes to
+the one that is not running, so the running firmware stays as a fallback. `POST /firmware` takes the image
+(`.pio/build/esp32dev/firmware.bin`) as its body, needs the API password like any other request, and restarts the
+controller after answering; the [configurator](configurator/README.md)'s device panel does all of this. `GET /` shows
+the running version (from `git describe`) and partition.
+
+The new firmware has to prove itself: it is only kept once it has joined the Wi-Fi network and started its web server
+within 60 seconds. If it crashes or hangs before that, the controller goes back to the previous firmware.
+
+Controllers flashed before the two app partitions existed need one more USB flash, which writes the new partition table
+and a bootloader that can roll back:
+
+```bash
+pio run -e esp32dev -t upload
+```
+
+The NVS (Wi-Fi, MQTT, password) and LittleFS (modules, filters) partitions keep their place, so the configuration
+survives. From then on, updates can go over the network.
 
 ## Configuration
 

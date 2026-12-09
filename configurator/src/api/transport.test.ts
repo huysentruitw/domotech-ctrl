@@ -18,4 +18,11 @@ describe('headers', () => {
       Authorization: 'Bearer s3cret',
     });
   });
+
+  it('marks a binary body as such', () => {
+    expect(headersFor({ method: 'POST', body: new Uint8Array([0xe9, 0x00]), password: 's3cret' })).toEqual({
+      'Content-Type': 'application/octet-stream',
+      Authorization: 'Bearer s3cret',
+    });
+  });
 });

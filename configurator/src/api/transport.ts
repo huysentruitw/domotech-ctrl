@@ -18,14 +18,14 @@ export interface DeviceResponse {
 
 export interface DeviceRequest {
   method?: 'GET' | 'POST';
-  body?: string;
+  body?: string | Uint8Array<ArrayBuffer>;
   password?: string;
   timeoutMs?: number;
 }
 
 export function headersFor(request: DeviceRequest): Record<string, string> {
   const headers: Record<string, string> = {};
-  if (request.body !== undefined) headers['Content-Type'] = 'text/plain';
+  if (request.body !== undefined) headers['Content-Type'] = typeof request.body === 'string' ? 'text/plain' : 'application/octet-stream';
   if (request.password) headers.Authorization = `Bearer ${request.password}`;
   return headers;
 }

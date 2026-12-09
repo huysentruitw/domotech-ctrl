@@ -1,6 +1,6 @@
 // The store against the mock controller: loading, editing on the canvas and applying, end to end except for HTTP.
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createMockController, type MockController } from '../../mock/controller.mjs';
 import type { DeviceRequest } from '../api/transport';
@@ -27,7 +27,7 @@ vi.mock('../api/transport', async (importOriginal) => {
   };
 });
 
-const { useStore } = await import('./store');
+const { useStore, RESTART_TIMEOUT_MS } = await import('./store');
 const state = () => useStore.getState();
 const filterKey = (name: string) => state().draft.find((f) => f.name === name)!.key;
 const pendingChanges = () => computeChanges(state().deviceFilters, state().draft);
@@ -341,5 +341,109 @@ describe('password', () => {
     expect(state().password).toBe('');
     expect(state().info?.passwordSet).toBe(false);
     expect(device.controller!.handle('GET', '/files')[0]).toBe(200);
+  });
+});
+
+describe('firmware', () => {
+  const image = (firstByte = 0xe9) => new File([new Uint8Array([firstByte, 0x07, 0x02, 0x20])], 'firmware.bin');
+  const lastToast = () => state().toasts.at(-1);
+  const requestsAfterUpload = () => device.requests.slice(device.requests.indexOf('POST /firmware') + 1);
+
+  async function confirmAndRunTheClockUntilDone(operation: Promise<void>, confirmed = true) {
+    let settled = false;
+    void operation.then(() => (settled = true));
+    state().confirmRequest!.resolve(confirmed);
+    while (!settled) await vi.advanceTimersByTimeAsync(500);
+  }
+
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    useStore.setState({ toasts: [] });
+    await state().refreshInfo();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('uploads the image, waits for the restart and reports the new version', async () => {
+    expect(state().info).toMatchObject({ version: '1.0-mock', partition: 'app0' });
+
+    const updating = state().updateFirmware(image());
+    expect(state().confirmRequest?.title).toBe('Update the firmware?');
+    await confirmAndRunTheClockUntilDone(updating);
+
+    expect(device.requests).toContain('POST /firmware');
+    expect(state().info).toMatchObject({ version: '1.1-mock', partition: 'app1' });
+    expect(lastToast()).toMatchObject({ kind: 'success', message: 'Firmware updated to version 1.1-mock' });
+    expect(state().busy).toBeNull();
+    expect(state().firmwareUpdate).toBeUndefined();
+    expect(state().connection).toBe('ready');
+  });
+
+  it('keeps polling while the controller restarts', async () => {
+    device.controller = createMockController({ restartMs: 10_000 });
+
+    const updating = state().updateFirmware(image());
+    await confirmAndRunTheClockUntilDone(updating);
+
+    expect(requestsAfterUpload().filter((r) => r === 'GET /').length).toBeGreaterThan(2);
+    expect(lastToast()).toMatchObject({ kind: 'success', message: 'Firmware updated to version 1.1-mock' });
+  });
+
+  it('reports a rollback when the controller comes back on the same partition', async () => {
+    const controller = device.controller!;
+    const infoBefore = controller.handle('GET', '/')[1];
+    device.controller = {
+      ...controller,
+      handle: (method, path, body, headers) => (method === 'GET' && path === '/' ? [200, infoBefore] : controller.handle(method, path, body, headers)),
+    } as MockController;
+
+    const updating = state().updateFirmware(image());
+    await confirmAndRunTheClockUntilDone(updating);
+
+    expect(lastToast()).toMatchObject({ kind: 'error', message: 'The new firmware did not start properly: the controller went back to version 1.0-mock' });
+    device.controller = controller;
+  });
+
+  it('gives up when the controller does not come back', async () => {
+    const controller = device.controller!;
+    device.controller = {
+      ...controller,
+      handle: (method, path, body, headers) => (method === 'GET' && path === '/' ? [503, 'Restarting'] : controller.handle(method, path, body, headers)),
+    } as MockController;
+
+    const updating = state().updateFirmware(image());
+    await confirmAndRunTheClockUntilDone(updating);
+
+    expect(lastToast()).toMatchObject({ kind: 'error', message: `The controller at ${state().host} did not come back within ${RESTART_TIMEOUT_MS / 60_000} minutes` });
+    expect(state().busy).toBeNull();
+    device.controller = controller;
+  });
+
+  it('shows why the controller refused the image, without waiting for a restart', async () => {
+    const updating = state().updateFirmware(image(0x00));
+    await confirmAndRunTheClockUntilDone(updating);
+
+    expect(state().toasts.map((t) => t.message)).toEqual(['Not an ESP32 app image, pick firmware.bin']);
+    expect(lastToast()?.kind).toBe('error');
+    expect(state().info?.version).toBe('1.0-mock');
+  });
+
+  it('uploads nothing when not confirmed', async () => {
+    const updating = state().updateFirmware(image());
+    await confirmAndRunTheClockUntilDone(updating, false);
+
+    expect(device.requests).not.toContain('POST /firmware');
+  });
+
+  it('sends the password with the image', async () => {
+    device.controller!.handle('POST', '/password', 's3cret');
+    useStore.setState({ password: 's3cret' });
+
+    const updating = state().updateFirmware(image());
+    await confirmAndRunTheClockUntilDone(updating);
+
+    expect(lastToast()).toMatchObject({ kind: 'success' });
   });
 });

@@ -47,7 +47,7 @@ function DeviceStatus() {
       </span>
       {info && (
         <>
-          <span className="stat" title="Firmware version"><Cpu size={14} /> v{info.version ?? '?'}</span>
+          <span className="stat" title="Firmware version"><Cpu size={14} /> {info.version ?? '?'}</span>
           <span className="stat" title={info.rssi !== undefined ? `RSSI ${info.rssi} dBm` : 'Wi-Fi'}>
             {info.quality !== undefined ? <Wifi size={14} /> : <WifiOff size={14} />}
             <SignalBars quality={info.quality} />

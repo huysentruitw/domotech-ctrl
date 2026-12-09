@@ -8,8 +8,10 @@ const PORT = Number(process.env.PORT ?? 8099);
 const controller = createMockController();
 
 createServer(async (req, res) => {
-  let body = '';
-  for await (const chunk of req) body += chunk;
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  const raw = Buffer.concat(chunks);
+  const body = req.headers['content-type'] === 'application/octet-stream' ? raw : raw.toString('utf8');
 
   const [status, text] = controller.handle(req.method ?? 'GET', req.url ?? '/', body, req.headers);
 

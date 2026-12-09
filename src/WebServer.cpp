@@ -32,7 +32,33 @@ struct WebServerContext
     SystemClock* systemClock;
     Wifi* wifi;
     const HomeAssistantBridge* homeAssistantBridge;
+    ApiPassword* apiPassword;
 };
+
+static std::string ReadAuthorizationHeader(httpd_req_t *req)
+{
+    const size_t length = httpd_req_get_hdr_value_len(req, "Authorization");
+    std::string value(length + 1, '\0');
+    if (length == 0 || httpd_req_get_hdr_value_str(req, "Authorization", value.data(), value.size()) != ESP_OK)
+        return {};
+
+    value.resize(length);
+    return value;
+}
+
+template <esp_err_t (*Handler)(httpd_req_t *req)>
+esp_err_t RequirePassword(httpd_req_t *req)
+{
+    const auto* context = (WebServerContext*)req->user_ctx;
+    if (!context->apiPassword->Authorizes(ReadAuthorizationHeader(req)))
+    {
+        httpd_resp_set_hdr(req, "Connection", "close");
+        httpd_resp_send_err(req, HTTPD_401_UNAUTHORIZED, "Missing or wrong password");
+        return ESP_FAIL;
+    }
+
+    return Handler(req);
+}
 
 esp_err_t index_handler(httpd_req_t *req)
 {
@@ -63,6 +89,9 @@ esp_err_t index_handler(httpd_req_t *req)
     length += context->homeAssistantBridge->GetMqttStatus().Describe(
         (uint32_t)(esp_timer_get_time() / 1000000), response + length, sizeof(response) - length);
     append(snprintf(response + length, sizeof(response) - length, "\n"));
+
+    append(snprintf(response + length, sizeof(response) - length, "API password: %s\n",
+        context->apiPassword->IsSet() ? "set" : "not set"));
 
     append(snprintf(response + length, sizeof(response) - length, "Current time: "));
     length += context->systemClock->WriteCurrentTime(response + length, sizeof(response) - length);
@@ -556,6 +585,63 @@ esp_err_t diagnostics_handler(httpd_req_t *req)
     return ESP_OK;
 }
 
+// Body: the new password as is, at most ApiPassword::MaxLength printable ASCII characters without surrounding spaces.
+// While no password is set anyone may set one; after that, changing it takes the current one like any other request.
+esp_err_t password_handler(httpd_req_t *req)
+{
+    const auto* context = (WebServerContext*)req->user_ctx;
+    httpd_resp_set_hdr(req, "Connection", "close");
+
+    char invalidPasswordMessage[96];
+    snprintf(invalidPasswordMessage, sizeof(invalidPasswordMessage),
+        "Invalid password: 1 to %u printable ASCII characters, without surrounding spaces", (unsigned)ApiPassword::MaxLength);
+
+    if (req->content_len > ApiPassword::MaxLength)
+    {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, invalidPasswordMessage);
+        return ESP_FAIL;
+    }
+
+    std::string newPassword(req->content_len, '\0');
+    size_t received = 0;
+    while (received < newPassword.size())
+    {
+        const int result = httpd_req_recv(req, newPassword.data() + received, newPassword.size() - received);
+        if (result == HTTPD_SOCK_ERR_TIMEOUT)
+            continue;
+
+        if (result <= 0)
+        {
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Failed to receive body");
+            return ESP_FAIL;
+        }
+
+        received += result;
+    }
+
+    switch (context->apiPassword->Change(newPassword))
+    {
+        case ChangePasswordStatus::NoError:
+            break;
+
+        case ChangePasswordStatus::InvalidPassword:
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, invalidPasswordMessage);
+            return ESP_FAIL;
+
+        case ChangePasswordStatus::FailedToHashPassword:
+            httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to hash the password, it was left unchanged");
+            return ESP_FAIL;
+
+        case ChangePasswordStatus::FailedToStorePassword:
+            httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to store the password, it was left unchanged");
+            return ESP_FAIL;
+    }
+
+    httpd_resp_set_type(req, "text/plain");
+    httpd_resp_sendstr(req, "Password set");
+    return ESP_OK;
+}
+
 esp_err_t reset_handler(httpd_req_t *req)
 {
     KeyVault::Clear();
@@ -565,7 +651,7 @@ esp_err_t reset_handler(httpd_req_t *req)
     return ESP_OK;
 }
 
-void WebServer::Start(std::string_view version, IStorage& storage, Manager& manager, SystemClock& systemClock, Wifi& wifi, const HomeAssistantBridge& homeAssistantBridge) noexcept
+void WebServer::Start(std::string_view version, IStorage& storage, Manager& manager, SystemClock& systemClock, Wifi& wifi, const HomeAssistantBridge& homeAssistantBridge, ApiPassword& apiPassword) noexcept
 {
     static WebServerContext context
     {
@@ -575,13 +661,14 @@ void WebServer::Start(std::string_view version, IStorage& storage, Manager& mana
         .systemClock = &systemClock,
         .wifi = &wifi,
         .homeAssistantBridge = &homeAssistantBridge,
+        .apiPassword = &apiPassword,
     };
 
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     httpd_handle_t server = NULL;
 
     config.stack_size = 8192;
-    config.max_uri_handlers = 14; // Exactly the handlers registered below; raise when adding one
+    config.max_uri_handlers = 15; // Exactly the handlers registered below; raise when adding one
     config.uri_match_fn = httpd_uri_match_wildcard;
 
     if (httpd_start(&server, &config) == ESP_OK)
@@ -599,7 +686,7 @@ void WebServer::Start(std::string_view version, IStorage& storage, Manager& mana
         {
             .uri       = "/known-filters",
             .method    = HTTP_GET,
-            .handler   = known_filters_handler,
+            .handler   = RequirePassword<known_filters_handler>,
             .user_ctx  = &context,
         };
         httpd_register_uri_handler(server, &known_filters_uri);
@@ -608,7 +695,7 @@ void WebServer::Start(std::string_view version, IStorage& storage, Manager& mana
         {
             .uri       = "/configuration/detect-modules",
             .method    = HTTP_POST,
-            .handler   = configuration_detect_modules_handler,
+            .handler   = RequirePassword<configuration_detect_modules_handler>,
             .user_ctx  = &context,
         };
         httpd_register_uri_handler(server, &configuration_detect_modules_uri);
@@ -617,7 +704,7 @@ void WebServer::Start(std::string_view version, IStorage& storage, Manager& mana
         {
             .uri       = "/configuration/modules",
             .method    = HTTP_GET,
-            .handler   = configuration_modules_handler,
+            .handler   = RequirePassword<configuration_modules_handler>,
             .user_ctx  = &context,
         };
         httpd_register_uri_handler(server, &configuration_modules_uri);
@@ -626,7 +713,7 @@ void WebServer::Start(std::string_view version, IStorage& storage, Manager& mana
         {
             .uri       = "/configuration/update-module",
             .method    = HTTP_POST,
-            .handler   = configuration_update_module_handler,
+            .handler   = RequirePassword<configuration_update_module_handler>,
             .user_ctx  = &context,
         };
         httpd_register_uri_handler(server, &configuration_update_module_uri);
@@ -635,7 +722,7 @@ void WebServer::Start(std::string_view version, IStorage& storage, Manager& mana
         {
             .uri       = "/configuration/update-filter",
             .method    = HTTP_POST,
-            .handler   = configuration_update_filter_handler,
+            .handler   = RequirePassword<configuration_update_filter_handler>,
             .user_ctx  = &context,
         };
         httpd_register_uri_handler(server, &configuration_update_filter_uri);
@@ -644,7 +731,7 @@ void WebServer::Start(std::string_view version, IStorage& storage, Manager& mana
         {
             .uri       = "/configuration/forget-module",
             .method    = HTTP_POST,
-            .handler   = configuration_forget_module_handler,
+            .handler   = RequirePassword<configuration_forget_module_handler>,
             .user_ctx  = &context,
         };
         httpd_register_uri_handler(server, &configuration_forget_module_uri);
@@ -653,7 +740,7 @@ void WebServer::Start(std::string_view version, IStorage& storage, Manager& mana
         {
             .uri       = "/configuration/remove-filter",
             .method    = HTTP_POST,
-            .handler   = configuration_remove_filter_handler,
+            .handler   = RequirePassword<configuration_remove_filter_handler>,
             .user_ctx  = &context,
         };
         httpd_register_uri_handler(server, &configuration_remove_filter_uri);
@@ -662,7 +749,7 @@ void WebServer::Start(std::string_view version, IStorage& storage, Manager& mana
         {
             .uri       = "/configuration/forget-everything",
             .method    = HTTP_POST,
-            .handler   = configuration_forget_everything_handler,
+            .handler   = RequirePassword<configuration_forget_everything_handler>,
             .user_ctx  = &context,
         };
         httpd_register_uri_handler(server, &configuration_forget_everything_uri);
@@ -671,7 +758,7 @@ void WebServer::Start(std::string_view version, IStorage& storage, Manager& mana
         {
             .uri       = "/configuration/filter",
             .method    = HTTP_POST,
-            .handler   = configuration_create_filter_handler,
+            .handler   = RequirePassword<configuration_create_filter_handler>,
             .user_ctx  = &context,
         };
         httpd_register_uri_handler(server, &configuration_create_filter_uri);
@@ -680,7 +767,7 @@ void WebServer::Start(std::string_view version, IStorage& storage, Manager& mana
         {
             .uri       = "/files",
             .method    = HTTP_GET,
-            .handler   = list_files_handler,
+            .handler   = RequirePassword<list_files_handler>,
             .user_ctx  = &context,
         };
         httpd_register_uri_handler(server, &list_files_uri);
@@ -689,7 +776,7 @@ void WebServer::Start(std::string_view version, IStorage& storage, Manager& mana
         {
             .uri       = "/files/*",
             .method    = HTTP_GET,
-            .handler   = get_file_handler,
+            .handler   = RequirePassword<get_file_handler>,
             .user_ctx  = &context,
         };
         httpd_register_uri_handler(server, &get_file_uri);
@@ -698,7 +785,7 @@ void WebServer::Start(std::string_view version, IStorage& storage, Manager& mana
         {
             .uri       = "/diagnostics",
             .method    = HTTP_GET,
-            .handler   = diagnostics_handler,
+            .handler   = RequirePassword<diagnostics_handler>,
             .user_ctx  = &context,
         };
         httpd_register_uri_handler(server, &diagnostics_uri);
@@ -707,9 +794,18 @@ void WebServer::Start(std::string_view version, IStorage& storage, Manager& mana
         {
             .uri       = "/reset",
             .method    = HTTP_POST,
-            .handler   = reset_handler,
+            .handler   = RequirePassword<reset_handler>,
             .user_ctx  = &context,
         };
         httpd_register_uri_handler(server, &reset_uri);
+
+        httpd_uri_t password_uri =
+        {
+            .uri       = "/password",
+            .method    = HTTP_POST,
+            .handler   = RequirePassword<password_handler>,
+            .user_ctx  = &context,
+        };
+        httpd_register_uri_handler(server, &password_uri);
     }
 }

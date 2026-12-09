@@ -77,6 +77,17 @@ export function createMockController() {
     { id: '1a2b3c05', name: 'Boiler', type: 'HeatingSource', connections: 'I0=A5:O4,O0=A5:I6,O1=A5:I7', settings: 'StartDelay:120,PumpOverrun:300' },
   ];
   const startedAt = Date.now();
+  let password = null;
+
+  const isValidPassword = (candidate) =>
+    candidate.length > 0 && candidate.length <= 64 && /^[\x20-\x7e]*$/.test(candidate) && candidate.trim() === candidate;
+
+  function authorizes(headers) {
+    if (password === null) return true;
+    const authorization = Object.entries(headers).find(([name]) => name.toLowerCase() === 'authorization')?.[1] ?? '';
+    const match = /^[ \t]*bearer[ \t]+(.*?)[ \t]*$/i.exec(authorization);
+    return match !== null && match[1] === password;
+  }
 
   function generateId() {
     for (;;) {
@@ -191,6 +202,7 @@ export function createMockController() {
       `Free memory: ${170000 + Math.floor(Math.random() * 8000)} bytes`,
       `Wifi RSSI: ${rssi}dBm, quality: ${Math.min(100, 2 * (rssi + 100))}%`,
       `MQTT: connected for ${Math.floor(uptime / 60)}m ${uptime % 60}s`,
+      `API password: ${password === null ? 'not set' : 'set'}`,
       `Current time: ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`,
     ].join('\n');
   }
@@ -294,18 +306,30 @@ export function createMockController() {
       filters = filters.filter((f) => f.id !== id);
       return [200, 'Filter removed'];
     },
-    'POST /reset': () => [200, 'Reset complete! Please reboot the device.'],
+    'POST /reset': () => {
+      password = null;
+      return [200, 'Reset complete! Please reboot the device.'];
+    },
+    'POST /password': (_query, body) => {
+      if (!isValidPassword(body)) return [400, 'Invalid password: 1 to 64 printable ASCII characters, without surrounding spaces'];
+      password = body;
+      return [200, 'Password set'];
+    },
+  };
+
+  const readFile = (pathname) => {
+    const name = decodeURIComponent(pathname.slice('/files/'.length));
+    return [200, name === 'Modules.ini' ? modulesFile() : name === 'Filter.ini' ? filterFile() : ''];
   };
 
   return {
-    handle(method, path, body = '') {
+    handle(method, path, body = '', headers = {}) {
       const url = new URL(path, 'http://mock');
-      if (method === 'GET' && url.pathname.startsWith('/files/')) {
-        const name = decodeURIComponent(url.pathname.slice('/files/'.length));
-        return [200, name === 'Modules.ini' ? modulesFile() : name === 'Filter.ini' ? filterFile() : ''];
-      }
-      const route = routes[`${method} ${url.pathname}`];
-      return route ? route(url.searchParams, body) : [404, 'Nothing matches the given URI'];
+      const key = `${method} ${url.pathname}`;
+      const route = method === 'GET' && url.pathname.startsWith('/files/') ? () => readFile(url.pathname) : routes[key];
+      if (!route) return [404, 'Nothing matches the given URI'];
+      if (key !== 'GET /' && !authorizes(headers)) return [401, 'Missing or wrong password'];
+      return route(url.searchParams, body);
     },
     get filters() { return filters; },
     get modules() { return modules; },

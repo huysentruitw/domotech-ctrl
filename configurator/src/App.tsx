@@ -1,5 +1,5 @@
 import { ReactFlowProvider } from '@xyflow/react';
-import { Plug, RefreshCw } from 'lucide-react';
+import { KeyRound, Lock, Plug, RefreshCw } from 'lucide-react';
 import { useEffect } from 'react';
 
 import { isTauri } from './api/transport';
@@ -8,7 +8,7 @@ import { Canvas } from './ui/Canvas';
 import { ChangesBar } from './ui/ChangesBar';
 import { DevicePanel } from './ui/DevicePanel';
 import { Inspector } from './ui/Inspector';
-import { ConfirmDialog, Toasts } from './ui/Overlays';
+import { ConfirmDialog, PasswordDialog, Toasts } from './ui/Overlays';
 import { Sidebar } from './ui/Sidebar';
 import { INFO_REFRESH_MS, TopBar } from './ui/TopBar';
 
@@ -36,6 +36,22 @@ function ConnectionState() {
   const host = useStore((s) => s.host);
   const hasNodes = useStore((s) => s.nodes.length > 0);
   const load = useStore((s) => s.load);
+  const unlock = useStore((s) => s.unlock);
+
+  if (connection === 'locked') {
+    return (
+      <div className="canvas-overlay">
+        <div className="empty-card">
+          <Lock size={28} />
+          <h2>The controller is protected by a password</h2>
+          <p>Enter it to read and change the configuration of {host}.</p>
+          <button className="button primary" onClick={() => void unlock()}>
+            <KeyRound size={15} /> Enter password
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   if (connection === 'error') {
     return (
@@ -99,6 +115,7 @@ export function App() {
         </main>
         <DevicePanel />
         <ConfirmDialog />
+        <PasswordDialog />
         <Toasts />
       </div>
     </ReactFlowProvider>

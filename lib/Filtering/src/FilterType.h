@@ -11,6 +11,7 @@ enum class FilterType
     Shutter = 4,
     Climate = 5,
     DigitalPassthrough = 6,
+    HeatingSource = 7,
 };
 
 std::string_view GetFilterTypeName(FilterType filterType) noexcept;

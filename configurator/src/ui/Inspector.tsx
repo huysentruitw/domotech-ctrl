@@ -1,13 +1,13 @@
 import { Trash2, Unplug, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
-import { formatMapping, pinKey, type Mapping } from '../api/model';
+import { formatMapping, isValidSetting, pinKey, type Mapping, type SettingDef } from '../api/model';
 import { findPin, parseNodeId, validateId, type DraftFilter } from '../domain/draft';
 import { orderModulePins } from '../domain/layout';
 import { useStore } from '../state/store';
 import { useFilterStatus, useModule, useProblems } from './hooks';
 import { PinNameField } from './PinName';
-import { filterTypeHint, filterTypeLabel, modulePinLabel, moduleTypeLabel, valueTypeClass } from './labels';
+import { filterTypeHint, filterTypeLabel, formatDuration, modulePinLabel, moduleTypeLabel, settingLabel, unitLabel, valueTypeClass } from './labels';
 import { filterIcon, moduleIcon } from './nodes';
 
 function NameField({ filter }: { filter: DraftFilter }) {
@@ -64,6 +64,42 @@ function MappingRow({ filter, mapping }: { filter: DraftFilter; mapping: Mapping
   );
 }
 
+function SettingField({ filter, def }: { filter: DraftFilter; def: SettingDef }) {
+  const setFilterSetting = useStore((s) => s.setFilterSetting);
+  const stored = filter.settings[def.name] ?? def.default;
+  const [value, setValue] = useState(String(stored));
+  useEffect(() => setValue(String(stored)), [stored]);
+
+  const parsed = Number(value);
+  const valid = value.trim() !== '' && isValidSetting(def, parsed);
+  const commit = () => {
+    if (valid && parsed !== stored) setFilterSetting(filter.key, def.name, parsed);
+    else if (!valid) setValue(String(stored));
+  };
+
+  return (
+    <label className="setting">
+      <span className="setting-label">{settingLabel(def.name)}</span>
+      <span className="setting-input">
+        <input
+          type="number"
+          inputMode="decimal"
+          min={def.min}
+          max={def.max}
+          step={def.step}
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+          onBlur={commit}
+          onKeyDown={(event) => event.key === 'Enter' && (event.target as HTMLInputElement).blur()}
+          className={valid ? undefined : 'invalid'}
+        />
+        <span className="setting-unit">{unitLabel(def.unit)}</span>
+      </span>
+      {def.unit === 'Seconds' && valid && parsed >= 60 && <span className="field-hint">{formatDuration(parsed)}</span>}
+    </label>
+  );
+}
+
 function FilterInspector({ filter }: { filter: DraftFilter }) {
   const filterTypes = useStore((s) => s.filterTypes);
   const changeFilterType = useStore((s) => s.changeFilterType);
@@ -72,6 +108,7 @@ function FilterInspector({ filter }: { filter: DraftFilter }) {
   const problems = useProblems().get(filter.key) ?? [];
   const status = useFilterStatus(filter.key);
   const Icon = filterIcon(filter.type);
+  const filterType = filterTypes.find((t) => t.type === filter.type);
 
   const sorted = [...filter.connections].sort(
     (a, b) => (a.local.direction === b.local.direction ? a.local.index - b.local.index : a.local.direction === 'I' ? -1 : 1),
@@ -109,6 +146,17 @@ function FilterInspector({ filter }: { filter: DraftFilter }) {
         </select>
         <span className="field-hint">{filterTypeHint(filter.type)}</span>
       </label>
+
+      {filterType && filterType.settings.length > 0 && (
+        <div className="field">
+          <span className="field-label">Settings</span>
+          <div className="settings">
+            {filterType.settings.map((def) => (
+              <SettingField key={`${filter.key}:${def.name}`} filter={filter} def={def} />
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="field">
         <span className="field-label">Wires <span className="count">{filter.connections.length}/8</span></span>

@@ -243,71 +243,61 @@ esp_err_t configuration_forget_everything_handler(httpd_req_t *req)
 esp_err_t configuration_create_filter_handler(httpd_req_t *req)
 {
     const auto* context = (WebServerContext*)req->user_ctx;
+    httpd_resp_set_hdr(req, "Connection", "close");
 
     bool inFilterSection = false;
     std::string id;
     std::string type;
     std::string connections;
+    std::string settings;
     size_t numberOfFiltersCreated = 0;
+
+    auto createPendingFilter = [&]()
+    {
+        if (inFilterSection && !id.empty() && !type.empty() && !connections.empty()
+            && context->manager->CreateFilter(id, type, connections, settings).Status == CreateFilterStatus::NoError)
+        {
+            numberOfFiltersCreated++;
+        }
+
+        id.clear();
+        type.clear();
+        connections.clear();
+        settings.clear();
+    };
 
     IniReader reader;
     reader.OnSection([&](std::string_view section)
     {
+        createPendingFilter();
         inFilterSection = (section == "Filter");
-        id.clear();
-        type.clear();
-        connections.clear();
     });
-    
-    reader.OnKeyValue([&](std::string_view section, std::string_view key, std::string_view value)
+
+    reader.OnKeyValue([&](std::string_view, std::string_view key, std::string_view value)
     {
         if (!inFilterSection)
             return;
 
         if (key == "Id") id = value;
-        if (key == "Type") type = value;
-        if (key == "Connections") connections = value;
-
-        if (!id.empty() && !type.empty() && !connections.empty())
-        {
-            if (context->manager->CreateFilter(id, type, connections).Status == CreateFilterStatus::NoError)
-                numberOfFiltersCreated++;
-
-            type.clear();
-            connections.clear();
-        }
+        else if (key == "Type") type = value;
+        else if (key == "Connections") connections = value;
+        else if (key == "Settings") settings = value;
     });
 
-    char chunk[128];
-    size_t remaining = req->content_len;
-    while (remaining > 0)
-    {
-        const int received = httpd_req_recv(req, chunk, std::min(remaining, sizeof(chunk)));
-        if (received == HTTPD_SOCK_ERR_TIMEOUT)
-            continue;
+    if (!FeedBody(req, reader))
+        return ESP_FAIL;
 
-        if (received <= 0)
-        {
-            httpd_resp_set_hdr(req, "Connection", "close");
-            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Failed to receive body");
-            return ESP_FAIL;
-        }
-
-        reader.Feed(chunk, received);
-        remaining -= received;
-    }
-    reader.Finalize();
+    createPendingFilter();
 
     char response[32];
     snprintf(response, sizeof(response), "Created %u filter(s)", (unsigned)numberOfFiltersCreated);
-    httpd_resp_set_hdr(req, "Connection", "close");
     httpd_resp_set_type(req, "text/plain");
     httpd_resp_sendstr(req, response);
     return ESP_OK;
 }
 
-// Body: a single [Filter] section like the create endpoint takes. Id (rename) and Type are optional and default to
-// those of the filter being updated; Connections is required. All or nothing: on failure the filter stays as it was.
+// Body: a single [Filter] section like the create endpoint takes. Id (rename), Type and Settings are optional and default
+// to those of the filter being updated; Connections is required. All or nothing: on failure the filter stays as it was.
 esp_err_t configuration_update_filter_handler(httpd_req_t *req)
 {
     const auto* context = (WebServerContext*)req->user_ctx;
@@ -325,6 +315,7 @@ esp_err_t configuration_update_filter_handler(httpd_req_t *req)
     std::string newId;
     std::string type;
     std::string connections;
+    std::optional<std::string> settings;
 
     IniReader reader;
     reader.OnSection([&](std::string_view section)
@@ -342,6 +333,7 @@ esp_err_t configuration_update_filter_handler(httpd_req_t *req)
         if (key == "Id") newId = value;
         else if (key == "Type") type = value;
         else if (key == "Connections") connections = value;
+        else if (key == "Settings") settings = std::string(value);
     });
 
     if (!FeedBody(req, reader))
@@ -359,7 +351,7 @@ esp_err_t configuration_update_filter_handler(httpd_req_t *req)
         return ESP_FAIL;
     }
 
-    const auto result = context->manager->UpdateFilter(id, newId, type, connections);
+    const auto result = context->manager->UpdateFilter(id, newId, type, connections, settings);
     switch (result.Status)
     {
         case UpdateFilterStatus::NoError:

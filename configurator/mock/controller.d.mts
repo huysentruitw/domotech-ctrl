@@ -1,6 +1,6 @@
 export interface MockController {
   handle(method: string, path: string, body?: string): [number, string];
-  readonly filters: ReadonlyArray<{ id: string; type: string; connections: string }>;
+  readonly filters: ReadonlyArray<{ id: string; type: string; connections: string; settings?: string }>;
   readonly modules: ReadonlyArray<{ type: string; address: number; data: number }>;
 }
 

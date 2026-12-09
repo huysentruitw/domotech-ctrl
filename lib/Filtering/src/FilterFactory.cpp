@@ -3,6 +3,7 @@
 #include "Filters/ClimateFilter.h"
 #include "Filters/DigitalPassthroughFilter.h"
 #include "Filters/DimmerFilter.h"
+#include "Filters/HeatingSourceFilter.h"
 #include "Filters/LightFilter.h"
 #include "Filters/ShutterFilter.h"
 #include "Filters/SwitchFilter.h"
@@ -17,6 +18,7 @@ std::unique_ptr<Filter> FilterFactory::TryCreateFilter(FilterType type, std::str
         case FilterType::Shutter: return std::make_unique<ShutterFilter>(id);
         case FilterType::Climate: return std::make_unique<ClimateFilter>(id);
         case FilterType::DigitalPassthrough: return std::make_unique<DigitalPassthroughFilter>(id);
+        case FilterType::HeatingSource: return std::make_unique<HeatingSourceFilter>(id);
     }
 
     return nullptr;

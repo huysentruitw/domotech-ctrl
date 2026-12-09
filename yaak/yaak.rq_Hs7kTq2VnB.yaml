@@ -1,0 +1,28 @@
+type: http_request
+model: http_request
+id: rq_Hs7kTq2VnB
+createdAt: 2026-12-08T23:45:00
+updatedAt: 2026-12-08T23:45:00
+workspaceId: wk_u8HifqEVo2
+folderId: null
+authentication: {}
+authenticationType: null
+body:
+  text: |
+    [Filter]
+    Id=Heating
+    Type=HeatingSource
+    Connections=I0=A21:O0,I1=A21:O1,I2=A21:O2,I3=A21:O3,O0=A22:I0,O1=A22:I1
+    Settings=StartDelay:120,PumpOverrun:300
+bodyType: other
+description: ''
+headers:
+- enabled: true
+  name: Content-Type
+  value: text/plain
+  id: Hs7kTq2VnH
+method: POST
+name: Add Heating Source Filter
+sortPriority: 9500.0
+url: ${[ api_uri ]}/configuration/filter
+urlParameters: []

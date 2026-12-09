@@ -1,0 +1,293 @@
+#include <unity.h>
+
+#include <Filters/ClimateFilter.h>
+#include <PinFactory.h>
+
+#include <memory>
+
+namespace
+{
+    struct Room
+    {
+        std::shared_ptr<ClimateFilter> filter = std::make_shared<ClimateFilter>("room");
+        std::shared_ptr<Pin> sensor = PinFactory::CreateOutputPin<TemperatureValue>();
+        std::shared_ptr<Pin> day = PinFactory::CreateOutputPin<DigitalValue>();
+        std::shared_ptr<Pin> night = PinFactory::CreateOutputPin<DigitalValue>();
+        std::shared_ptr<Pin> off = PinFactory::CreateOutputPin<DigitalValue>();
+        std::shared_ptr<Pin> valve = PinFactory::CreateInputPin<DigitalValue>();
+
+        Room()
+        {
+            Pin::Connect(filter->GetPin(PinDirection::Input, 1), day);
+            Pin::Connect(filter->GetPin(PinDirection::Input, 2), night);
+            Pin::Connect(filter->GetPin(PinDirection::Input, 3), off);
+            Pin::Connect(valve, filter->GetPin(PinDirection::Output, 0));
+        }
+
+        void ConnectSensor(float temperature)
+        {
+            sensor->SetState(TemperatureValue(temperature));
+            Pin::Connect(filter->GetPin(PinDirection::Input, 0), sensor);
+        }
+
+        void Measure(float temperature) { sensor->SetState(TemperatureValue(temperature)); }
+
+        void Press(const std::shared_ptr<Pin>& button)
+        {
+            button->SetState(DigitalValue(true));
+            button->SetState(DigitalValue(false));
+        }
+
+        void Wait(int hundredsOfMs)
+        {
+            for (int i = 0; i < hundredsOfMs; i++)
+                filter->Every100Ms();
+        }
+
+        void WaitForSwitchInterval() { Wait(ClimateFilter::MinimumSwitchIntervalIn100Ms); }
+
+        bool ValveOpen() const { return valve->GetStateAs<DigitalValue>(); }
+    };
+}
+
+void setUp(void)
+{
+}
+
+void tearDown(void)
+{
+}
+
+void ClimateFilter_Defaults_HeatOnTheDayPreset()
+{
+    // Arrange
+    Room room;
+
+    // Assert
+    TEST_ASSERT_EQUAL(ClimateMode::Heat, room.filter->GetMode());
+    TEST_ASSERT_EQUAL(ClimatePreset::Day, room.filter->GetPreset());
+    TEST_ASSERT_EQUAL_FLOAT(21.0f, room.filter->GetTargetTemperature());
+    TEST_ASSERT_FALSE(room.filter->GetCurrentTemperature().has_value());
+}
+
+void ClimateFilter_NoReading_KeepsTheValveClosed()
+{
+    // Arrange
+    Room room;
+
+    // Act
+    room.Wait(10);
+
+    // Assert
+    TEST_ASSERT_FALSE(room.ValveOpen());
+}
+
+void ClimateFilter_OpensHalfADegreeBelowAndClosesHalfADegreeAboveTheTarget()
+{
+    // Arrange
+    Room room;
+    room.ConnectSensor(21.0f);
+    TEST_ASSERT_FALSE(room.ValveOpen());
+
+    // Act & Assert
+    room.Measure(20.5f);
+    TEST_ASSERT_TRUE(room.ValveOpen());
+
+    room.WaitForSwitchInterval();
+    room.Measure(21.0f);
+    room.Wait(1);
+    TEST_ASSERT_TRUE(room.ValveOpen());
+
+    room.Measure(21.5f);
+    TEST_ASSERT_FALSE(room.ValveOpen());
+}
+
+void ClimateFilter_OneStepJitter_NeverSwitchesTheValve()
+{
+    // Arrange
+    Room room;
+    room.ConnectSensor(20.5f);
+    TEST_ASSERT_TRUE(room.ValveOpen());
+
+    // Act & Assert
+    for (int i = 0; i < 10; i++)
+    {
+        room.WaitForSwitchInterval();
+        room.Measure(21.0f);
+        room.Measure(20.5f);
+        TEST_ASSERT_TRUE(room.ValveOpen());
+    }
+
+    room.WaitForSwitchInterval();
+    room.Measure(21.5f);
+    TEST_ASSERT_FALSE(room.ValveOpen());
+
+    for (int i = 0; i < 10; i++)
+    {
+        room.WaitForSwitchInterval();
+        room.Measure(21.0f);
+        room.Measure(21.5f);
+        TEST_ASSERT_FALSE(room.ValveOpen());
+    }
+}
+
+void ClimateFilter_WaitsThreeMinutesBetweenSwitches()
+{
+    // Arrange
+    Room room;
+    room.ConnectSensor(20.0f);
+    TEST_ASSERT_TRUE(room.ValveOpen());
+
+    // Act
+    room.Measure(22.0f);
+    room.Wait(ClimateFilter::MinimumSwitchIntervalIn100Ms - 1);
+
+    // Assert
+    TEST_ASSERT_TRUE(room.ValveOpen());
+    room.Wait(1);
+    TEST_ASSERT_FALSE(room.ValveOpen());
+}
+
+void ClimateFilter_Buttons_SelectThePresetOrSwitchOff()
+{
+    // Arrange
+    Room room;
+    room.ConnectSensor(18.0f);
+    TEST_ASSERT_TRUE(room.ValveOpen());
+
+    // Act & Assert
+    room.Press(room.night);
+    TEST_ASSERT_EQUAL(ClimatePreset::Night, room.filter->GetPreset());
+    TEST_ASSERT_EQUAL_FLOAT(17.0f, room.filter->GetTargetTemperature());
+    TEST_ASSERT_FALSE(room.ValveOpen());
+
+    room.Press(room.day);
+    TEST_ASSERT_TRUE(room.ValveOpen());
+
+    room.Press(room.off);
+    TEST_ASSERT_EQUAL(ClimateMode::Off, room.filter->GetMode());
+    TEST_ASSERT_EQUAL_FLOAT(ClimateFilter::FrostProtectionTemperature, room.filter->GetTargetTemperature());
+    TEST_ASSERT_FALSE(room.ValveOpen());
+}
+
+void ClimateFilter_Off_StillProtectsAgainstFrost()
+{
+    // Arrange
+    Room room;
+    room.ConnectSensor(10.0f);
+    room.Press(room.off);
+    TEST_ASSERT_FALSE(room.ValveOpen());
+
+    // Act
+    room.WaitForSwitchInterval();
+    room.Measure(6.5f);
+
+    // Assert
+    TEST_ASSERT_TRUE(room.ValveOpen());
+}
+
+void ClimateFilter_TargetOverride_LastsUntilTheNextPreset()
+{
+    // Arrange
+    Room room;
+    room.ConnectSensor(21.5f);
+
+    // Act & Assert
+    room.filter->SetTargetTemperature(23.0f);
+    TEST_ASSERT_EQUAL_FLOAT(23.0f, room.filter->GetTargetTemperature());
+    TEST_ASSERT_TRUE(room.ValveOpen());
+
+    room.Press(room.day);
+    TEST_ASSERT_EQUAL_FLOAT(21.0f, room.filter->GetTargetTemperature());
+    TEST_ASSERT_FALSE(room.ValveOpen());
+}
+
+void ClimateFilter_TargetOverride_IsRoundedAndClamped()
+{
+    // Arrange
+    Room room;
+
+    // Act & Assert
+    room.filter->SetTargetTemperature(22.3f);
+    TEST_ASSERT_EQUAL_FLOAT(22.5f, room.filter->GetTargetTemperature());
+
+    room.filter->SetTargetTemperature(50.0f);
+    TEST_ASSERT_EQUAL_FLOAT(ClimateFilter::MaxTemperature, room.filter->GetTargetTemperature());
+}
+
+void ClimateFilter_SensorDisconnected_ClosesTheValve()
+{
+    // Arrange
+    Room room;
+    room.ConnectSensor(19.0f);
+    TEST_ASSERT_TRUE(room.ValveOpen());
+    room.WaitForSwitchInterval();
+
+    // Act
+    Pin::Disconnect(room.filter->GetPin(PinDirection::Input, 0), room.sensor);
+
+    // Assert
+    TEST_ASSERT_FALSE(room.filter->GetCurrentTemperature().has_value());
+    TEST_ASSERT_FALSE(room.ValveOpen());
+}
+
+void ClimateFilter_Settings_SetThePresetTemperatures()
+{
+    // Arrange
+    Room room;
+
+    // Act
+    const bool applied = room.filter->TryApplySettings("DayTemperature:22.5, NightTemperature:16");
+
+    // Assert
+    TEST_ASSERT_TRUE(applied);
+    TEST_ASSERT_EQUAL_FLOAT(22.5f, room.filter->GetTargetTemperature());
+    TEST_ASSERT_EQUAL_STRING("DayTemperature:22.5,NightTemperature:16", room.filter->FormatSettings().c_str());
+}
+
+void ClimateFilter_Settings_InvalidValues_ChangeNothing()
+{
+    // Arrange
+    Room room;
+
+    // Act & Assert
+    TEST_ASSERT_FALSE(room.filter->TryApplySettings("NightTemperature:16,DayTemperature:22.3"));
+    TEST_ASSERT_FALSE(room.filter->TryApplySettings("NightTemperature:16,DayTemperature:40"));
+    TEST_ASSERT_FALSE(room.filter->TryApplySettings("NightTemperature:16,Humidity:50"));
+    TEST_ASSERT_FALSE(room.filter->TryApplySettings("NightTemperature:16,DayTemperature"));
+    TEST_ASSERT_FALSE(room.filter->TryApplySettings("NightTemperature:16,DayTemperature:warm"));
+    TEST_ASSERT_EQUAL_STRING("DayTemperature:21,NightTemperature:17", room.filter->FormatSettings().c_str());
+}
+
+void ClimateFilter_Settings_EmptyKeepsTheCurrentValues()
+{
+    // Arrange
+    Room room;
+    room.filter->TryApplySettings("DayTemperature:20");
+
+    // Act & Assert
+    TEST_ASSERT_TRUE(room.filter->TryApplySettings(""));
+    TEST_ASSERT_TRUE(room.filter->TryApplySettings("NightTemperature:15"));
+    TEST_ASSERT_EQUAL_STRING("DayTemperature:20,NightTemperature:15", room.filter->FormatSettings().c_str());
+}
+
+int main()
+{
+    UNITY_BEGIN();
+
+    RUN_TEST(ClimateFilter_Defaults_HeatOnTheDayPreset);
+    RUN_TEST(ClimateFilter_NoReading_KeepsTheValveClosed);
+    RUN_TEST(ClimateFilter_OpensHalfADegreeBelowAndClosesHalfADegreeAboveTheTarget);
+    RUN_TEST(ClimateFilter_OneStepJitter_NeverSwitchesTheValve);
+    RUN_TEST(ClimateFilter_WaitsThreeMinutesBetweenSwitches);
+    RUN_TEST(ClimateFilter_Buttons_SelectThePresetOrSwitchOff);
+    RUN_TEST(ClimateFilter_Off_StillProtectsAgainstFrost);
+    RUN_TEST(ClimateFilter_TargetOverride_LastsUntilTheNextPreset);
+    RUN_TEST(ClimateFilter_TargetOverride_IsRoundedAndClamped);
+    RUN_TEST(ClimateFilter_SensorDisconnected_ClosesTheValve);
+    RUN_TEST(ClimateFilter_Settings_SetThePresetTemperatures);
+    RUN_TEST(ClimateFilter_Settings_InvalidValues_ChangeNothing);
+    RUN_TEST(ClimateFilter_Settings_EmptyKeepsTheCurrentValues);
+
+    return UNITY_END();
+}

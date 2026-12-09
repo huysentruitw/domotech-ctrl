@@ -1,5 +1,5 @@
 import { Handle, Position, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
-import { AlertTriangle, Blinds, CircuitBoard, Lightbulb, Power, Repeat, SlidersHorizontal, Thermometer, ToggleLeft, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, Blinds, CircuitBoard, Flame, Lightbulb, Power, Repeat, SlidersHorizontal, Thermometer, ToggleLeft, type LucideIcon } from 'lucide-react';
 import { useEffect, useMemo } from 'react';
 
 import { pinKey, type PinDef } from '../api/model';
@@ -24,6 +24,7 @@ export function filterIcon(type: string): LucideIcon {
     case 'Dimmer': return SlidersHorizontal;
     case 'Shutter': return Blinds;
     case 'Climate': return Thermometer;
+    case 'HeatingSource': return Flame;
     case 'DigitalPassthrough': return Repeat;
     default: return ToggleLeft;
   }

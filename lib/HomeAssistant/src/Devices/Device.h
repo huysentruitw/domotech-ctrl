@@ -10,7 +10,7 @@
 #include <type_traits>
 
 struct StateMessage; // Forward declaration
-using StateMessageList = StaticList<StateMessage, 2>;
+using StateMessageList = StaticList<StateMessage, 5>;
 
 class IDevice
 {

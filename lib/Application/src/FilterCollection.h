@@ -11,8 +11,16 @@
 #include <unordered_map>
 #include <vector>
 
-using FilterFactoryFn = FunctionRef<std::unique_ptr<Filter>(std::string_view id, std::string_view typeName, std::string_view connections)>;
+using FilterFactoryFn = FunctionRef<std::unique_ptr<Filter>(std::string_view id, std::string_view typeName, std::string_view connections, std::string_view settings)>;
 using FilterPredicateFn = FunctionRef<bool(std::string_view id, std::string_view connections)>;
+
+struct FilterSection
+{
+    std::string_view Id;
+    std::string_view TypeName;
+    std::string_view Connections;
+    std::string_view Settings;
+};
 
 class IniWriter;
 
@@ -62,7 +70,7 @@ private:
     FilterMap m_filters;
 
     // Writes the sections to keep for one filter of the file; returns true when that changed the filter
-    using FilterRewriteFn = FunctionRef<bool(IniWriter& iniWriter, std::string_view id, std::string_view typeName, std::string_view connections)>;
+    using FilterRewriteFn = FunctionRef<bool(IniWriter& iniWriter, const FilterSection& section)>;
 
     bool RewriteFile(FilterRewriteFn rewrite) const noexcept;
     bool RemoveFromFile(FilterPredicateFn shouldRemove) const noexcept;

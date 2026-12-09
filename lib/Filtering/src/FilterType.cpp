@@ -11,6 +11,7 @@ const auto& FilterIdentifiers()
         { FilterType::Shutter, "Shutter" },
         { FilterType::Climate, "Climate" },
         { FilterType::DigitalPassthrough, "DigitalPassthrough" },
+        { FilterType::HeatingSource, "HeatingSource" },
     };
     return identifiers;
 }

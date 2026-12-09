@@ -32,7 +32,30 @@ export function moduleTypeLabel(type: string): string {
 }
 
 export function filterTypeLabel(type: string): string {
-  return type === 'DigitalPassthrough' ? 'Passthrough' : type;
+  switch (type) {
+    case 'DigitalPassthrough': return 'Passthrough';
+    case 'HeatingSource': return 'Heating source';
+    default: return type;
+  }
+}
+
+export function settingLabel(name: string): string {
+  const words = name.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+export function unitLabel(unit: string): string {
+  switch (unit) {
+    case 'Celsius': return '°C';
+    case 'Seconds': return 's';
+    default: return unit;
+  }
+}
+
+export function formatDuration(seconds: number): string {
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  return rest === 0 ? `${minutes} min` : `${minutes} min ${rest} s`;
 }
 
 export function filterTypeHint(type: string): string {
@@ -41,7 +64,8 @@ export function filterTypeHint(type: string): string {
     case 'Light': return 'An on/off light in Home Assistant, toggled by a button';
     case 'Dimmer': return 'A dimmable light in Home Assistant';
     case 'Shutter': return 'A cover in Home Assistant, with open, close and stop';
-    case 'Climate': return 'Thermostat (not wireable yet: no pins)';
+    case 'Climate': return 'A room thermostat with day and night presets, driving a valve';
+    case 'HeatingSource': return 'Runs the boiler and circulation pump while any valve is open';
     case 'DigitalPassthrough': return 'Copies an input straight to an output';
     default: return '';
   }

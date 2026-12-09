@@ -13,10 +13,24 @@ export interface PinDef extends PinRef {
   valueType: ValueType;
 }
 
+export type SettingUnit = 'Seconds' | 'Celsius' | (string & {});
+
+export interface SettingDef {
+  name: string;
+  unit: SettingUnit;
+  default: number;
+  min: number;
+  max: number;
+  step: number;
+}
+
+export type Settings = Record<string, number>;
+
 export interface FilterTypeDef {
   type: string;
   inputs: PinDef[];
   outputs: PinDef[];
+  settings: SettingDef[];
 }
 
 export interface ModuleInfo {
@@ -38,6 +52,7 @@ export interface FilterConfig {
   id: string;
   type: string;
   connections: Mapping[];
+  settings: Settings;
 }
 
 export interface DeviceInfo {
@@ -119,13 +134,47 @@ function parsePins(section: IniSection): { inputs: PinDef[]; outputs: PinDef[] }
 }
 
 /** GET /known-filters */
+function parseSettingDefs(section: IniSection): SettingDef[] {
+  return section.entries.flatMap(([key, value]) => {
+    const match = /^Setting\.(\w+)$/.exec(key);
+    const [unit, ...numbers] = value.split(',').map((part) => part.trim());
+    const [defaultValue, min, max, step] = numbers.map(Number);
+    if (!match || !unit || [defaultValue, min, max, step].some((n) => !Number.isFinite(n))) return [];
+    return [{ name: match[1], unit, default: defaultValue, min, max, step }];
+  });
+}
+
 export function parseKnownFilters(text: string): FilterTypeDef[] {
   return parseIni(text)
     .filter((section) => section.name === 'Filter')
     .flatMap((section) => {
       const type = getValue(section, 'Type');
-      return type ? [{ type, ...parsePins(section) }] : [];
+      return type ? [{ type, ...parsePins(section), settings: parseSettingDefs(section) }] : [];
     });
+}
+
+export function parseSettings(text: string): Settings {
+  const settings: Settings = {};
+  for (const entry of text.split(',')) {
+    const separator = entry.indexOf(':');
+    const value = Number(entry.slice(separator + 1).trim());
+    if (separator > 0 && entry.slice(separator + 1).trim() !== '' && Number.isFinite(value)) {
+      settings[entry.slice(0, separator).trim()] = value;
+    }
+  }
+  return settings;
+}
+
+export function formatSettings(settings: Settings): string {
+  return Object.entries(settings)
+    .map(([name, value]) => `${name}:${value}`)
+    .join(',');
+}
+
+export function isValidSetting(def: SettingDef, value: number): boolean {
+  if (!Number.isFinite(value) || value < def.min || value > def.max) return false;
+  const steps = (value - def.min) / def.step;
+  return Math.abs(steps - Math.round(steps)) < 0.001;
 }
 
 /** GET /configuration/modules */
@@ -150,19 +199,18 @@ export function parseFiltersFile(text: string): FilterConfig[] {
       const type = getValue(section, 'Type');
       const connections = parseConnections(getValue(section, 'Connections') ?? '');
       if (!id || !type || !connections || connections.length === 0) return [];
-      return [{ id, type, connections }];
+      return [{ id, type, connections, settings: parseSettings(getValue(section, 'Settings') ?? '') }];
     });
 }
 
 export function filterToIni(filter: FilterConfig): IniSection {
-  return {
-    name: 'Filter',
-    entries: [
-      ['Id', filter.id],
-      ['Type', filter.type],
-      ['Connections', formatConnections(filter.connections)],
-    ],
-  };
+  const entries: IniSection['entries'] = [
+    ['Id', filter.id],
+    ['Type', filter.type],
+    ['Connections', formatConnections(filter.connections)],
+  ];
+  if (Object.keys(filter.settings).length > 0) entries.push(['Settings', formatSettings(filter.settings)]);
+  return { name: 'Filter', entries };
 }
 
 export function pinNamesToIni(names: Array<{ pin: PinRef; name: string }>): IniSection {

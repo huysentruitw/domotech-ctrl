@@ -49,11 +49,31 @@ void KnownFiltersWriter_Write_SendsDescriptorOfEveryKnownFilter()
         "\n"
         "[Filter]\n"
         "Type=Climate\n"
+        "Input.0=Temperature,TemperatureValue\n"
+        "Input.1=Day,DigitalValue\n"
+        "Input.2=Night,DigitalValue\n"
+        "Input.3=Off,DigitalValue\n"
+        "Output.0=Valve,DigitalValue\n"
+        "Setting.DayTemperature=Celsius,21,5,30,0.5\n"
+        "Setting.NightTemperature=Celsius,17,5,30,0.5\n"
         "\n"
         "[Filter]\n"
         "Type=DigitalPassthrough\n"
         "Input.0=Input,DigitalValue\n"
-        "Output.0=Output,DigitalValue\n";
+        "Output.0=Output,DigitalValue\n"
+        "\n"
+        "[Filter]\n"
+        "Type=HeatingSource\n"
+        "Input.0=Demand1,DigitalValue\n"
+        "Input.1=Demand2,DigitalValue\n"
+        "Input.2=Demand3,DigitalValue\n"
+        "Input.3=Demand4,DigitalValue\n"
+        "Input.4=Demand5,DigitalValue\n"
+        "Input.5=Demand6,DigitalValue\n"
+        "Output.0=Boiler,DigitalValue\n"
+        "Output.1=Pump,DigitalValue\n"
+        "Setting.StartDelay=Seconds,120,0,1800,1\n"
+        "Setting.PumpOverrun=Seconds,300,0,3600,1\n";
     std::string sent;
 
     // Act
@@ -81,7 +101,7 @@ void KnownFiltersWriter_Write_SendsEachFilterAsItsOwnChunk()
     });
 
     // Assert
-    TEST_ASSERT_EQUAL(11, chunks.size());
+    TEST_ASSERT_EQUAL(13, chunks.size());
     for (size_t i = 0; i < chunks.size(); i++)
     {
         if (i % 2 == 0)

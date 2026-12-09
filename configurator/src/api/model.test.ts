@@ -4,6 +4,8 @@ import { parseIni, writeIni } from './ini';
 import {
   filterToIni,
   formatConnections,
+  formatSettings,
+  isValidSetting,
   parseConnections,
   parseCreatedFilters,
   parseDetectedModules,
@@ -11,6 +13,7 @@ import {
   parseFiltersFile,
   parseKnownFilters,
   parseModuleDescriptors,
+  parseSettings,
   pinNamesToIni,
 } from './model';
 
@@ -94,7 +97,34 @@ describe('known filters', () => {
       { direction: 'O', index: 0, name: 'Control', valueType: 'DimmerControlValue' },
       { direction: 'O', index: 1, name: 'Feedback', valueType: 'DigitalValue' },
     ]);
-    expect(types[2]).toEqual({ type: 'Climate', inputs: [], outputs: [] });
+    expect(types[2]).toEqual({ type: 'Climate', inputs: [], outputs: [], settings: [] });
+  });
+
+  it('parses setting definitions', () => {
+    const [type] = parseKnownFilters(
+      '[Filter]\nType=HeatingSource\nInput.0=Demand1,DigitalValue\nSetting.StartDelay=Seconds,120,0,1800,1\nSetting.Broken=Seconds,x\n',
+    );
+    expect(type.settings).toEqual([{ name: 'StartDelay', unit: 'Seconds', default: 120, min: 0, max: 1800, step: 1 }]);
+  });
+});
+
+describe('settings', () => {
+  it('round-trips the firmware format', () => {
+    expect(parseSettings('DayTemperature:21.5, NightTemperature:17')).toEqual({ DayTemperature: 21.5, NightTemperature: 17 });
+    expect(formatSettings({ DayTemperature: 21.5, NightTemperature: 17 })).toBe('DayTemperature:21.5,NightTemperature:17');
+  });
+
+  it('skips what does not parse', () => {
+    expect(parseSettings('A:1,B,C:,D:x,:5')).toEqual({ A: 1 });
+    expect(parseSettings('')).toEqual({});
+  });
+
+  it('checks range and step', () => {
+    const def = { name: 'Day', unit: 'Celsius', default: 21, min: 5, max: 30, step: 0.5 };
+    expect(isValidSetting(def, 21.5)).toBe(true);
+    expect(isValidSetting(def, 21.3)).toBe(false);
+    expect(isValidSetting(def, 31)).toBe(false);
+    expect(isValidSetting(def, Number.NaN)).toBe(false);
   });
 });
 
@@ -134,6 +164,12 @@ describe('filters file', () => {
   it('serializes a filter for the create and update endpoints', () => {
     const [filter] = parseFiltersFile('[Filter]\nId=Lamp bureau\nType=Light\nConnections=I0=A3:O1,O0=A5:I1\n');
     expect(writeIni([filterToIni(filter)])).toBe('[Filter]\nId=Lamp bureau\nType=Light\nConnections=I0=A3:O1,O0=A5:I1\n');
+  });
+
+  it('reads and writes settings', () => {
+    const [filter] = parseFiltersFile('[Filter]\nId=Heating\nType=HeatingSource\nConnections=I0=A5:O0\nSettings=StartDelay:60,PumpOverrun:300\n');
+    expect(filter.settings).toEqual({ StartDelay: 60, PumpOverrun: 300 });
+    expect(writeIni([filterToIni(filter)])).toContain('Settings=StartDelay:60,PumpOverrun:300\n');
   });
 
   it('reads an empty file as no filters', () => {

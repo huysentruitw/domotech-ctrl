@@ -100,6 +100,7 @@ interface Actions {
   changeFilterType(key: string, type: string): void;
   removeFilter(key: string): void;
   removeMapping(key: string, mapping: Mapping): void;
+  setFilterSetting(key: string, name: string, value: number): void;
   renameModulePin(address: number, pin: PinRef, name: string): boolean;
   select(nodeId: string | null): void;
 
@@ -354,7 +355,7 @@ export const useStore = create<Store>()((set, get) => {
 
     addFilter(type, position) {
       const { draft, nodes } = get();
-      const filter: DraftFilter = { key: newKey(), id: suggestId(type, draft), type, connections: [] };
+      const filter: DraftFilter = { key: newKey(), id: suggestId(type, draft), type, connections: [], settings: {} };
       const node: FilterNode = { id: filterNodeId(filter.key), type: 'filter', position, data: { key: filter.key }, deletable: true, selected: true };
       set({
         draft: [...draft, filter],
@@ -390,6 +391,10 @@ export const useStore = create<Store>()((set, get) => {
 
     removeFilter(key) {
       setDraft(get().draft.filter((f) => f.key !== key));
+    },
+
+    setFilterSetting(key, name, value) {
+      setDraft(get().draft.map((f) => (f.key === key ? { ...f, settings: { ...f.settings, [name]: value } } : f)));
     },
 
     removeMapping(key, mapping) {

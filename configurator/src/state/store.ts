@@ -3,6 +3,7 @@ import { create } from 'zustand';
 
 import { DeviceClient } from '../api/device';
 import type { DeviceInfo, FilterConfig, FilterTypeDef, Mapping, ModuleInfo, PinRef } from '../api/model';
+import { createBackup, parseBackup, restoreBackup, serializeBackup } from '../domain/backup';
 import {
   changeType,
   computeChanges,
@@ -28,7 +29,7 @@ import {
   type DraftFilter,
   type PinNameDraft,
 } from '../domain/draft';
-import { autoLayout, type XY } from '../domain/layout';
+import { autoLayout, filterLayoutKey, moduleLayoutKey, type XY } from '../domain/layout';
 import { loadLayout, loadSetting, saveLayout, saveSetting } from './persistence';
 
 export type ModuleNode = Node<{ address: number }, 'module'>;
@@ -46,6 +47,7 @@ export interface Toast {
 export interface ConfirmRequest {
   title: string;
   body: string;
+  details?: string[];
   confirmLabel: string;
   danger?: boolean;
   typeToConfirm?: string;
@@ -108,6 +110,9 @@ interface Actions {
   discardChanges(): Promise<void>;
   applyChanges(): Promise<void>;
 
+  exportBackup(): string;
+  importBackup(text: string): Promise<void>;
+
   detectModules(): Promise<void>;
   forgetModule(address: number): Promise<void>;
   forgetEverything(): Promise<void>;
@@ -145,7 +150,7 @@ function buildNodes(previous: AppNode[], modules: ModuleInfo[], draft: DraftFilt
       ...existing,
       id,
       type: 'module',
-      position: existing?.position ?? saved[`module:${module.address}`] ?? fallback(id),
+      position: existing?.position ?? saved[moduleLayoutKey(module.address)] ?? fallback(id),
       data: { address: module.address },
       deletable: false,
     } as ModuleNode;
@@ -158,7 +163,7 @@ function buildNodes(previous: AppNode[], modules: ModuleInfo[], draft: DraftFilt
       ...existing,
       id,
       type: 'filter',
-      position: existing?.position ?? saved[`filter:${filter.deviceId}`] ?? fallback(id),
+      position: existing?.position ?? (filter.deviceId !== undefined ? saved[filterLayoutKey(filter.deviceId)] : undefined) ?? fallback(id),
       data: { key: filter.key },
       deletable: true,
     } as FilterNode;
@@ -186,19 +191,21 @@ let toastId = 0;
 export const useStore = create<Store>()((set, get) => {
   const client = () => new DeviceClient(get().host);
 
-  const persistLayout = () => {
-    const { nodes, draft, host } = get();
+  const currentLayout = (): Record<string, XY> => {
+    const { nodes, draft } = get();
     const layout: Record<string, XY> = {};
     for (const node of nodes) {
       const ref = parseNodeId(node.id);
-      if (ref?.kind === 'module') layout[`module:${ref.address}`] = node.position;
+      if (ref?.kind === 'module') layout[moduleLayoutKey(ref.address)] = node.position;
       if (ref?.kind === 'filter') {
         const filter = draft.find((f) => f.key === ref.key);
-        if (filter?.deviceId) layout[`filter:${filter.deviceId}`] = node.position;
+        if (filter?.deviceId) layout[filterLayoutKey(filter.deviceId)] = node.position;
       }
     }
-    saveLayout(host, layout);
+    return layout;
   };
+
+  const persistLayout = () => saveLayout(get().host, currentLayout());
 
   const setDraft = (draft: DraftFilter[]) => {
     const { nodes, modules, filterTypes, host } = get();
@@ -219,9 +226,13 @@ export const useStore = create<Store>()((set, get) => {
     await get().load(options);
   };
 
-  const confirmDiscard = async (): Promise<boolean> => {
+  const countChanges = (): number => {
     const { deviceFilters, draft, modules, pinNames } = get();
-    if (computeChanges(deviceFilters, draft).length === 0 && computeModuleChanges(modules, pinNames).length === 0) return true;
+    return computeChanges(deviceFilters, draft).length + computeModuleChanges(modules, pinNames).length;
+  };
+
+  const confirmDiscard = async (): Promise<boolean> => {
+    if (countChanges() === 0) return true;
     return get().ask({
       title: 'Discard unapplied changes?',
       body: 'This reloads the configuration from the controller, which drops the changes you have not applied yet.',
@@ -492,6 +503,43 @@ export const useStore = create<Store>()((set, get) => {
 
       if (pending.length === 0) get().toast('success', `Applied ${total} change${total === 1 ? '' : 's'}`);
       else get().toast('error', `${pending.length} of ${total} change${total === 1 ? '' : 's'} failed; see the changes list`);
+    },
+
+    exportBackup() {
+      const { modules, deviceFilters, host } = get();
+      return serializeBackup(createBackup(modules, deviceFilters, { ...loadLayout(host), ...currentLayout() }, new Date()));
+    },
+
+    async importBackup(text) {
+      if (get().busy) return;
+
+      const parsed = parseBackup(text);
+      if (!parsed.ok) {
+        get().toast('error', parsed.reason);
+        return;
+      }
+
+      const { modules, deviceFilters, filterTypes, nodes, host } = get();
+      const restored = restoreBackup(parsed.backup, modules, deviceFilters);
+      const filterCount = parsed.backup.filters.length;
+      const unapplied = countChanges();
+      const confirmed = await get().ask({
+        title: 'Restore this backup?',
+        body:
+          `Its ${filterCount} filter${filterCount === 1 ? '' : 's'} and pin names replace what is on the canvas, as unapplied changes: nothing reaches the controller until you Apply.` +
+          (unapplied > 0 ? ` Your ${unapplied} unapplied change${unapplied === 1 ? ' is' : 's are'} dropped.` : ''),
+        details: restored.warnings,
+        confirmLabel: 'Restore',
+      });
+      if (!confirmed) return;
+
+      const placed = buildNodes(nodes.filter((n) => n.type === 'module'), modules, restored.draft, filterTypes, loadLayout(host))
+        .map((node) => ({ ...node, position: restored.positions[node.id] ?? node.position }));
+      set({ draft: restored.draft, pinNames: restored.pinNames, nodes: placed, selectedEdgeIds: [], applyErrors: {} });
+
+      const changes = countChanges();
+      if (changes === 0) get().toast('success', 'The controller already matches the backup');
+      else get().toast('info', `Restored the backup as ${changes} unapplied change${changes === 1 ? '' : 's'}; review them, then Apply`);
     },
 
     async detectModules() {

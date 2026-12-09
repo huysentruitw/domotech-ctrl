@@ -1,7 +1,8 @@
-import { FileText, RefreshCw, RotateCcw, Trash2, X } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { Download, FileText, RefreshCw, RotateCcw, Trash2, Upload, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { DeviceClient } from '../api/device';
+import { backupFileName } from '../domain/backup';
 import { useStore } from '../state/store';
 
 function useDeviceText(load: (client: DeviceClient) => Promise<string>, autoRefreshMs?: number) {
@@ -120,6 +121,61 @@ function Files() {
   );
 }
 
+const DOWNLOAD_URL_LIFETIME_MS = 60_000;
+
+function saveFile(name: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), DOWNLOAD_URL_LIFETIME_MS);
+}
+
+function Backup() {
+  const host = useStore((s) => s.host);
+  const busy = useStore((s) => s.busy);
+  const ready = useStore((s) => s.connection === 'ready');
+  const exportBackup = useStore((s) => s.exportBackup);
+  const importBackup = useStore((s) => s.importBackup);
+  const setOpen = useStore((s) => s.setDevicePanelOpen);
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  const restore = async (file: File | undefined) => {
+    if (!file) return;
+    const text = await file.text();
+    setOpen(false);
+    await importBackup(text);
+  };
+
+  return (
+    <section className="panel-section">
+      <h2>Backup</h2>
+      <p className="hint">
+        Saves the pin names and filters the controller has, with their place on the canvas. Restoring a backup turns it into unapplied changes, to review before you Apply.
+      </p>
+      <div className="backup-actions">
+        <button className="button" onClick={() => saveFile(backupFileName(host, new Date()), exportBackup())} disabled={!ready || !!busy}>
+          <Download size={15} /> Save backup
+        </button>
+        <button className="button" onClick={() => fileInput.current?.click()} disabled={!ready || !!busy}>
+          <Upload size={15} /> Restore…
+        </button>
+        <input
+          ref={fileInput}
+          type="file"
+          accept=".json,application/json"
+          hidden
+          onChange={(event) => {
+            void restore(event.target.files?.[0]);
+            event.target.value = '';
+          }}
+        />
+      </div>
+    </section>
+  );
+}
+
 function DangerZone() {
   const busy = useStore((s) => s.busy);
   const forgetEverything = useStore((s) => s.forgetEverything);
@@ -177,6 +233,7 @@ export function DevicePanel() {
           <Info />
           <Diagnostics />
           <Files />
+          <Backup />
           <DangerZone />
         </div>
       </div>

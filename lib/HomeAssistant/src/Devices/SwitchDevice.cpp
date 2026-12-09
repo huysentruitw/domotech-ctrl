@@ -17,6 +17,7 @@ bool SwitchDevice::BuildDiscoveryTopic(char* buffer, size_t bufferLength) const 
 bool SwitchDevice::BuildDiscoveryPayload(char* buffer, size_t bufferLength) const noexcept
 {
     std::string_view id = GetId();
+    std::string_view name = GetJsonName();
     int required = snprintf(buffer, bufferLength,
         "{"
         "\"unique_id\": \"%.*s\","
@@ -29,7 +30,7 @@ bool SwitchDevice::BuildDiscoveryPayload(char* buffer, size_t bufferLength) cons
         "\"retain\": true"
         "}",
         (int)id.length(), id.data(),
-        (int)id.length(), id.data(),
+        (int)name.length(), name.data(),
         (int)id.length(), id.data(),
         (int)id.length(), id.data());
 

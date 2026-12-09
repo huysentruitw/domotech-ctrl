@@ -64,18 +64,28 @@ const UNDETECTED_MODULES = [{ type: 'Relais', address: 21, data: 0x0004 }];
 export function createMockController() {
   let modules = structuredClone(SAMPLE_MODULES);
   let filters = [
-    { id: 'Lamp bureau', type: 'Light', connections: 'I0=A3:O0,O0=A5:I0,I1=A5:O0' },
-    { id: 'Spots living', type: 'Dimmer', connections: 'I0=A3:O1,O0=A4:I0' },
-    { id: 'Garden', type: 'Switch', connections: 'I0=A3:O2,O0=A5:I1,I1=A5:O1' },
+    { id: '1a2b3c01', name: 'Lamp bureau', type: 'Light', connections: 'I0=A3:O0,O0=A5:I0,I1=A5:O0' },
+    { id: '1a2b3c02', name: 'Spots living', type: 'Dimmer', connections: 'I0=A3:O1,O0=A4:I0' },
+    { id: '1a2b3c03', name: 'Garden', type: 'Switch', connections: 'I0=A3:O2,O0=A5:I1,I1=A5:O1' },
     {
-      id: 'Office heating',
+      id: '1a2b3c04',
+      name: 'Office heating',
       type: 'Climate',
       connections: 'I0=A11:O4,I1=A11:O0,I2=A11:O1,I3=A11:O2,O0=A5:I4',
       settings: 'DayTemperature:21,NightTemperature:17',
     },
-    { id: 'Boiler', type: 'HeatingSource', connections: 'I0=A5:O4,O0=A5:I6,O1=A5:I7', settings: 'StartDelay:120,PumpOverrun:300' },
+    { id: '1a2b3c05', name: 'Boiler', type: 'HeatingSource', connections: 'I0=A5:O4,O0=A5:I6,O1=A5:I7', settings: 'StartDelay:120,PumpOverrun:300' },
   ];
   const startedAt = Date.now();
+
+  function generateId() {
+    for (;;) {
+      const id = Math.floor(Math.random() * 0x100000000).toString(16).padStart(8, '0');
+      if (!filters.some((f) => f.id === id)) return id;
+    }
+  }
+
+  const isValidName = (name) => name.length > 0 && name.length <= 64 && !/[\x00-\x1f]/.test(name);
 
   const pinsOf = (module) => MODULE_TYPES[module.type]?.(module.data) ?? { inputs: [], outputs: [] };
 
@@ -159,7 +169,7 @@ export function createMockController() {
 
   const filterFile = () =>
     filters
-      .map((f) => `[Filter]\nId=${f.id}\nType=${f.type}\nConnections=${f.connections}\n${f.settings ? `Settings=${f.settings}\n` : ''}`)
+      .map((f) => `[Filter]\nId=${f.id}\nName=${f.name}\nType=${f.type}\nConnections=${f.connections}\n${f.settings ? `Settings=${f.settings}\n` : ''}`)
       .join('\n');
   const modulesFile = () =>
     modules
@@ -242,18 +252,18 @@ export function createMockController() {
       return [200, 'Forgot all modules and filters'];
     },
     'POST /configuration/filter': (_query, body) => {
-      let created = 0;
-      for (const section of parseIniSections(body).filter((s) => s.name === 'Filter')) {
-        const { Id: id, Type: type, Connections: connections, Settings: requested = '' } = section.values;
-        if (!id || !type || !connections || filters.some((f) => f.id === id)) continue;
-        const settings = resolveSettings(type, requested);
-        const filter = { id, type, connections, settings };
-        if (settings !== null && validateFilter(filter, filters) === null) {
-          filters.push(filter);
-          created++;
-        }
-      }
-      return [200, `Created ${created} filter(s)`];
+      const sections = parseIniSections(body).filter((s) => s.name === 'Filter');
+      if (sections.length !== 1) return [400, 'Expected exactly one [Filter] section'];
+      const { Name: name = '', Type: type = '', Connections: connections, Settings: requested = '' } = sections[0].values;
+      if (!connections) return [400, 'Missing connections'];
+      if (!isValidName(name)) return [400, 'Invalid name'];
+      const settings = resolveSettings(type, requested);
+      if (settings === null) return [400, 'Invalid settings'];
+      const filter = { id: generateId(), name, type, connections, settings };
+      const error = validateFilter(filter, filters);
+      if (error) return [400, error];
+      filters.push(filter);
+      return [200, filter.id];
     },
     'POST /configuration/update-filter': (query, body) => {
       const id = query.get('id');
@@ -262,17 +272,16 @@ export function createMockController() {
       if (index < 0) return [404, 'Unknown filter'];
       const sections = parseIniSections(body).filter((s) => s.name === 'Filter');
       if (sections.length !== 1) return [400, 'Expected exactly one [Filter] section'];
-      const { Id: newId, Type: type, Connections: connections, Settings: requested } = sections[0].values;
+      const { Name: name, Type: type, Connections: connections, Settings: requested } = sections[0].values;
       if (!connections) return [400, 'Missing connections'];
-      const replacementType = type || filters[index].type;
-      const settings =
-        requested !== undefined ? resolveSettings(replacementType, requested)
-        : replacementType === filters[index].type ? filters[index].settings
-        : resolveSettings(replacementType, '');
+      const existing = filters[index];
+      if (type && type !== existing.type) return [400, 'The type of a filter cannot change'];
+      const replacementName = name || existing.name;
+      if (!isValidName(replacementName)) return [400, 'Invalid name'];
+      const settings = requested !== undefined ? resolveSettings(existing.type, requested) : existing.settings;
       if (settings === null) return [400, 'Invalid settings'];
-      const replacement = { id: newId || id, type: replacementType, connections, settings };
+      const replacement = { id, name: replacementName, type: existing.type, connections, settings };
       const others = filters.filter((_, i) => i !== index);
-      if (others.some((f) => f.id === replacement.id)) return [400, 'Filter already exists'];
       const error = validateFilter(replacement, others);
       if (error) return [400, error];
       filters[index] = replacement;

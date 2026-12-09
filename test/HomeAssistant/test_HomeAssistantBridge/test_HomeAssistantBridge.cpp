@@ -176,26 +176,6 @@ void HomeAssistantBridge_UnregisterNullWeakPtr_ReturnsFalse()
     TEST_ASSERT_FALSE(result);
 }
 
-// Test: ID sanitization happens (spaces, special chars removed)
-void HomeAssistantBridge_RegisterWithUnsanitizedId_SanitizesId()
-{
-    // Arrange
-    HomeAssistantBridge bridge;
-    bridge.Init("mqtt://localhost", "user", "pass", mockGraph);
-    
-    // Create filter with unsanitized ID (spaces, uppercase)
-    auto filter = std::shared_ptr<Filter>(FilterFactory::TryCreateFilterByTypeName(
-        GetFilterTypeName(FilterType::Switch), "My Test Switch"));
-    TEST_ASSERT_NOT_NULL(filter.get());
-
-    // Act
-    bool result = bridge.RegisterAsDevice(filter);
-
-    // Assert
-    // Should succeed despite unsanitized ID (IdSanitizer is applied internally)
-    TEST_ASSERT_TRUE(result);
-}
-
 // Test: Multiple devices can be registered
 void HomeAssistantBridge_RegisterMultipleDevices_AllSucceed()
 {
@@ -229,7 +209,6 @@ int main(void)
     RUN_TEST(HomeAssistantBridge_UnregisterDevice_ReturnsTrue);
     RUN_TEST(HomeAssistantBridge_RegisterNullWeakPtr_ReturnsFalse);
     RUN_TEST(HomeAssistantBridge_UnregisterNullWeakPtr_ReturnsFalse);
-    RUN_TEST(HomeAssistantBridge_RegisterWithUnsanitizedId_SanitizesId);
     RUN_TEST(HomeAssistantBridge_RegisterMultipleDevices_AllSucceed);
 
     return UNITY_END();

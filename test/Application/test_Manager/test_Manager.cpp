@@ -37,10 +37,11 @@ namespace
         "[Module]\nType=Teleruptor\nAddress=5\nInitialData=0008\n";
 
     // "Lamp bureau" takes a teleruptor input, which accepts only one connection
+    constexpr char LampId[] = "0000000b";
     constexpr char LampConnections[] = "I0=A3:O1,O0=A5:I1,I1=A5:O1";
     constexpr char Filters[] =
-        "[Filter]\nId=Wouter\nType=Switch\nConnections=I0=A3:O0,O0=A5:I0,I1=A5:O0\n\n"
-        "[Filter]\nId=Lamp bureau\nType=Light\nConnections=I0=A3:O1,O0=A5:I1,I1=A5:O1\n";
+        "[Filter]\nId=0000000a\nName=Wouter\nType=Switch\nConnections=I0=A3:O0,O0=A5:I0,I1=A5:O0\n\n"
+        "[Filter]\nId=0000000b\nName=Lamp bureau\nType=Light\nConnections=I0=A3:O1,O0=A5:I1,I1=A5:O1\n";
 
     std::unique_ptr<MockStorage> storage;
     std::unique_ptr<RecordingBridge> bridge;
@@ -51,6 +52,11 @@ namespace
         std::string content;
         storage->ReadFileInChunks(name, [&](const char* chunk, size_t size) { content.append(chunk, size); return true; });
         return content;
+    }
+
+    bool Contains(std::string_view text, std::string_view part)
+    {
+        return text.find(part) != std::string_view::npos;
     }
 }
 
@@ -76,21 +82,67 @@ void Start_LoadsAndRegistersFilters()
     TEST_ASSERT_EQUAL(2, bridge->Registered.size());
 }
 
+std::shared_ptr<Filter> RegisteredFilter(std::string_view id)
+{
+    for (auto it = bridge->Filters.rbegin(); it != bridge->Filters.rend(); ++it)
+    {
+        if (const auto filter = it->lock(); filter && filter->GetId() == id)
+            return filter;
+    }
+
+    return nullptr;
+}
+
+void Start_LoadsTheNames()
+{
+    TEST_ASSERT_EQUAL_STRING("Lamp bureau", RegisteredFilter(LampId)->GetName().c_str());
+}
+
+void CreateFilter_GeneratesAnId()
+{
+    // Act
+    const auto result = manager->CreateFilter("Hall", "Light", "I0=A3:O2,O0=A5:I2,I1=A5:O2");
+
+    // Assert
+    TEST_ASSERT_EQUAL(CreateFilterStatus::NoError, result.Status);
+    TEST_ASSERT_EQUAL(8, result.Id.length());
+    TEST_ASSERT_TRUE(Contains(ReadFile("Filter.ini"), "Id=" + result.Id + "\nName=Hall\nType=Light\n"));
+    TEST_ASSERT_EQUAL_STRING(result.Id.c_str(), bridge->Registered.back().c_str());
+}
+
+void CreateFilter_SameNameAsAnother_GetsItsOwnId()
+{
+    // Act
+    const auto result = manager->CreateFilter("Lamp bureau", "Light", "I0=A3:O2,O0=A5:I2,I1=A5:O2");
+
+    // Assert
+    TEST_ASSERT_EQUAL(CreateFilterStatus::NoError, result.Status);
+    TEST_ASSERT_TRUE(result.Id != LampId);
+}
+
+void CreateFilter_InvalidName_Fails()
+{
+    TEST_ASSERT_EQUAL(CreateFilterStatus::InvalidName, manager->CreateFilter("", "Light", "I0=A3:O2,O0=A5:I2,I1=A5:O2").Status);
+    TEST_ASSERT_EQUAL(CreateFilterStatus::InvalidName, manager->CreateFilter("Hall\nType=Switch", "Light", "I0=A3:O2,O0=A5:I2,I1=A5:O2").Status);
+    TEST_ASSERT_EQUAL(CreateFilterStatus::InvalidName, manager->CreateFilter(std::string(65, 'x'), "Light", "I0=A3:O2,O0=A5:I2,I1=A5:O2").Status);
+    TEST_ASSERT_EQUAL_STRING(Filters, ReadFile("Filter.ini").c_str());
+}
+
 void RemoveFilter_RemovesItFromFileAndBridge()
 {
-    TEST_ASSERT_EQUAL(RemoveFilterStatus::NoError, manager->RemoveFilter("Lamp bureau"));
+    TEST_ASSERT_EQUAL(RemoveFilterStatus::NoError, manager->RemoveFilter(LampId));
 
     TEST_ASSERT_EQUAL(1, bridge->Unregistered.size());
-    TEST_ASSERT_EQUAL_STRING("Lamp bureau", bridge->Unregistered[0].c_str());
+    TEST_ASSERT_EQUAL_STRING(LampId, bridge->Unregistered[0].c_str());
 
     const std::string file = ReadFile("Filter.ini");
-    TEST_ASSERT_TRUE(file.find("Lamp bureau") == std::string::npos);
-    TEST_ASSERT_TRUE(file.find("Id=Wouter") != std::string::npos);
+    TEST_ASSERT_FALSE(Contains(file, "Lamp bureau"));
+    TEST_ASSERT_TRUE(Contains(file, "Name=Wouter"));
 }
 
 void RemoveFilter_DisconnectsItsModulePins()
 {
-    TEST_ASSERT_EQUAL(RemoveFilterStatus::NoError, manager->RemoveFilter("Lamp bureau"));
+    TEST_ASSERT_EQUAL(RemoveFilterStatus::NoError, manager->RemoveFilter(LampId));
 
     // Connecting the same pins again only works when the old connections are gone
     const auto result = manager->CreateFilter("Lamp bureau", "Light", LampConnections);
@@ -106,21 +158,21 @@ void CreateFilter_OnPinsInUse_Fails()
 
 void RemoveFilter_Unknown_ReturnsUnknownFilter()
 {
-    TEST_ASSERT_EQUAL(RemoveFilterStatus::UnknownFilter, manager->RemoveFilter("Missing"));
+    TEST_ASSERT_EQUAL(RemoveFilterStatus::UnknownFilter, manager->RemoveFilter("Lamp bureau"));
     TEST_ASSERT_EQUAL(0, bridge->Unregistered.size());
     TEST_ASSERT_EQUAL_STRING(Filters, ReadFile("Filter.ini").c_str());
 }
 
 void RemoveFilter_Twice_SecondIsUnknown()
 {
-    TEST_ASSERT_EQUAL(RemoveFilterStatus::NoError, manager->RemoveFilter("Wouter"));
-    TEST_ASSERT_EQUAL(RemoveFilterStatus::UnknownFilter, manager->RemoveFilter("Wouter"));
+    TEST_ASSERT_EQUAL(RemoveFilterStatus::NoError, manager->RemoveFilter("0000000a"));
+    TEST_ASSERT_EQUAL(RemoveFilterStatus::UnknownFilter, manager->RemoveFilter("0000000a"));
 }
 
 void RemoveFilter_Last_RemovesFile()
 {
-    TEST_ASSERT_EQUAL(RemoveFilterStatus::NoError, manager->RemoveFilter("Wouter"));
-    TEST_ASSERT_EQUAL(RemoveFilterStatus::NoError, manager->RemoveFilter("Lamp bureau"));
+    TEST_ASSERT_EQUAL(RemoveFilterStatus::NoError, manager->RemoveFilter("0000000a"));
+    TEST_ASSERT_EQUAL(RemoveFilterStatus::NoError, manager->RemoveFilter(LampId));
 
     bool exists = false;
     storage->EnumerateFiles([&](std::string_view name) { exists |= name == "Filter.ini"; return true; });
@@ -130,7 +182,7 @@ void RemoveFilter_Last_RemovesFile()
 void UpdateFilter_SameConnections_TakesOverItsOwnPins()
 {
     // Act
-    const auto result = manager->UpdateFilter("Lamp bureau", "", "", LampConnections);
+    const auto result = manager->UpdateFilter(LampId, "", "", LampConnections);
 
     // Assert
     TEST_ASSERT_EQUAL(UpdateFilterStatus::NoError, result.Status);
@@ -140,57 +192,69 @@ void UpdateFilter_SameConnections_TakesOverItsOwnPins()
 void UpdateFilter_NewConnections_RewritesFileAndFreesOldPins()
 {
     // Act
-    const auto result = manager->UpdateFilter("Lamp bureau", "", "", "I0=A3:O2,O0=A5:I2,I1=A5:O2");
+    const auto result = manager->UpdateFilter(LampId, "", "", "I0=A3:O2,O0=A5:I2,I1=A5:O2");
 
     // Assert
     TEST_ASSERT_EQUAL(UpdateFilterStatus::NoError, result.Status);
 
     const std::string file = ReadFile("Filter.ini");
-    TEST_ASSERT_TRUE(file.find("Id=Lamp bureau\nType=Light\nConnections=I0=A3:O2,O0=A5:I2,I1=A5:O2\n") != std::string::npos);
-    TEST_ASSERT_TRUE(file.find("Id=Wouter") != std::string::npos);
+    TEST_ASSERT_TRUE(Contains(file, "Id=0000000b\nName=Lamp bureau\nType=Light\nConnections=I0=A3:O2,O0=A5:I2,I1=A5:O2\n"));
+    TEST_ASSERT_TRUE(Contains(file, "Name=Wouter"));
 
     // The teleruptor input it used before is free again
     TEST_ASSERT_EQUAL(CreateFilterStatus::NoError, manager->CreateFilter("Other lamp", "Light", LampConnections).Status);
 }
 
-void UpdateFilter_ReRegistersTheFilterWithTheBridge()
+void UpdateFilter_RegistersTheReplacementUnderTheSameId()
 {
     // Act
-    manager->UpdateFilter("Lamp bureau", "", "", LampConnections);
+    manager->UpdateFilter(LampId, "", "", LampConnections);
 
     // Assert
-    TEST_ASSERT_EQUAL(1, bridge->Unregistered.size());
-    TEST_ASSERT_EQUAL_STRING("Lamp bureau", bridge->Unregistered[0].c_str());
+    TEST_ASSERT_EQUAL(0, bridge->Unregistered.size());
     TEST_ASSERT_EQUAL(3, bridge->Registered.size());
-    TEST_ASSERT_EQUAL_STRING("Lamp bureau", bridge->Registered[2].c_str());
+    TEST_ASSERT_EQUAL_STRING(LampId, bridge->Registered[2].c_str());
 }
 
-void UpdateFilter_Rename_MovesTheFilter()
+void UpdateFilter_Rename_KeepsTheId()
 {
     // Act
-    const auto result = manager->UpdateFilter("Lamp bureau", "Lamp keuken", "", LampConnections);
+    const auto result = manager->UpdateFilter(LampId, "Lamp keuken", "", LampConnections);
 
     // Assert
     TEST_ASSERT_EQUAL(UpdateFilterStatus::NoError, result.Status);
-    TEST_ASSERT_EQUAL_STRING("Lamp bureau", bridge->Unregistered[0].c_str());
-    TEST_ASSERT_EQUAL_STRING("Lamp keuken", bridge->Registered[2].c_str());
-
-    const std::string file = ReadFile("Filter.ini");
-    TEST_ASSERT_TRUE(file.find("Lamp bureau") == std::string::npos);
-    TEST_ASSERT_TRUE(file.find("Id=Lamp keuken\nType=Light\n") != std::string::npos);
-
-    TEST_ASSERT_EQUAL(RemoveFilterStatus::UnknownFilter, manager->RemoveFilter("Lamp bureau"));
-    TEST_ASSERT_EQUAL(RemoveFilterStatus::NoError, manager->RemoveFilter("Lamp keuken"));
+    TEST_ASSERT_EQUAL(0, bridge->Unregistered.size());
+    TEST_ASSERT_EQUAL_STRING(LampId, bridge->Registered.back().c_str());
+    TEST_ASSERT_EQUAL_STRING("Lamp keuken", RegisteredFilter(LampId)->GetName().c_str());
+    TEST_ASSERT_TRUE(Contains(ReadFile("Filter.ini"), "Id=0000000b\nName=Lamp keuken\nType=Light\n"));
 }
 
-void UpdateFilter_ChangeType_StoresTheNewType()
+void UpdateFilter_SameType_Succeeds()
+{
+    TEST_ASSERT_EQUAL(UpdateFilterStatus::NoError, manager->UpdateFilter(LampId, "", "Light", LampConnections).Status);
+}
+
+void UpdateFilter_OtherType_Fails()
 {
     // Act
-    const auto result = manager->UpdateFilter("Lamp bureau", "", "Switch", LampConnections);
+    const auto result = manager->UpdateFilter(LampId, "", "Switch", LampConnections);
 
     // Assert
-    TEST_ASSERT_EQUAL(UpdateFilterStatus::NoError, result.Status);
-    TEST_ASSERT_TRUE(ReadFile("Filter.ini").find("Id=Lamp bureau\nType=Switch\n") != std::string::npos);
+    TEST_ASSERT_EQUAL(UpdateFilterStatus::TypeMismatch, result.Status);
+    TEST_ASSERT_EQUAL(2, bridge->Registered.size());
+    TEST_ASSERT_EQUAL_STRING(Filters, ReadFile("Filter.ini").c_str());
+    TEST_ASSERT_EQUAL(CreateFilterStatus::PinConnectionFailed, manager->CreateFilter("Other lamp", "Light", LampConnections).Status);
+}
+
+void UpdateFilter_InvalidName_Fails()
+{
+    // Act
+    const auto result = manager->UpdateFilter(LampId, "Lamp\nbureau", "", LampConnections);
+
+    // Assert
+    TEST_ASSERT_EQUAL(UpdateFilterStatus::InvalidReplacement, result.Status);
+    TEST_ASSERT_EQUAL(CreateFilterStatus::InvalidName, result.Replacement.Status);
+    TEST_ASSERT_EQUAL_STRING(Filters, ReadFile("Filter.ini").c_str());
 }
 
 void UpdateFilter_Unknown_ReturnsUnknownFilter()
@@ -207,7 +271,7 @@ void UpdateFilter_Unknown_ReturnsUnknownFilter()
 void UpdateFilter_PinTakenByOtherFilter_KeepsTheExistingFilterConnected()
 {
     // Act
-    const auto result = manager->UpdateFilter("Lamp bureau", "", "", "I0=A3:O1,O0=A5:I0,I1=A5:O1");
+    const auto result = manager->UpdateFilter(LampId, "", "", "I0=A3:O1,O0=A5:I0,I1=A5:O1");
 
     // Assert
     TEST_ASSERT_EQUAL(UpdateFilterStatus::InvalidReplacement, result.Status);
@@ -219,29 +283,6 @@ void UpdateFilter_PinTakenByOtherFilter_KeepsTheExistingFilterConnected()
 
     // Its teleruptor input is still taken, so it was reconnected
     TEST_ASSERT_EQUAL(CreateFilterStatus::PinConnectionFailed, manager->CreateFilter("Other lamp", "Light", LampConnections).Status);
-}
-
-void UpdateFilter_RenameOntoOtherFilter_Fails()
-{
-    // Act
-    const auto result = manager->UpdateFilter("Lamp bureau", "Wouter", "", LampConnections);
-
-    // Assert
-    TEST_ASSERT_EQUAL(UpdateFilterStatus::InvalidReplacement, result.Status);
-    TEST_ASSERT_EQUAL(CreateFilterStatus::FilterAlreadyExists, result.Replacement.Status);
-    TEST_ASSERT_EQUAL_STRING(Filters, ReadFile("Filter.ini").c_str());
-    TEST_ASSERT_EQUAL(CreateFilterStatus::PinConnectionFailed, manager->CreateFilter("Other lamp", "Light", LampConnections).Status);
-}
-
-void UpdateFilter_UnknownType_Fails()
-{
-    // Act
-    const auto result = manager->UpdateFilter("Lamp bureau", "", "Toaster", LampConnections);
-
-    // Assert
-    TEST_ASSERT_EQUAL(UpdateFilterStatus::InvalidReplacement, result.Status);
-    TEST_ASSERT_EQUAL(CreateFilterStatus::UnknownFilterType, result.Replacement.Status);
-    TEST_ASSERT_EQUAL_STRING(Filters, ReadFile("Filter.ini").c_str());
 }
 
 void DescribeModules_WritesTheDescriptorOfEveryModule()
@@ -339,7 +380,7 @@ void CreateFilter_WithSettings_StoresThem()
 
     // Assert
     TEST_ASSERT_EQUAL(CreateFilterStatus::NoError, result.Status);
-    TEST_ASSERT_TRUE(ReadFile("Filter.ini").find("Id=Heating\nType=HeatingSource\nConnections=I0=A5:O2,O0=A5:I2\nSettings=StartDelay:60,PumpOverrun:300\n") != std::string::npos);
+    TEST_ASSERT_TRUE(Contains(ReadFile("Filter.ini"), "Name=Heating\nType=HeatingSource\nConnections=I0=A5:O2,O0=A5:I2\nSettings=StartDelay:60,PumpOverrun:300\n"));
 }
 
 void CreateFilter_InvalidSettings_Fails()
@@ -357,37 +398,37 @@ void CreateFilter_InvalidSettings_Fails()
 void UpdateFilter_WithoutSettings_KeepsThem()
 {
     // Arrange
-    manager->CreateFilter("Heating", "HeatingSource", HeatingConnections, "StartDelay:60");
+    const auto heating = manager->CreateFilter("Heating", "HeatingSource", HeatingConnections, "StartDelay:60");
 
     // Act
-    const auto result = manager->UpdateFilter("Heating", "", "", "I0=A5:O3,O0=A5:I3");
+    const auto result = manager->UpdateFilter(heating.Id, "", "", "I0=A5:O3,O0=A5:I3");
 
     // Assert
     TEST_ASSERT_EQUAL(UpdateFilterStatus::NoError, result.Status);
-    TEST_ASSERT_TRUE(ReadFile("Filter.ini").find("Connections=I0=A5:O3,O0=A5:I3\nSettings=StartDelay:60,PumpOverrun:300\n") != std::string::npos);
+    TEST_ASSERT_TRUE(Contains(ReadFile("Filter.ini"), "Connections=I0=A5:O3,O0=A5:I3\nSettings=StartDelay:60,PumpOverrun:300\n"));
 }
 
 void UpdateFilter_WithSettings_StartsFromTheDefaults()
 {
     // Arrange
-    manager->CreateFilter("Heating", "HeatingSource", HeatingConnections, "StartDelay:60");
+    const auto heating = manager->CreateFilter("Heating", "HeatingSource", HeatingConnections, "StartDelay:60");
 
     // Act
-    const auto result = manager->UpdateFilter("Heating", "", "", HeatingConnections, "PumpOverrun:30");
+    const auto result = manager->UpdateFilter(heating.Id, "", "", HeatingConnections, "PumpOverrun:30");
 
     // Assert
     TEST_ASSERT_EQUAL(UpdateFilterStatus::NoError, result.Status);
-    TEST_ASSERT_TRUE(ReadFile("Filter.ini").find("Settings=StartDelay:120,PumpOverrun:30\n") != std::string::npos);
+    TEST_ASSERT_TRUE(Contains(ReadFile("Filter.ini"), "Settings=StartDelay:120,PumpOverrun:30\n"));
 }
 
 void UpdateFilter_InvalidSettings_KeepsTheFilterAsItWas()
 {
     // Arrange
-    manager->CreateFilter("Heating", "HeatingSource", HeatingConnections, "StartDelay:60");
+    const auto heating = manager->CreateFilter("Heating", "HeatingSource", HeatingConnections, "StartDelay:60");
     const std::string before = ReadFile("Filter.ini");
 
     // Act
-    const auto result = manager->UpdateFilter("Heating", "", "", HeatingConnections, "StartDelay:5000");
+    const auto result = manager->UpdateFilter(heating.Id, "", "", HeatingConnections, "StartDelay:5000");
 
     // Assert
     TEST_ASSERT_EQUAL(UpdateFilterStatus::InvalidReplacement, result.Status);
@@ -398,39 +439,33 @@ void UpdateFilter_InvalidSettings_KeepsTheFilterAsItWas()
 void Start_InvalidSettingsInTheFile_FallsBackToTheDefaults()
 {
     // Arrange
-    storage->WriteFile("Filter.ini", "[Filter]\nId=Heating\nType=HeatingSource\nConnections=I0=A5:O2,O0=A5:I2\nSettings=StartDelay:soon\n");
+    storage->WriteFile("Filter.ini", "[Filter]\nId=0000000c\nName=Heating\nType=HeatingSource\nConnections=I0=A5:O2,O0=A5:I2\nSettings=StartDelay:soon\n");
 
     // Act
     Manager restarted(*storage, *bridge);
     restarted.Start();
 
     // Assert
-    TEST_ASSERT_EQUAL(RemoveFilterStatus::NoError, restarted.RemoveFilter("Heating"));
+    TEST_ASSERT_EQUAL(RemoveFilterStatus::NoError, restarted.RemoveFilter("0000000c"));
 }
 
 constexpr char RoomConnections[] = "I1=A3:O2,O0=A5:I3";
 
 std::shared_ptr<ClimateFilter> RegisteredClimate(std::string_view id)
 {
-    for (auto it = bridge->Filters.rbegin(); it != bridge->Filters.rend(); ++it)
-    {
-        if (const auto filter = it->lock(); filter && filter->GetId() == id)
-            return std::static_pointer_cast<ClimateFilter>(filter);
-    }
-
-    return nullptr;
+    return std::static_pointer_cast<ClimateFilter>(RegisteredFilter(id));
 }
 
-bool Exists(std::string_view fileName)
+bool StateExists(std::string_view id)
 {
-    return storage->ReadFileInChunks(fileName, [](const char*, size_t) { return true; });
+    return storage->ReadFileInChunks("State_" + std::string(id) + ".ini", [](const char*, size_t) { return true; });
 }
 
 void Start_RestoresTheClimateState()
 {
     // Arrange
-    manager->CreateFilter("Room", "Climate", RoomConnections);
-    RegisteredClimate("Room")->SetMode(ClimateMode::Off);
+    const auto room = manager->CreateFilter("Room", "Climate", RoomConnections);
+    RegisteredClimate(room.Id)->SetMode(ClimateMode::Off);
     manager.reset();
 
     // Act
@@ -438,109 +473,47 @@ void Start_RestoresTheClimateState()
     restarted.Start();
 
     // Assert
-    TEST_ASSERT_EQUAL(ClimateMode::Off, RegisteredClimate("Room")->GetMode());
+    TEST_ASSERT_EQUAL(ClimateMode::Off, RegisteredClimate(room.Id)->GetMode());
 }
 
 void UpdateFilter_KeepsTheClimateState()
 {
     // Arrange
-    manager->CreateFilter("Room", "Climate", RoomConnections);
-    RegisteredClimate("Room")->SetPreset(ClimatePreset::Night);
+    const auto room = manager->CreateFilter("Room", "Climate", RoomConnections);
+    RegisteredClimate(room.Id)->SetPreset(ClimatePreset::Night);
 
     // Act
-    const auto result = manager->UpdateFilter("Room", "", "", RoomConnections, "NightTemperature:16");
+    const auto result = manager->UpdateFilter(room.Id, "Bedroom", "", RoomConnections, "NightTemperature:16");
 
     // Assert
     TEST_ASSERT_EQUAL(UpdateFilterStatus::NoError, result.Status);
-    TEST_ASSERT_EQUAL(ClimatePreset::Night, RegisteredClimate("Room")->GetPreset());
-}
-
-void UpdateFilter_Rename_MovesTheClimateState()
-{
-    // Arrange
-    manager->CreateFilter("Room", "Climate", RoomConnections);
-    RegisteredClimate("Room")->SetPreset(ClimatePreset::Night);
-
-    // Act
-    const auto result = manager->UpdateFilter("Room", "Bedroom", "", RoomConnections);
-
-    // Assert
-    TEST_ASSERT_EQUAL(UpdateFilterStatus::NoError, result.Status);
-    TEST_ASSERT_EQUAL(ClimatePreset::Night, RegisteredClimate("Bedroom")->GetPreset());
-    TEST_ASSERT_FALSE(Exists("State_room.ini"));
-    TEST_ASSERT_TRUE(Exists("State_bedroom.ini"));
-}
-
-void UpdateFilter_FailedRename_KeepsTheClimateState()
-{
-    // Arrange
-    manager->CreateFilter("Room", "Climate", RoomConnections);
-    RegisteredClimate("Room")->SetPreset(ClimatePreset::Night);
-
-    // Act
-    const auto result = manager->UpdateFilter("Room", "Bedroom", "", "I1=A3:O2,O0=A9:I3");
-
-    // Assert
-    TEST_ASSERT_EQUAL(UpdateFilterStatus::InvalidReplacement, result.Status);
-    TEST_ASSERT_TRUE(Exists("State_room.ini"));
-    TEST_ASSERT_FALSE(Exists("State_bedroom.ini"));
-}
-
-void UpdateFilter_RenameOntoAnotherClimate_LeavesItsState()
-{
-    // Arrange
-    manager->CreateFilter("Room", "Climate", RoomConnections);
-    manager->CreateFilter("Bedroom", "Climate", "I1=A3:O3,O0=A5:I4");
-    RegisteredClimate("Room")->SetPreset(ClimatePreset::Night);
-    RegisteredClimate("Bedroom")->SetMode(ClimateMode::Off);
-
-    // Act
-    const auto result = manager->UpdateFilter("Room", "Bedroom", "", RoomConnections);
-
-    // Assert
-    TEST_ASSERT_NOT_EQUAL(UpdateFilterStatus::NoError, result.Status);
-    TEST_ASSERT_TRUE(ReadFile("State_bedroom.ini").find("Mode=Off") != std::string::npos);
-    TEST_ASSERT_TRUE(ReadFile("State_room.ini").find("Preset=Night") != std::string::npos);
-}
-
-void UpdateFilter_ChangeType_RemovesTheClimateState()
-{
-    // Arrange
-    manager->CreateFilter("Room", "Climate", RoomConnections);
-    RegisteredClimate("Room")->SetPreset(ClimatePreset::Night);
-
-    // Act
-    const auto result = manager->UpdateFilter("Room", "", "DigitalPassthrough", "I0=A3:O2,O0=A5:I3");
-
-    // Assert
-    TEST_ASSERT_EQUAL(UpdateFilterStatus::NoError, result.Status);
-    TEST_ASSERT_FALSE(Exists("State_room.ini"));
+    TEST_ASSERT_EQUAL(ClimatePreset::Night, RegisteredClimate(room.Id)->GetPreset());
 }
 
 void RemoveFilter_RemovesTheClimateState()
 {
     // Arrange
-    manager->CreateFilter("Room", "Climate", RoomConnections);
-    RegisteredClimate("Room")->SetPreset(ClimatePreset::Night);
+    const auto room = manager->CreateFilter("Room", "Climate", RoomConnections);
+    RegisteredClimate(room.Id)->SetPreset(ClimatePreset::Night);
 
     // Act
-    manager->RemoveFilter("Room");
+    manager->RemoveFilter(room.Id);
 
     // Assert
-    TEST_ASSERT_FALSE(Exists("State_room.ini"));
+    TEST_ASSERT_FALSE(StateExists(room.Id));
 }
 
 void ForgetModule_RemovesTheClimateState()
 {
     // Arrange
-    manager->CreateFilter("Room", "Climate", RoomConnections);
-    RegisteredClimate("Room")->SetPreset(ClimatePreset::Night);
+    const auto room = manager->CreateFilter("Room", "Climate", RoomConnections);
+    RegisteredClimate(room.Id)->SetPreset(ClimatePreset::Night);
 
     // Act
     manager->ForgetModule(5);
 
     // Assert
-    TEST_ASSERT_FALSE(Exists("State_room.ini"));
+    TEST_ASSERT_FALSE(StateExists(room.Id));
 }
 
 int main(int argc, char** argv)
@@ -549,10 +522,6 @@ int main(int argc, char** argv)
 
     RUN_TEST(Start_RestoresTheClimateState);
     RUN_TEST(UpdateFilter_KeepsTheClimateState);
-    RUN_TEST(UpdateFilter_Rename_MovesTheClimateState);
-    RUN_TEST(UpdateFilter_FailedRename_KeepsTheClimateState);
-    RUN_TEST(UpdateFilter_RenameOntoAnotherClimate_LeavesItsState);
-    RUN_TEST(UpdateFilter_ChangeType_RemovesTheClimateState);
     RUN_TEST(RemoveFilter_RemovesTheClimateState);
     RUN_TEST(ForgetModule_RemovesTheClimateState);
 
@@ -568,18 +537,22 @@ int main(int argc, char** argv)
 
     RUN_TEST(UpdateFilter_SameConnections_TakesOverItsOwnPins);
     RUN_TEST(UpdateFilter_NewConnections_RewritesFileAndFreesOldPins);
-    RUN_TEST(UpdateFilter_ReRegistersTheFilterWithTheBridge);
-    RUN_TEST(UpdateFilter_Rename_MovesTheFilter);
-    RUN_TEST(UpdateFilter_ChangeType_StoresTheNewType);
+    RUN_TEST(UpdateFilter_RegistersTheReplacementUnderTheSameId);
+    RUN_TEST(UpdateFilter_Rename_KeepsTheId);
+    RUN_TEST(UpdateFilter_SameType_Succeeds);
+    RUN_TEST(UpdateFilter_OtherType_Fails);
+    RUN_TEST(UpdateFilter_InvalidName_Fails);
     RUN_TEST(UpdateFilter_Unknown_ReturnsUnknownFilter);
     RUN_TEST(UpdateFilter_PinTakenByOtherFilter_KeepsTheExistingFilterConnected);
-    RUN_TEST(UpdateFilter_RenameOntoOtherFilter_Fails);
-    RUN_TEST(UpdateFilter_UnknownType_Fails);
     RUN_TEST(DescribeModules_WritesTheDescriptorOfEveryModule);
     RUN_TEST(DescribeModules_SendsEachModuleAsItsOwnChunk);
     RUN_TEST(DescribeModules_SendFails_StopsAndReturnsFalse);
 
     RUN_TEST(Start_LoadsAndRegistersFilters);
+    RUN_TEST(Start_LoadsTheNames);
+    RUN_TEST(CreateFilter_GeneratesAnId);
+    RUN_TEST(CreateFilter_SameNameAsAnother_GetsItsOwnId);
+    RUN_TEST(CreateFilter_InvalidName_Fails);
     RUN_TEST(RemoveFilter_RemovesItFromFileAndBridge);
     RUN_TEST(RemoveFilter_DisconnectsItsModulePins);
     RUN_TEST(CreateFilter_OnPinsInUse_Fails);

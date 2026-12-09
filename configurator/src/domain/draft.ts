@@ -8,6 +8,7 @@ import {
   sameMapping,
   samePin,
   type FilterConfig,
+  type FilterDefinition,
   type FilterTypeDef,
   type Mapping,
   type ModuleInfo,
@@ -16,14 +17,13 @@ import {
   type Settings,
 } from '../api/model';
 
-/** originalId: the id of the filter on the controller this one started from */
 export interface DraftFilter {
   key: string;
-  id: string;
+  name: string;
   type: string;
   connections: Mapping[];
   settings: Settings;
-  originalId?: string;
+  deviceId?: string;
 }
 
 let nextKey = 1;
@@ -32,10 +32,11 @@ export const newKey = (): string => `k${Date.now().toString(36)}${(nextKey++).to
 export function draftFromDevice(filters: FilterConfig[]): DraftFilter[] {
   return filters.map((filter) => ({
     key: newKey(),
-    ...filter,
+    name: filter.name,
+    type: filter.type,
     connections: [...filter.connections],
     settings: { ...filter.settings },
-    originalId: filter.id,
+    deviceId: filter.id,
   }));
 }
 
@@ -163,7 +164,6 @@ export function changeType(filter: DraftFilter, newType: FilterTypeDef, oldType:
   return { filter: { ...filter, type: newType.type, connections, settings: defaultSettings(newType) }, dropped: filter.connections.length - connections.length };
 }
 
-// The controller stores every setting, defaults included
 export const defaultSettings = (type: FilterTypeDef | undefined): Settings =>
   Object.fromEntries((type?.settings ?? []).map((s) => [s.name, s.default]));
 
@@ -186,14 +186,14 @@ export function parseEdgeId(id: string): { filterKey: string; mapping: Mapping }
   return { filterKey: id.slice(0, separator), mapping: { local, address: Number(match[2]), remote } };
 }
 
-const ID_PATTERN = /^[^\r\n\t[\];=]+$/;
+const NAME_PATTERN = /^[^\r\n\t[\];=]+$/;
 
-export function validateId(id: string): string | null {
-  const trimmed = id.trim();
+export function validateName(name: string): string | null {
+  const trimmed = name.trim();
   if (trimmed === '') return 'Give the filter a name';
-  if (trimmed !== id) return 'No leading or trailing spaces';
+  if (trimmed !== name) return 'No leading or trailing spaces';
   if (trimmed.length > 48) return 'At most 48 characters';
-  if (!ID_PATTERN.test(trimmed)) return 'Avoid [ ] ; = and line breaks';
+  if (!NAME_PATTERN.test(trimmed)) return 'Avoid [ ] ; = and line breaks';
   return null;
 }
 
@@ -201,13 +201,13 @@ export function validateDraft(context: GraphContext): Map<string, string[]> {
   const problems = new Map<string, string[]>();
   const add = (key: string, problem: string) => problems.set(key, [...(problems.get(key) ?? []), problem]);
 
-  const idCounts = new Map<string, number>();
-  for (const filter of context.draft) idCounts.set(filter.id, (idCounts.get(filter.id) ?? 0) + 1);
+  const nameCounts = new Map<string, number>();
+  for (const filter of context.draft) nameCounts.set(filter.name, (nameCounts.get(filter.name) ?? 0) + 1);
 
   for (const filter of context.draft) {
-    const idProblem = validateId(filter.id);
-    if (idProblem) add(filter.key, idProblem);
-    if ((idCounts.get(filter.id) ?? 0) > 1) add(filter.key, `Another filter is also named "${filter.id}"`);
+    const nameProblem = validateName(filter.name);
+    if (nameProblem) add(filter.key, nameProblem);
+    if ((nameCounts.get(filter.name) ?? 0) > 1) add(filter.key, `Another filter is also named "${filter.name}"`);
 
     const type = context.filterTypes.find((t) => t.type === filter.type);
     if (!type) add(filter.key, `The controller does not know the ${filter.type} filter type`);
@@ -240,8 +240,7 @@ const connectionSet = (mappings: Mapping[]) => new Set(mappings.map(formatMappin
 
 export function describeUpdate(original: FilterConfig, filter: DraftFilter): string[] {
   const details: string[] = [];
-  if (original.id !== filter.id) details.push(`renamed from "${original.id}"`);
-  if (original.type !== filter.type) details.push(`${original.type} → ${filter.type}`);
+  if (original.name !== filter.name) details.push(`renamed from "${original.name}"`);
 
   const before = connectionSet(original.connections);
   const after = connectionSet(filter.connections);
@@ -259,8 +258,8 @@ export function computeChanges(device: FilterConfig[], draft: DraftFilter[]): Fi
   const kept = new Set<string>();
 
   for (const filter of draft) {
-    const original = filter.originalId !== undefined ? byId.get(filter.originalId) : undefined;
-    if (!original) {
+    const original = filter.deviceId !== undefined ? byId.get(filter.deviceId) : undefined;
+    if (!original || original.type !== filter.type) {
       changes.push({ kind: 'create', filter });
       continue;
     }
@@ -278,12 +277,12 @@ export function computeChanges(device: FilterConfig[], draft: DraftFilter[]): Fi
 }
 
 export function isMappingApplied(device: FilterConfig[], filter: DraftFilter, mapping: Mapping): boolean {
-  const original = filter.originalId !== undefined ? device.find((f) => f.id === filter.originalId) : undefined;
+  const original = filter.deviceId !== undefined ? device.find((f) => f.id === filter.deviceId) : undefined;
   return original !== undefined && original.connections.some((m) => sameMapping(m, mapping));
 }
 
-export const toFilterConfig = (filter: DraftFilter): FilterConfig => ({
-  id: filter.id,
+export const toFilterDefinition = (filter: DraftFilter): FilterDefinition => ({
+  name: filter.name,
   type: filter.type,
   connections: filter.connections,
   settings: filter.settings,
@@ -362,10 +361,10 @@ export function computeModuleChanges(modules: ModuleInfo[], names: PinNameDraft)
 
 export type Change = ModuleChange | FilterChange;
 
-export function suggestId(type: string, draft: DraftFilter[]): string {
-  const taken = new Set(draft.map((f) => f.id));
+export function suggestName(type: string, draft: DraftFilter[]): string {
+  const taken = new Set(draft.map((f) => f.name));
   for (let n = 1; ; n++) {
-    const id = `${type} ${n}`;
-    if (!taken.has(id)) return id;
+    const name = `${type} ${n}`;
+    if (!taken.has(name)) return name;
   }
 }

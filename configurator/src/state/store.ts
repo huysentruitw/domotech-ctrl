@@ -19,8 +19,8 @@ import {
   prunePinNames,
   resolveConnection,
   setPinName,
-  suggestId,
-  toFilterConfig,
+  suggestName,
+  toFilterDefinition,
   validateDraft,
   validatePinName,
   type Change,
@@ -97,7 +97,7 @@ interface Actions {
   explainRejectedConnection(connection: ConnectionRequest): void;
 
   addFilter(type: string, position: XY): void;
-  renameFilter(key: string, id: string): void;
+  renameFilter(key: string, name: string): void;
   changeFilterType(key: string, type: string): void;
   removeFilter(key: string): void;
   removeMapping(key: string, mapping: Mapping): void;
@@ -158,7 +158,7 @@ function buildNodes(previous: AppNode[], modules: ModuleInfo[], draft: DraftFilt
       ...existing,
       id,
       type: 'filter',
-      position: existing?.position ?? saved[`filter:${filter.id}`] ?? fallback(id),
+      position: existing?.position ?? saved[`filter:${filter.deviceId}`] ?? fallback(id),
       data: { key: filter.key },
       deletable: true,
     } as FilterNode;
@@ -169,14 +169,15 @@ function buildNodes(previous: AppNode[], modules: ModuleInfo[], draft: DraftFilt
 
 /** Relinks filters that were created but whose response got lost */
 function reconcile(draft: DraftFilter[], device: FilterConfig[]): DraftFilter[] {
-  const linked = new Set(draft.map((f) => f.originalId).filter((id): id is string => id !== undefined));
+  const linked = new Set(draft.map((f) => f.deviceId).filter((id): id is string => id !== undefined));
   return draft.map((filter) => {
-    if (filter.originalId !== undefined && device.some((d) => d.id === filter.originalId)) return filter;
-    if (!linked.has(filter.id) && device.some((d) => d.id === filter.id)) {
-      linked.add(filter.id);
-      return { ...filter, originalId: filter.id };
+    if (filter.deviceId !== undefined && device.some((d) => d.id === filter.deviceId)) return filter;
+    const created = device.find((d) => !linked.has(d.id) && d.name === filter.name && d.type === filter.type);
+    if (created) {
+      linked.add(created.id);
+      return { ...filter, deviceId: created.id };
     }
-    return filter.originalId !== undefined ? { ...filter, originalId: undefined } : filter;
+    return filter.deviceId !== undefined ? { ...filter, deviceId: undefined } : filter;
   });
 }
 
@@ -193,7 +194,7 @@ export const useStore = create<Store>()((set, get) => {
       if (ref?.kind === 'module') layout[`module:${ref.address}`] = node.position;
       if (ref?.kind === 'filter') {
         const filter = draft.find((f) => f.key === ref.key);
-        if (filter) layout[`filter:${filter.id}`] = node.position;
+        if (filter?.deviceId) layout[`filter:${filter.deviceId}`] = node.position;
       }
     }
     saveLayout(host, layout);
@@ -357,7 +358,7 @@ export const useStore = create<Store>()((set, get) => {
     addFilter(type, position) {
       const { draft, nodes, filterTypes } = get();
       const settings = defaultSettings(filterTypes.find((t) => t.type === type));
-      const filter: DraftFilter = { key: newKey(), id: suggestId(type, draft), type, connections: [], settings };
+      const filter: DraftFilter = { key: newKey(), name: suggestName(type, draft), type, connections: [], settings };
       const node: FilterNode = { id: filterNodeId(filter.key), type: 'filter', position, data: { key: filter.key }, deletable: true, selected: true };
       set({
         draft: [...draft, filter],
@@ -365,17 +366,8 @@ export const useStore = create<Store>()((set, get) => {
       });
     },
 
-    renameFilter(key, id) {
-      const { draft, host } = get();
-      const filter = draft.find((f) => f.key === key);
-      if (!filter || filter.id === id) return;
-
-      const layout = loadLayout(host);
-      if (layout[`filter:${filter.id}`]) {
-        layout[`filter:${id}`] = layout[`filter:${filter.id}`];
-        saveLayout(host, layout);
-      }
-      setDraft(draft.map((f) => (f.key === key ? { ...f, id } : f)));
+    renameFilter(key, name) {
+      setDraft(get().draft.map((f) => (f.key === key ? { ...f, name } : f)));
     },
 
     changeFilterType(key, type) {
@@ -441,15 +433,15 @@ export const useStore = create<Store>()((set, get) => {
       const device = client();
       const total = pending.length;
       const errors: Record<string, string> = {};
-      const markApplied = (key: string, id: string) =>
-        set({ draft: get().draft.map((f) => (f.key === key ? { ...f, originalId: id } : f)) });
+      const markCreated = (key: string, deviceId: string) =>
+        set({ draft: get().draft.map((f) => (f.key === key ? { ...f, deviceId } : f)) });
 
       const describe = (change: Change): string => {
         switch (change.kind) {
           case 'module': return `Naming pins of A${change.address}`;
-          case 'remove': return `Removing ${change.original.id}`;
-          case 'create': return `Creating ${change.filter.id}`;
-          case 'update': return `Updating ${change.filter.id}`;
+          case 'remove': return `Removing ${change.original.name}`;
+          case 'create': return `Creating ${change.filter.name}`;
+          case 'update': return `Updating ${change.filter.name}`;
         }
       };
 
@@ -462,12 +454,10 @@ export const useStore = create<Store>()((set, get) => {
             await device.removeFilter(change.original.id);
             break;
           case 'update':
-            await device.updateFilter(change.original.id, toFilterConfig(change.filter));
-            markApplied(change.filter.key, change.filter.id);
+            await device.updateFilter(change.original.id, toFilterDefinition(change.filter));
             break;
           case 'create':
-            await device.createFilter(toFilterConfig(change.filter));
-            markApplied(change.filter.key, change.filter.id);
+            markCreated(change.filter.key, await device.createFilter(toFilterDefinition(change.filter)));
             break;
         }
       };
@@ -498,6 +488,7 @@ export const useStore = create<Store>()((set, get) => {
       set({ busy: null, applyProgress: undefined });
       await get().load({ keepDraft: true });
       set({ applyErrors: errors });
+      persistLayout();
 
       if (pending.length === 0) get().toast('success', `Applied ${total} change${total === 1 ? '' : 's'}`);
       else get().toast('error', `${pending.length} of ${total} change${total === 1 ? '' : 's'} failed; see the changes list`);
@@ -517,7 +508,7 @@ export const useStore = create<Store>()((set, get) => {
         title: `Forget module A${address}?`,
         body:
           connected.length > 0
-            ? `The controller also removes the ${connected.length} filter${connected.length === 1 ? '' : 's'} wired to it: ${connected.map((f) => f.id).join(', ')}. Unapplied changes are discarded.`
+            ? `The controller also removes the ${connected.length} filter${connected.length === 1 ? '' : 's'} wired to it: ${connected.map((f) => f.name).join(', ')}. Unapplied changes are discarded.`
             : 'The module disappears from the configuration until it is detected again. Unapplied changes are discarded.',
         confirmLabel: 'Forget module',
         danger: true,

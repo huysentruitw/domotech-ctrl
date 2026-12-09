@@ -2,7 +2,7 @@ import { Trash2, Unplug, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { formatMapping, isValidSetting, pinKey, type Mapping, type SettingDef } from '../api/model';
-import { findPin, parseNodeId, validateId, type DraftFilter } from '../domain/draft';
+import { findPin, parseNodeId, validateName, type DraftFilter } from '../domain/draft';
 import { orderModulePins } from '../domain/layout';
 import { useStore } from '../state/store';
 import { useFilterStatus, useModule, useProblems } from './hooks';
@@ -12,13 +12,13 @@ import { filterIcon, moduleIcon } from './nodes';
 
 function NameField({ filter }: { filter: DraftFilter }) {
   const renameFilter = useStore((s) => s.renameFilter);
-  const [value, setValue] = useState(filter.id);
-  useEffect(() => setValue(filter.id), [filter.id, filter.key]);
+  const [value, setValue] = useState(filter.name);
+  useEffect(() => setValue(filter.name), [filter.name, filter.key]);
 
-  const problem = validateId(value);
+  const problem = validateName(value);
   const commit = () => {
     if (!problem) renameFilter(filter.key, value);
-    else setValue(filter.id);
+    else setValue(filter.name);
   };
 
   return (
@@ -30,11 +30,11 @@ function NameField({ filter }: { filter: DraftFilter }) {
         onBlur={commit}
         onKeyDown={(event) => {
           if (event.key === 'Enter') (event.target as HTMLInputElement).blur();
-          if (event.key === 'Escape') setValue(filter.id);
+          if (event.key === 'Escape') setValue(filter.name);
         }}
         spellCheck={false}
       />
-      {problem && value !== filter.id && <span className="field-error">{problem}</span>}
+      {problem && value !== filter.name && <span className="field-error">{problem}</span>}
       <span className="field-hint">Also the device name in Home Assistant.</span>
     </label>
   );
@@ -119,7 +119,7 @@ function FilterInspector({ filter }: { filter: DraftFilter }) {
       <div className={`inspector-heading ft-${filter.type}`}>
         <span className="node-icon"><Icon size={16} /></span>
         <div>
-          <div className="inspector-title">{filter.id}</div>
+          <div className="inspector-title">{filter.name}</div>
           <div className="inspector-subtitle">
             {filterTypeLabel(filter.type)} filter · {status === 'applied' ? 'on the controller' : status === 'new' ? 'not applied yet' : 'edited'}
           </div>
@@ -210,7 +210,7 @@ function ModuleInspector({ address }: { address: number }) {
           {orderModulePins(module).map((pin) => {
             const users = draft.filter((f) => f.connections.some((m) => m.address === address && m.remote.direction === pin.direction && m.remote.index === pin.index));
             return (
-              <li key={pinKey(pin)} title={users.length > 0 ? `Wired to ${users.map((f) => f.id).join(', ')}` : 'Not wired'}>
+              <li key={pinKey(pin)} title={users.length > 0 ? `Wired to ${users.map((f) => f.name).join(', ')}` : 'Not wired'}>
                 <span className={`type-dot ${valueTypeClass(pin.valueType)}${users.length > 0 ? '' : ' hollow'}`} />
                 <span className="pin-key">{pinKey(pin)}</span>
                 <PinNameField address={address} moduleType={module.type} pin={pin} />
@@ -222,7 +222,7 @@ function ModuleInspector({ address }: { address: number }) {
 
       <div className="field">
         <span className="field-label">Used by</span>
-        <p className="hint">{wiredFilters.length > 0 ? wiredFilters.map((f) => f.id).join(', ') : 'No filter uses this module yet.'}</p>
+        <p className="hint">{wiredFilters.length > 0 ? wiredFilters.map((f) => f.name).join(', ') : 'No filter uses this module yet.'}</p>
       </div>
 
       <button className="button danger block" onClick={() => forgetModule(address)} disabled={!!busy}>

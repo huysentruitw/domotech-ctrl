@@ -18,6 +18,9 @@ public:
 
     FilterType GetType() const noexcept;
 
+    const std::string& GetName() const noexcept { return m_name; }
+    void SetName(std::string_view name) noexcept { m_name = name; }
+
     void WriteDescriptor(IniWriter& iniWriter) const noexcept;
     void WriteConfig(IniWriter& iniWriter) const noexcept;
 
@@ -34,6 +37,7 @@ protected:
 
 private:
     const FilterType m_type;
+    std::string m_name;
     std::span<const SettingDescriptor> m_settingDescriptors;
     std::vector<float> m_settingValues;
 };

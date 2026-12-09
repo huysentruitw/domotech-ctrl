@@ -22,6 +22,7 @@ bool ClimateDevice::BuildDiscoveryPayload(char* buffer, size_t bufferLength) con
 {
     const int length = (int)GetId().length();
     const char* id = GetId().data();
+    const std::string_view name = GetJsonName();
 
     int required = snprintf(buffer, bufferLength,
         "{"
@@ -45,7 +46,7 @@ bool ClimateDevice::BuildDiscoveryPayload(char* buffer, size_t bufferLength) con
         "\"optimistic\": false,"
         "\"retain\": false"
         "}",
-        length, id, length, id, length, id, length, id, length, id,
+        length, id, (int)name.length(), name.data(), length, id, length, id, length, id,
         length, id, length, id, length, id, length, id, length, id,
         ClimateFilter::MinTemperature, ClimateFilter::MaxTemperature);
 

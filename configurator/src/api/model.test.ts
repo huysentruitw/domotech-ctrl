@@ -7,7 +7,6 @@ import {
   formatSettings,
   isValidSetting,
   parseConnections,
-  parseCreatedFilters,
   parseDetectedModules,
   parseDeviceInfo,
   parseFiltersFile,
@@ -156,18 +155,18 @@ describe('module pin names', () => {
 describe('filters file', () => {
   it('skips sections the firmware would skip', () => {
     const filters = parseFiltersFile(
-      '[Filter]\nId=Wouter\nType=Switch\nConnections=I0=A3:O0\n\n[Filter]\nId=NoConnections\nType=Light\nConnections=\n\n[Filter]\nType=Light\nConnections=I0=A3:O1\n',
+      '[Filter]\nId=0000000a\nName=Wouter\nType=Switch\nConnections=I0=A3:O0\n\n[Filter]\nId=0000000b\nName=No connections\nType=Light\nConnections=\n\n[Filter]\nName=No id\nType=Light\nConnections=I0=A3:O1\n',
     );
-    expect(filters.map((f) => f.id)).toEqual(['Wouter']);
+    expect(filters.map((f) => [f.id, f.name])).toEqual([['0000000a', 'Wouter']]);
   });
 
-  it('serializes a filter for the create and update endpoints', () => {
-    const [filter] = parseFiltersFile('[Filter]\nId=Lamp bureau\nType=Light\nConnections=I0=A3:O1,O0=A5:I1\n');
-    expect(writeIni([filterToIni(filter)])).toBe('[Filter]\nId=Lamp bureau\nType=Light\nConnections=I0=A3:O1,O0=A5:I1\n');
+  it('serializes a filter for the create and update endpoints, without its id', () => {
+    const [filter] = parseFiltersFile('[Filter]\nId=0000000b\nName=Lamp bureau\nType=Light\nConnections=I0=A3:O1,O0=A5:I1\n');
+    expect(writeIni([filterToIni(filter)])).toBe('[Filter]\nName=Lamp bureau\nType=Light\nConnections=I0=A3:O1,O0=A5:I1\n');
   });
 
   it('reads and writes settings', () => {
-    const [filter] = parseFiltersFile('[Filter]\nId=Heating\nType=HeatingSource\nConnections=I0=A5:O0\nSettings=StartDelay:60,PumpOverrun:300\n');
+    const [filter] = parseFiltersFile('[Filter]\nId=0000000c\nName=Heating\nType=HeatingSource\nConnections=I0=A5:O0\nSettings=StartDelay:60,PumpOverrun:300\n');
     expect(filter.settings).toEqual({ StartDelay: 60, PumpOverrun: 300 });
     expect(writeIni([filterToIni(filter)])).toContain('Settings=StartDelay:60,PumpOverrun:300\n');
   });
@@ -202,7 +201,5 @@ describe('device info', () => {
 describe('operation results', () => {
   it('reads the counts', () => {
     expect(parseDetectedModules('Found 3 new module(s)')).toBe(3);
-    expect(parseCreatedFilters('Created 0 filter(s)')).toBe(0);
-    expect(parseCreatedFilters('???')).toBeNull();
   });
 });

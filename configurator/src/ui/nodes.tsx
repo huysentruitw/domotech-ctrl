@@ -55,7 +55,7 @@ export function ModuleNodeView({ id, data, selected }: NodeProps<ModuleNode>) {
       for (const mapping of filter.connections) {
         if (mapping.address !== data.address) continue;
         const key = pinKey(mapping.remote);
-        map.set(key, [...(map.get(key) ?? []), filter.id]);
+        map.set(key, [...(map.get(key) ?? []), filter.name]);
       }
     }
     return map;
@@ -134,7 +134,7 @@ export function FilterNodeView({ data, selected }: NodeProps<FilterNode>) {
     <div className={`node filter-node ft-${filter.type}${selected ? ' selected' : ''}${warning ? ' has-problem' : ''}`} style={{ width: NODE_WIDTH }}>
       <header className="node-header">
         <span className="node-icon"><Icon size={15} /></span>
-        <span className="node-title" title={filter.id}>{filter.id}</span>
+        <span className="node-title" title={filter.name}>{filter.name}</span>
         {status !== 'applied' && <span className={`status-chip ${status}`}>{status === 'new' ? 'new' : 'edited'}</span>}
       </header>
       <div className="filter-type-line">{filterTypeLabel(filter.type)}</div>

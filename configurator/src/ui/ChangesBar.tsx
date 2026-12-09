@@ -64,9 +64,9 @@ export function ChangesBar() {
                       {change.renames.map((r) => `${pinKey(r.pin)} ${r.to ? `“${r.to}”` : 'unnamed'}`).join(', ')}
                     </>
                   )}
-                  {change.kind === 'create' && <>Create <b>{change.filter.id}</b> ({filterTypeLabel(change.filter.type)}, {change.filter.connections.length} wire{change.filter.connections.length === 1 ? '' : 's'})</>}
-                  {change.kind === 'update' && <>Update <b>{change.filter.id}</b>: {change.details.join(', ')}</>}
-                  {change.kind === 'remove' && <>Remove <b>{change.original.id}</b></>}
+                  {change.kind === 'create' && <>Create <b>{change.filter.name}</b> ({filterTypeLabel(change.filter.type)}, {change.filter.connections.length} wire{change.filter.connections.length === 1 ? '' : 's'})</>}
+                  {change.kind === 'update' && <>Update <b>{change.filter.name}</b>: {change.details.join(', ')}</>}
+                  {change.kind === 'remove' && <>Remove <b>{change.original.name}</b></>}
                   {(error || problem) && <span className="change-error">{error ?? problem}</span>}
                 </span>
               </li>

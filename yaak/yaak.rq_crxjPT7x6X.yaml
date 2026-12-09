@@ -10,7 +10,7 @@ authenticationType: null
 body:
   text: |
     [Filter]
-    Id=inp2
+    Name=inp2
     Type=DigitalPassthrough
     Connections=I0=A3:O7
 bodyType: other

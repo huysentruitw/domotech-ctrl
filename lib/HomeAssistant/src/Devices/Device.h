@@ -4,6 +4,7 @@
 #include <StaticList.h>
 
 #include "IEventBus.h"
+#include "JsonEscape.h"
 
 #include <memory>
 #include <string>
@@ -42,6 +43,7 @@ class Device : public IDevice
 public:
     Device(std::string_view id, const std::weak_ptr<TFilter>& filter, const std::weak_ptr<IEventBus>& eventBus) noexcept
         : m_id(id)
+        , m_jsonName(EscapedNameOf(filter))
         , m_filter(filter)
         , m_eventBus(eventBus)
     {
@@ -53,6 +55,11 @@ public:
     }
 
 protected:
+    std::string_view GetJsonName() const noexcept
+    {
+        return m_jsonName;
+    }
+
     std::shared_ptr<TFilter> TryGetFilter() const noexcept
     {
         return m_filter.lock();
@@ -68,6 +75,13 @@ protected:
 
 private:
     const std::string m_id;
+    const std::string m_jsonName;
     const std::weak_ptr<TFilter> m_filter;
     const std::weak_ptr<IEventBus> m_eventBus;
+
+    static std::string EscapedNameOf(const std::weak_ptr<TFilter>& filter) noexcept
+    {
+        const auto filterPtr = filter.lock();
+        return filterPtr ? JsonEscape(filterPtr->GetName()) : std::string();
+    }
 };

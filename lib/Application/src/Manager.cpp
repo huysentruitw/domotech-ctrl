@@ -8,6 +8,8 @@
 #include <ModuleFactory.h>
 #include <ModuleScanner.h>
 
+#include <algorithm>
+
 #define MODULES_FILE_NAME "Modules.ini"
 #define FILTERS_FILE_NAME "Filter.ini"
 
@@ -36,13 +38,13 @@ void Manager::Start() noexcept
         });
 
     m_filters.LoadFromFile(
-        [&](std::string_view id, std::string_view typeName, std::string_view connections, std::string_view settings)
+        [&](std::string_view id, std::string_view name, std::string_view typeName, std::string_view connections, std::string_view settings)
         {
             CreateFilterResult result{};
-            auto filter = CreateAndConnectFilter(id, typeName, connections, settings, result);
+            auto filter = CreateAndConnectFilter(id, name, typeName, connections, settings, result);
 
             if (result.Status == CreateFilterStatus::InvalidSettings)
-                filter = CreateAndConnectFilter(id, typeName, connections, {}, result);
+                filter = CreateAndConnectFilter(id, name, typeName, connections, {}, result);
 
             return filter;
         });
@@ -153,12 +155,12 @@ void Manager::ForgetEverything() noexcept
     m_modules.Clear();
 }
 
-CreateFilterResult Manager::CreateFilter(std::string_view id, std::string_view typeName, std::string_view connections, std::string_view settings) noexcept
+CreateFilterResult Manager::CreateFilter(std::string_view name, std::string_view typeName, std::string_view connections, std::string_view settings) noexcept
 {
     LockGuard guard(m_syncRoot);
 
     CreateFilterResult result{};
-    auto filter = CreateAndConnectFilter(id, typeName, connections, settings, result);
+    auto filter = CreateAndConnectFilter(m_filters.GenerateUnusedId(), name, typeName, connections, settings, result);
     if (result.Status != CreateFilterStatus::NoError)
         return result;
 
@@ -167,24 +169,7 @@ CreateFilterResult Manager::CreateFilter(std::string_view id, std::string_view t
         return CreateFilterResult { .Status = CreateFilterStatus::FailedToStoreFilter };
 
     m_bridge.RegisterAsDevice(storedFilter);
-    return CreateFilterResult { .Status = CreateFilterStatus::NoError };
-}
-
-RemoveFilterStatus Manager::RemoveFilter(std::string_view id) noexcept
-{
-    LockGuard guard(m_syncRoot);
-
-    // Held until the bridge has let go of it; dropping the last reference destroys the
-    // filter's pins, which disconnects them from the module pins they were connected to
-    const auto filter = m_filters.TryGetFilterById(id);
-    if (!filter)
-        return RemoveFilterStatus::UnknownFilter;
-
-    const bool stored = m_filters.RemoveFilter(id);
-    m_bridge.UnregisterAsDevice(filter);
-    m_filterStates.RemoveState(filter->GetId());
-
-    return stored ? RemoveFilterStatus::NoError : RemoveFilterStatus::FailedToStoreFilters;
+    return CreateFilterResult { .Status = CreateFilterStatus::NoError, .Id = storedFilter->GetId() };
 }
 
 namespace
@@ -222,9 +207,16 @@ namespace
         for (auto it = connections.rbegin(); it != connections.rend(); ++it)
             Pin::Connect(it->first, it->second);
     }
+
+    bool IsValidName(std::string_view name) noexcept
+    {
+        constexpr size_t MaxLength = 64;
+        return !name.empty() && name.length() <= MaxLength
+            && std::none_of(name.begin(), name.end(), [](char c) { return static_cast<unsigned char>(c) < 0x20; });
+    }
 }
 
-UpdateFilterResult Manager::UpdateFilter(std::string_view id, std::string_view newId, std::string_view typeName, std::string_view connections, std::optional<std::string_view> settings) noexcept
+UpdateFilterResult Manager::UpdateFilter(std::string_view id, std::string_view name, std::string_view typeName, std::string_view connections, std::optional<std::string_view> settings) noexcept
 {
     LockGuard guard(m_syncRoot);
 
@@ -233,51 +225,56 @@ UpdateFilterResult Manager::UpdateFilter(std::string_view id, std::string_view n
     if (!existing)
         return { .Status = UpdateFilterStatus::UnknownFilter };
 
-    const std::string replacementId(newId.empty() ? id : newId);
-    const std::string replacementTypeName(typeName.empty() ? GetFilterTypeName(existing->GetType()) : typeName);
-    const bool sameType = replacementTypeName == GetFilterTypeName(existing->GetType());
-    const std::string replacementSettings(settings ? *settings : sameType ? existing->FormatSettings() : std::string());
+    const std::string_view existingTypeName = GetFilterTypeName(existing->GetType());
+    if (!typeName.empty() && typeName != existingTypeName)
+        return { .Status = UpdateFilterStatus::TypeMismatch };
+
+    const std::string replacementName(name.empty() ? existing->GetName() : name);
+    const std::string replacementSettings(settings ? *settings : existing->FormatSettings());
 
     // Frees the module pins, so the replacement can take over (some of) the same connections
     const auto previousConnections = DisconnectAllPins(*existing);
 
-    // Before creating the replacement, which loads its state
-    const bool renamedState = sameType && !m_filters.TryGetFilterById(replacementId)
-        && m_filterStates.RenameState(existing->GetId(), replacementId);
-    auto undo = [&](UpdateFilterStatus status)
-    {
-        if (renamedState)
-            m_filterStates.RenameState(replacementId, existing->GetId());
-
-        Reconnect(previousConnections);
-        return status;
-    };
-
     UpdateFilterResult result { .Status = UpdateFilterStatus::NoError };
-    auto replacement = CreateAndConnectFilter(replacementId, replacementTypeName, connections, replacementSettings, result.Replacement, id);
+    auto replacement = CreateAndConnectFilter(existing->GetId(), replacementName, existingTypeName, connections, replacementSettings, result.Replacement);
     if (!replacement)
     {
-        result.Status = undo(UpdateFilterStatus::InvalidReplacement);
+        Reconnect(previousConnections);
+        result.Status = UpdateFilterStatus::InvalidReplacement;
         return result;
     }
 
     // On failure, this destroys the replacement, which disconnects its pins again
-    const auto storedReplacement = m_filters.ReplaceFilter(id, std::move(replacement), connections);
+    const auto storedReplacement = m_filters.ReplaceFilter(std::move(replacement), connections);
     if (!storedReplacement)
     {
-        result.Status = undo(UpdateFilterStatus::FailedToStoreFilter);
+        Reconnect(previousConnections);
+        result.Status = UpdateFilterStatus::FailedToStoreFilter;
         return result;
     }
 
-    if (!sameType)
-        m_filterStates.RemoveState(existing->GetId());
-
-    m_bridge.UnregisterAsDevice(existing);
     m_bridge.RegisterAsDevice(storedReplacement);
     return result;
 }
 
-std::unique_ptr<Filter> Manager::CreateAndConnectFilter(std::string_view id, std::string_view typeName, std::string_view connections, std::string_view settings, CreateFilterResult& result, std::string_view replacingId) noexcept
+RemoveFilterStatus Manager::RemoveFilter(std::string_view id) noexcept
+{
+    LockGuard guard(m_syncRoot);
+
+    // Held until the bridge has let go of it; dropping the last reference destroys the
+    // filter's pins, which disconnects them from the module pins they were connected to
+    const auto filter = m_filters.TryGetFilterById(id);
+    if (!filter)
+        return RemoveFilterStatus::UnknownFilter;
+
+    const bool stored = m_filters.RemoveFilter(id);
+    m_bridge.UnregisterAsDevice(filter);
+    m_filterStates.RemoveState(filter->GetId());
+
+    return stored ? RemoveFilterStatus::NoError : RemoveFilterStatus::FailedToStoreFilters;
+}
+
+std::unique_ptr<Filter> Manager::CreateAndConnectFilter(std::string_view id, std::string_view name, std::string_view typeName, std::string_view connections, std::string_view settings, CreateFilterResult& result) noexcept
 {
     std::vector<std::pair<std::weak_ptr<Pin>, std::weak_ptr<Pin>>> pinConnections;
     auto fail = [&](CreateFilterStatus status, std::optional<size_t> failedAtMappingIndex = std::nullopt) -> std::unique_ptr<Filter>
@@ -289,12 +286,14 @@ std::unique_ptr<Filter> Manager::CreateAndConnectFilter(std::string_view id, std
         return nullptr;
     };
 
-    if (id != replacingId && m_filters.TryGetFilterById(id) != nullptr)
-        return fail(CreateFilterStatus::FilterAlreadyExists);
+    if (!IsValidName(name))
+        return fail(CreateFilterStatus::InvalidName);
 
     auto filter = FilterFactory::TryCreateFilterByTypeName(typeName, id, &m_filterStates);
     if (filter == nullptr)
         return fail(CreateFilterStatus::UnknownFilterType);
+
+    filter->SetName(name);
 
     if (!filter->TryApplySettings(settings))
         return fail(CreateFilterStatus::InvalidSettings);

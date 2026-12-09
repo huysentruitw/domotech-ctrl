@@ -40,9 +40,9 @@ public:
     bool ForgetModule(uint8_t address) noexcept;
     void ForgetEverything() noexcept;
 
-    CreateFilterResult CreateFilter(std::string_view id, std::string_view typeName, std::string_view connections, std::string_view settings = {}) noexcept;
+    CreateFilterResult CreateFilter(std::string_view name, std::string_view typeName, std::string_view connections, std::string_view settings = {}) noexcept;
+    UpdateFilterResult UpdateFilter(std::string_view id, std::string_view name, std::string_view typeName, std::string_view connections, std::optional<std::string_view> settings = std::nullopt) noexcept;
     RemoveFilterStatus RemoveFilter(std::string_view id) noexcept;
-    UpdateFilterResult UpdateFilter(std::string_view id, std::string_view newId, std::string_view typeName, std::string_view connections, std::optional<std::string_view> settings = std::nullopt) noexcept;
 
     void RunWithGraphLocked(FunctionRef<void()> action) noexcept override;
 
@@ -59,6 +59,5 @@ private:
     uint16_t m_tick = 0;
     ScanLed m_scanLed;
 
-    // replacingId names a filter that is about to be replaced, whose id the new filter may therefore reuse
-    std::unique_ptr<Filter> CreateAndConnectFilter(std::string_view id, std::string_view typeName, std::string_view connections, std::string_view settings, CreateFilterResult& result, std::string_view replacingId = {}) noexcept;
+    std::unique_ptr<Filter> CreateAndConnectFilter(std::string_view id, std::string_view name, std::string_view typeName, std::string_view connections, std::string_view settings, CreateFilterResult& result) noexcept;
 };

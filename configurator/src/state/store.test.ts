@@ -28,9 +28,9 @@ vi.mock('../api/transport', async (importOriginal) => {
 
 const { useStore } = await import('./store');
 const state = () => useStore.getState();
-const filterKey = (id: string) => state().draft.find((f) => f.id === id)!.key;
+const filterKey = (name: string) => state().draft.find((f) => f.name === name)!.key;
 const pendingChanges = () => computeChanges(state().deviceFilters, state().draft);
-const deviceFilter = (id: string) => device.controller!.filters.find((f) => f.id === id);
+const deviceFilter = (name: string) => device.controller!.filters.find((f) => f.name === name);
 
 /** Draws a wire like React Flow reports it: from an output handle to an input handle */
 function wire(from: [node: string, pin: string], to: [node: string, pin: string]) {
@@ -47,7 +47,7 @@ describe('load', () => {
   it('builds a node per module and filter, and a clean draft', () => {
     expect(state().connection).toBe('ready');
     expect(state().nodes.filter((n) => n.type === 'module')).toHaveLength(5);
-    expect(state().draft.map((f) => f.id)).toEqual(['Lamp bureau', 'Spots living', 'Garden', 'Office heating', 'Boiler']);
+    expect(state().draft.map((f) => f.name)).toEqual(['Lamp bureau', 'Spots living', 'Garden', 'Office heating', 'Boiler']);
     expect(pendingChanges()).toEqual([]);
   });
 
@@ -79,14 +79,15 @@ describe('apply', () => {
 
     expect(state().applyErrors).toEqual({});
     expect(pendingChanges()).toEqual([]);
-    expect(deviceFilter('Hall')).toMatchObject({ id: 'Hall', type: 'DigitalPassthrough', connections: 'I0=A3:O3,O0=A5:I2' });
+    expect(deviceFilter('Hall')).toMatchObject({ name: 'Hall', type: 'DigitalPassthrough', connections: 'I0=A3:O3,O0=A5:I2' });
+    expect(passthrough.key).toBe(state().draft.find((f) => f.deviceId === deviceFilter('Hall')!.id)!.key);
     expect(deviceFilter('Lamp bureau')?.connections).toBe('O0=A5:I0,I1=A5:O0,I0=A3:O4');
     expect(deviceFilter('Garden')).toBeUndefined();
 
     // Removals go first, so they free pins for the rest
     const posts = device.requests.filter((r) => r.startsWith('POST'));
-    expect(posts[0]).toBe('POST /configuration/remove-filter?id=Garden');
-    expect(posts).toContain('POST /configuration/update-filter?id=Lamp%20bureau');
+    expect(posts[0]).toBe('POST /configuration/remove-filter?id=1a2b3c03');
+    expect(posts).toContain('POST /configuration/update-filter?id=1a2b3c01');
   });
 
   it('applies a rename through the update endpoint', async () => {
@@ -94,7 +95,7 @@ describe('apply', () => {
     await state().applyChanges();
 
     expect(deviceFilter('Spots living')).toBeUndefined();
-    expect(deviceFilter('Spots keuken')?.type).toBe('Dimmer');
+    expect(deviceFilter('Spots keuken')).toMatchObject({ id: '1a2b3c02', type: 'Dimmer' });
     expect(pendingChanges()).toEqual([]);
   });
 
@@ -102,7 +103,7 @@ describe('apply', () => {
     // Teleruptor input 2 moves from Garden to Lamp bureau: the device only accepts Lamp bureau's update once Garden's
     // has freed the pin, but Lamp bureau comes first in the draft
     wire([filterNodeId(filterKey('Lamp bureau')), 'O1'], [moduleNodeId(5), 'I1']);
-    expect(state().draft.find((f) => f.id === 'Garden')!.connections).toHaveLength(2);
+    expect(state().draft.find((f) => f.name === 'Garden')!.connections).toHaveLength(2);
 
     await state().applyChanges();
 
@@ -113,7 +114,7 @@ describe('apply', () => {
 
   it('keeps what failed, with the reason, and applies the rest', async () => {
     // Someone else grabs teleruptor input 8 behind our back
-    device.controller!.handle('POST', '/configuration/filter', '[Filter]\nId=Intruder\nType=DigitalPassthrough\nConnections=I0=A3:O7,O0=A5:I5\n');
+    device.controller!.handle('POST', '/configuration/filter', '[Filter]\nName=Intruder\nType=DigitalPassthrough\nConnections=I0=A3:O7,O0=A5:I5\n');
 
     state().addFilter('DigitalPassthrough', { x: 0, y: 0 });
     const doomed = state().draft.at(-1)!;
@@ -124,7 +125,7 @@ describe('apply', () => {
     await state().applyChanges();
 
     expect(deviceFilter('Tuin')).toBeDefined();
-    expect(state().applyErrors[doomed.key]).toMatch(/refused/);
+    expect(state().applyErrors[doomed.key]).toBe('Pin connection failed at mapping 1');
     // The refused filter is still in the draft, still pending; the intruder shows up as a removal
     expect(pendingChanges().map((c) => c.kind).sort()).toEqual(['create', 'remove']);
   });
@@ -161,7 +162,7 @@ describe('settings', () => {
 
     await state().applyChanges();
 
-    expect(deviceFilter(heating.id)?.settings).toBe('StartDelay:120,PumpOverrun:300');
+    expect(deviceFilter(heating.name)?.settings).toBe('StartDelay:120,PumpOverrun:300');
     expect(pendingChanges()).toEqual([]);
   });
 });
@@ -231,8 +232,8 @@ describe('editing', () => {
 
   it('changing the type keeps the wires that still fit', () => {
     state().changeFilterType(filterKey('Lamp bureau'), 'Switch');
-    expect(state().draft.find((f) => f.id === 'Lamp bureau')).toMatchObject({ type: 'Switch' });
-    expect(state().draft.find((f) => f.id === 'Lamp bureau')!.connections).toHaveLength(3);
+    expect(state().draft.find((f) => f.name === 'Lamp bureau')).toMatchObject({ type: 'Switch' });
+    expect(state().draft.find((f) => f.name === 'Lamp bureau')!.connections).toHaveLength(3);
   });
 
   it('deleting a filter node removes the filter', () => {

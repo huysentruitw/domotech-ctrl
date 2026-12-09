@@ -1,7 +1,6 @@
 import { writeIni } from './ini';
 import {
   filterToIni,
-  parseCreatedFilters,
   parseDetectedModules,
   parseDeviceInfo,
   parseFiltersFile,
@@ -11,6 +10,7 @@ import {
   type DeviceInfo,
   type PinRef,
   type FilterConfig,
+  type FilterDefinition,
   type FilterTypeDef,
   type ModuleInfo,
 } from './model';
@@ -53,16 +53,14 @@ export class DeviceClient {
     await deviceCall(this.host, '/configuration/forget-everything', { method: 'POST' });
   }
 
-  async createFilter(filter: FilterConfig): Promise<void> {
-    const text = await deviceCall(this.host, '/configuration/filter', { method: 'POST', body: writeIni([filterToIni(filter)]) });
-    if (parseCreatedFilters(text) !== 1) {
-      // The endpoint only reports a count, not why
-      throw new DeviceError('The controller refused the filter (id taken, or a pin is already in use)');
-    }
+  async createFilter(filter: FilterDefinition): Promise<string> {
+    const id = (await deviceCall(this.host, '/configuration/filter', { method: 'POST', body: writeIni([filterToIni(filter)]) })).trim();
+    if (!id) throw new DeviceError('The controller did not return the id of the new filter');
+    return id;
   }
 
-  async updateFilter(currentId: string, filter: FilterConfig): Promise<void> {
-    await deviceCall(this.host, `/configuration/update-filter?id=${encodeURIComponent(currentId)}`, {
+  async updateFilter(id: string, filter: FilterDefinition): Promise<void> {
+    await deviceCall(this.host, `/configuration/update-filter?id=${encodeURIComponent(id)}`, {
       method: 'POST',
       body: writeIni([filterToIni(filter)]),
     });

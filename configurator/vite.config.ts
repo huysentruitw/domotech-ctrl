@@ -6,10 +6,10 @@ import { defineConfig, type Connect, type Plugin } from 'vite';
 
 const HOST_PATTERN = /^[a-z0-9.-]+(:\d{1,5})?$/i;
 
-async function readBody(req: IncomingMessage): Promise<string> {
+async function readBody(req: IncomingMessage): Promise<Buffer> {
   const chunks: Buffer[] = [];
   for await (const chunk of req) chunks.push(chunk as Buffer);
-  return Buffer.concat(chunks).toString('utf8');
+  return Buffer.concat(chunks);
 }
 
 function deviceProxyMiddleware(): Connect.NextHandleFunction {
@@ -32,14 +32,14 @@ function deviceProxyMiddleware(): Connect.NextHandleFunction {
     try {
       const body = method === 'GET' || method === 'HEAD' ? undefined : await readBody(req);
       const headers: Record<string, string> = {};
-      if (body) headers['Content-Type'] = req.headers['content-type'] ?? 'text/plain';
+      if (body?.length) headers['Content-Type'] = req.headers['content-type'] ?? 'text/plain';
       if (req.headers.authorization) headers.Authorization = req.headers.authorization;
 
       const upstream = await fetch(`http://${host}${match[2] ?? '/'}`, {
         method,
-        body,
+        body: body?.length ? new Uint8Array(body) : undefined,
         headers,
-        signal: AbortSignal.timeout(90_000),
+        signal: AbortSignal.timeout(200_000),
       });
 
       res.statusCode = upstream.status;

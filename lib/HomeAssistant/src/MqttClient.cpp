@@ -1,6 +1,7 @@
 #ifndef NATIVE_BUILD
 
 #include "MqttClient.h"
+#include "Availability.h"
 
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -35,6 +36,10 @@ MqttClient::MqttClient(const char* uri, const char* username, const char* passwo
     config.session.protocol_ver = MQTT_PROTOCOL_V_3_1_1;
     config.credentials.username = username;
     config.credentials.authentication.password = password;
+    config.session.last_will.topic = Availability::Topic;
+    config.session.last_will.msg = Availability::Offline;
+    config.session.last_will.qos = 1;
+    config.session.last_will.retain = true;
 
     m_client = esp_mqtt_client_init(&config);
     esp_mqtt_client_register_event(m_client, MQTT_EVENT_ANY, &MqttClient::EventHandler, this);

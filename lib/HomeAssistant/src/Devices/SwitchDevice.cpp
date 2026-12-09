@@ -23,6 +23,7 @@ bool SwitchDevice::BuildDiscoveryPayload(char* buffer, size_t bufferLength) cons
         "\"unique_id\": \"%.*s\","
         "\"name\": null,"
         "\"device\": %.*s,"
+        "\"availability_topic\": \"%s\","
         "\"state_topic\": \"domo/dev/%.*s/state\","
         "\"command_topic\": \"domo/dev/%.*s/switch\","
         "\"payload_on\": \"ON\","
@@ -32,6 +33,7 @@ bool SwitchDevice::BuildDiscoveryPayload(char* buffer, size_t bufferLength) cons
         "}",
         (int)id.length(), id.data(),
         (int)device.length(), device.data(),
+        Availability::Topic,
         (int)id.length(), id.data(),
         (int)id.length(), id.data());
 

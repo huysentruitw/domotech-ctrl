@@ -3,6 +3,7 @@ import { create } from 'zustand';
 
 import { DeviceClient } from '../api/device';
 import type { DeviceInfo, FilterConfig, FilterTypeDef, Mapping, ModuleInfo, PinRef } from '../api/model';
+import { DeviceError } from '../api/transport';
 import {
   changeType,
   computeChanges,
@@ -29,7 +30,7 @@ import {
   type PinNameDraft,
 } from '../domain/draft';
 import { autoLayout, type XY } from '../domain/layout';
-import { loadLayout, loadSetting, saveLayout, saveSetting } from './persistence';
+import { loadLayout, loadPassword, loadSetting, saveLayout, savePassword, saveSetting } from './persistence';
 
 export type ModuleNode = Node<{ address: number }, 'module'>;
 export type FilterNode = Node<{ key: string }, 'filter'>;
@@ -52,6 +53,14 @@ export interface ConfirmRequest {
   resolve: (confirmed: boolean) => void;
 }
 
+export interface PasswordRequest {
+  title: string;
+  body: string;
+  confirmLabel: string;
+  isNewPassword?: boolean;
+  resolve: (password: string | null) => void;
+}
+
 export interface ApplyProgress {
   done: number;
   total: number;
@@ -60,7 +69,8 @@ export interface ApplyProgress {
 
 interface State {
   host: string;
-  connection: 'idle' | 'loading' | 'ready' | 'error';
+  password: string;
+  connection: 'idle' | 'loading' | 'ready' | 'locked' | 'error';
   loadError?: string;
 
   info?: DeviceInfo;
@@ -82,6 +92,7 @@ interface State {
 
   toasts: Toast[];
   confirmRequest: ConfirmRequest | null;
+  passwordRequest: PasswordRequest | null;
   devicePanelOpen: boolean;
   theme: Theme;
 }
@@ -113,10 +124,14 @@ interface Actions {
   forgetEverything(): Promise<void>;
   factoryReset(): Promise<void>;
 
+  unlock(): Promise<void>;
+  changePassword(): Promise<void>;
+
   tidyUp(): void;
   toast(kind: Toast['kind'], message: string): void;
   dismissToast(id: number): void;
   ask(request: Omit<ConfirmRequest, 'resolve'>): Promise<boolean>;
+  askPassword(request: Omit<PasswordRequest, 'resolve'>): Promise<string | null>;
   setDevicePanelOpen(open: boolean): void;
   setTheme(theme: Theme): void;
 }
@@ -124,6 +139,8 @@ interface Actions {
 export type Store = State & Actions;
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+const isUnauthorized = (error: unknown): boolean => error instanceof DeviceError && error.status === 401;
 
 export function changeKey(change: Change): string {
   switch (change.kind) {
@@ -184,7 +201,8 @@ function reconcile(draft: DraftFilter[], device: FilterConfig[]): DraftFilter[] 
 let toastId = 0;
 
 export const useStore = create<Store>()((set, get) => {
-  const client = () => new DeviceClient(get().host);
+  const client = () => new DeviceClient(get().host, get().password);
+  const initialHost = (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('host')) || loadSetting('host', '192.168.1.199');
 
   const persistLayout = () => {
     const { nodes, draft, host } = get();
@@ -231,7 +249,8 @@ export const useStore = create<Store>()((set, get) => {
   };
 
   return {
-    host: (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('host')) || loadSetting('host', '192.168.1.199'),
+    host: initialHost,
+    password: loadPassword(initialHost),
     connection: 'idle',
     online: null,
     filterTypes: [],
@@ -245,6 +264,7 @@ export const useStore = create<Store>()((set, get) => {
     applyErrors: {},
     toasts: [],
     confirmRequest: null,
+    passwordRequest: null,
     devicePanelOpen: false,
     theme: loadSetting('theme', 'system') as Theme,
 
@@ -252,7 +272,7 @@ export const useStore = create<Store>()((set, get) => {
       const trimmed = host.trim();
       if (!trimmed || trimmed === get().host) return;
       saveSetting('host', trimmed);
-      set({ host: trimmed, nodes: [], draft: [], pinNames: {}, modules: [], deviceFilters: [], info: undefined, online: null, applyErrors: {} });
+      set({ host: trimmed, password: loadPassword(trimmed), nodes: [], draft: [], pinNames: {}, modules: [], deviceFilters: [], info: undefined, online: null, applyErrors: {} });
       void get().load();
     },
 
@@ -280,7 +300,12 @@ export const useStore = create<Store>()((set, get) => {
         });
       } catch (error) {
         if (device.host !== get().host) return;
-        set({ connection: 'error', online: false, loadError: messageOf(error) });
+        if (isUnauthorized(error)) {
+          set({ connection: 'locked', online: true, loadError: messageOf(error) });
+          void get().unlock();
+        } else {
+          set({ connection: 'error', online: false, loadError: messageOf(error) });
+        }
       }
 
       void get().refreshInfo();
@@ -540,21 +565,70 @@ export const useStore = create<Store>()((set, get) => {
     async factoryReset() {
       const confirmed = await get().ask({
         title: 'Factory reset?',
-        body: 'This clears the Wi-Fi and MQTT credentials. After a reboot the controller starts its setup access point and is no longer reachable here.',
+        body: 'This clears the Wi-Fi and MQTT credentials and the password. After a reboot the controller starts its setup access point and is no longer reachable here.',
         confirmLabel: 'Reset credentials',
         danger: true,
         typeToConfirm: get().host,
       });
       if (!confirmed) return;
 
+      const { host } = get();
       set({ busy: 'Resetting' });
       try {
         get().toast('success', (await client().factoryReset()).trim());
+        savePassword(host, '');
+        set({ password: '' });
       } catch (error) {
         get().toast('error', messageOf(error));
       } finally {
         set({ busy: null });
       }
+      await get().refreshInfo();
+    },
+
+    async unlock() {
+      if (get().passwordRequest) return;
+
+      const { host, password: refused } = get();
+      const password = await get().askPassword({
+        title: 'Password required',
+        body: refused
+          ? `The controller at ${host} refused the stored password. Enter its current password.`
+          : `The controller at ${host} is protected by a password.`,
+        confirmLabel: 'Unlock',
+      });
+      if (password === null || host !== get().host) return;
+
+      savePassword(host, password);
+      set({ password });
+      await get().load({ keepDraft: get().draft.length > 0 });
+    },
+
+    async changePassword() {
+      if (get().busy) return;
+
+      const { host, info } = get();
+      const password = await get().askPassword({
+        title: info?.passwordSet ? 'Change the password' : 'Set a password',
+        body: `Every request to ${host} then needs it, except for its status. The configurator remembers it for this controller. A forgotten password can only be cleared by erasing the controller's NVS over USB.`,
+        confirmLabel: 'Set password',
+        isNewPassword: true,
+      });
+      if (password === null || host !== get().host) return;
+
+      set({ busy: 'Setting the password' });
+      try {
+        await client().setPassword(password);
+        savePassword(host, password);
+        set({ password });
+        get().toast('success', 'Password set');
+      } catch (error) {
+        get().toast('error', messageOf(error));
+        if (isUnauthorized(error)) void get().unlock();
+      } finally {
+        set({ busy: null });
+      }
+      await get().refreshInfo();
     },
 
     tidyUp() {
@@ -582,6 +656,20 @@ export const useStore = create<Store>()((set, get) => {
             resolve: (confirmed) => {
               set({ confirmRequest: null });
               resolve(confirmed);
+            },
+          },
+        });
+      });
+    },
+
+    askPassword(request) {
+      return new Promise<string | null>((resolve) => {
+        set({
+          passwordRequest: {
+            ...request,
+            resolve: (password) => {
+              set({ passwordRequest: null });
+              resolve(password);
             },
           },
         });

@@ -1,10 +1,13 @@
+#include <ApiPassword.h>
 #include <HomeAssistantBridge.h>
 #include <LittleFsStorage.h>
 #include <Manager.h>
 #include <Wifi.h>
 
 #include "KeyVault.h"
+#include "KeyVaultPasswordHashStore.h"
 #include "SetupWebServer.h"
+#include "Sha256PasswordHasher.h"
 #include "SystemClock.h"
 #include "WebServer.h"
 
@@ -21,6 +24,9 @@ Wifi wifi;
 HomeAssistantBridge homeAssistantBridge;
 Manager manager(storage, homeAssistantBridge);
 SystemClock systemClock(POSIX_TIMEZONE);
+Sha256PasswordHasher passwordHasher;
+KeyVaultPasswordHashStore passwordHashStore;
+ApiPassword apiPassword(passwordHasher, passwordHashStore);
 
 void ProcessTask(void *arg)
 {
@@ -92,5 +98,6 @@ extern "C" void app_main()
         manager,
         systemClock,
         wifi,
-        homeAssistantBridge);
+        homeAssistantBridge,
+        apiPassword);
 }

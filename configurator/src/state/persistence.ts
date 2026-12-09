@@ -18,6 +18,14 @@ export function saveSetting(name: string, value: string): void {
   }
 }
 
+export function loadPassword(host: string): string {
+  return loadSetting(`password.${host}`, '');
+}
+
+export function savePassword(host: string, password: string): void {
+  saveSetting(`password.${host}`, password);
+}
+
 export function loadLayout(host: string): Record<string, XY> {
   try {
     const parsed = JSON.parse(localStorage.getItem(`${PREFIX}layout.${host}`) ?? '{}');

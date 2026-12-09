@@ -3,22 +3,23 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createMockController, type MockController } from '../../mock/controller.mjs';
+import type { DeviceRequest } from '../api/transport';
 import { computeChanges, filterNodeId, moduleNodeId } from '../domain/draft';
 
 const device = vi.hoisted(() => ({ controller: null as MockController | null, requests: [] as string[] }));
 
 vi.mock('../api/transport', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/transport')>();
-  const deviceRequest = async (_host: string, path: string, request: { method?: string; body?: string } = {}) => {
+  const deviceRequest = async (_host: string, path: string, request: DeviceRequest = {}) => {
     const method = request.method ?? 'GET';
     device.requests.push(`${method} ${path}`);
-    const [status, text] = device.controller!.handle(method, path, request.body ?? '');
+    const [status, text] = device.controller!.handle(method, path, request.body ?? '', actual.headersFor(request));
     return { status, ok: status >= 200 && status < 300, text };
   };
   return {
     ...actual,
     deviceRequest,
-    deviceCall: async (host: string, path: string, request?: { method?: string; body?: string }) => {
+    deviceCall: async (host: string, path: string, request?: DeviceRequest) => {
       const response = await deviceRequest(host, path, request);
       if (!response.ok) throw new actual.DeviceError(response.text, response.status);
       return response.text;
@@ -40,6 +41,7 @@ function wire(from: [node: string, pin: string], to: [node: string, pin: string]
 beforeEach(async () => {
   device.controller = createMockController();
   device.requests = [];
+  useStore.setState({ password: '', passwordRequest: null });
   await state().load();
 });
 
@@ -241,5 +243,103 @@ describe('editing', () => {
     const changes = { getByType: (type: string) => (type === 'remove' ? [{ type: 'remove', id: filterNodeId(key) }] : []), applyTo: (nodes: unknown[]) => nodes };
     state().onNodesChange(changes as never);
     expect(state().draft.some((f) => f.key === key)).toBe(false);
+  });
+});
+
+describe('password', () => {
+  const protect = (password: string) => device.controller!.handle('POST', '/password', password);
+  const statusWith = (password: string) => device.controller!.handle('GET', '/files', '', { Authorization: `Bearer ${password}` })[0];
+
+  it('reports a controller without a password', async () => {
+    await state().refreshInfo();
+    expect(state().info?.passwordSet).toBe(false);
+  });
+
+  it('sets a password, then sends it with every request', async () => {
+    await state().refreshInfo();
+
+    const setting = state().changePassword();
+    expect(state().passwordRequest).toMatchObject({ title: 'Set a password', isNewPassword: true });
+    state().passwordRequest!.resolve('s3cret');
+    await setting;
+
+    expect(state().password).toBe('s3cret');
+    expect(state().info?.passwordSet).toBe(true);
+    expect(device.controller!.handle('GET', '/files')[0]).toBe(401);
+    await state().load();
+    expect(state().connection).toBe('ready');
+  });
+
+  it('asks for the password when the controller refuses, and reloads with it', async () => {
+    protect('s3cret');
+    await state().load();
+    expect(state().connection).toBe('locked');
+    expect(state().passwordRequest?.title).toBe('Password required');
+
+    state().passwordRequest!.resolve('s3cret');
+
+    await vi.waitFor(() => expect(state().connection).toBe('ready'));
+    expect(state().password).toBe('s3cret');
+    expect(state().draft).toHaveLength(5);
+  });
+
+  it('asks again when the password is wrong', async () => {
+    protect('s3cret');
+    await state().load();
+
+    state().passwordRequest!.resolve('guess');
+
+    await vi.waitFor(() => expect(state().passwordRequest?.body).toContain('refused the stored password'));
+    expect(state().connection).toBe('locked');
+  });
+
+  it('stays locked when asking for the password is cancelled', async () => {
+    protect('s3cret');
+    await state().load();
+
+    state().passwordRequest!.resolve(null);
+
+    expect(state().passwordRequest).toBeNull();
+    expect(state().connection).toBe('locked');
+  });
+
+  it('changes the password with the current one', async () => {
+    protect('old');
+    useStore.setState({ password: 'old' });
+    await state().refreshInfo();
+
+    const changing = state().changePassword();
+    expect(state().passwordRequest?.title).toBe('Change the password');
+    state().passwordRequest!.resolve('new');
+    await changing;
+
+    expect(state().password).toBe('new');
+    expect(statusWith('old')).toBe(401);
+    expect(statusWith('new')).toBe(200);
+  });
+
+  it('cannot change the password without the current one', async () => {
+    protect('old');
+
+    const changing = state().changePassword();
+    state().passwordRequest!.resolve('new');
+    await changing;
+
+    expect(statusWith('old')).toBe(200);
+    expect(state().password).toBe('');
+    expect(state().passwordRequest?.title).toBe('Password required');
+  });
+
+  it('forgets the password on a factory reset, which reopens the controller', async () => {
+    protect('s3cret');
+    useStore.setState({ password: 's3cret' });
+
+    const resetting = state().factoryReset();
+    state().confirmRequest!.resolve(true);
+    await resetting;
+
+    expect(state().password).toBe('');
+    expect(state().info?.passwordSet).toBe(false);
+    expect(device.controller!.handle('GET', '/files')[0]).toBe(200);
   });
 });

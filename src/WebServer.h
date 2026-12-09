@@ -2,6 +2,7 @@
 
 #include "SystemClock.h"
 
+#include <ApiPassword.h>
 #include <HomeAssistantBridge.h>
 #include <IStorage.h>
 #include <Manager.h>
@@ -14,7 +15,7 @@ class WebServer final
 public:
     WebServer() = delete; // Prevent instantiation of static class
 
-    static void Start(std::string_view version, IStorage& storage, Manager& manager, SystemClock& systemClock, Wifi& wifi, const HomeAssistantBridge& homeAssistantBridge) noexcept;
+    static void Start(std::string_view version, IStorage& storage, Manager& manager, SystemClock& systemClock, Wifi& wifi, const HomeAssistantBridge& homeAssistantBridge, ApiPassword& apiPassword) noexcept;
 
 private:
     std::string_view m_version;

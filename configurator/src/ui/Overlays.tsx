@@ -1,6 +1,7 @@
 import { CircleAlert, CircleCheck, Info, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
+import { MAX_PASSWORD_LENGTH, validatePassword } from '../api/model';
 import { useStore } from '../state/store';
 
 export function Toasts() {
@@ -63,6 +64,68 @@ export function ConfirmDialog() {
         <div className="modal-actions">
           <button type="button" className="button ghost" onClick={() => request.resolve(false)}>Cancel</button>
           <button ref={confirmRef} type="submit" className={`button ${request.danger ? 'danger' : 'primary'}`} disabled={!unlocked}>
+            {request.confirmLabel}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+export function PasswordDialog() {
+  const request = useStore((s) => s.passwordRequest);
+  const [password, setPassword] = useState('');
+  const [repeated, setRepeated] = useState('');
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setPassword('');
+    setRepeated('');
+    requestAnimationFrame(() => inputRef.current?.focus());
+  }, [request]);
+
+  if (!request) return null;
+
+  const problem = request.isNewPassword ? validatePassword(password) : password === '' ? 'Enter the password' : null;
+  const mismatch = !!request.isNewPassword && repeated !== password;
+  const cancel = () => request.resolve(null);
+
+  return (
+    <div className="modal-backdrop" onClick={cancel} onKeyDown={(event) => event.key === 'Escape' && cancel()}>
+      <form
+        className="modal"
+        onClick={(event) => event.stopPropagation()}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!problem && !mismatch) request.resolve(password);
+        }}
+        role="dialog"
+        aria-label={request.title}
+      >
+        <h2>{request.title}</h2>
+        <p>{request.body}</p>
+        <label className="field">
+          <span className="field-label">{request.isNewPassword ? 'New password' : 'Password'}</span>
+          <input
+            ref={inputRef}
+            type="password"
+            value={password}
+            maxLength={request.isNewPassword ? MAX_PASSWORD_LENGTH : undefined}
+            autoComplete={request.isNewPassword ? 'new-password' : 'current-password'}
+            onChange={(event) => setPassword(event.target.value)}
+          />
+          {request.isNewPassword && password !== '' && problem && <span className="field-error">{problem}</span>}
+        </label>
+        {request.isNewPassword && (
+          <label className="field">
+            <span className="field-label">Repeat it</span>
+            <input type="password" value={repeated} autoComplete="new-password" onChange={(event) => setRepeated(event.target.value)} />
+            {repeated !== '' && mismatch && <span className="field-error">The passwords differ</span>}
+          </label>
+        )}
+        <div className="modal-actions">
+          <button type="button" className="button ghost" onClick={cancel}>Cancel</button>
+          <button type="submit" className="button primary" disabled={!!problem || mismatch}>
             {request.confirmLabel}
           </button>
         </div>

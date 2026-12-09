@@ -41,9 +41,15 @@ The controller sends no CORS headers, so a browser page cannot call it directly:
 
 Requests are sent one at a time, since the controller serves one request at a time anyway.
 
+Once the controller has a password, every request but `GET /` carries it as `Authorization: Bearer <password>` (the dev
+server forwards that header). The password is remembered per controller in the browser (or app) storage. When the
+controller answers `401`, the configurator asks for the password and reloads; while the controller reports
+`API password: not set`, the top bar and the device panel offer to set one. A factory reset clears it on the controller
+and in the configurator.
+
 | Endpoint | Used for |
 | --- | --- |
-| `GET /` | Status in the top bar, refreshed every 30 seconds |
+| `GET /` | Status in the top bar, refreshed every 30 seconds, including whether a password is set; never needs the password |
 | `GET /known-filters` | The filter palette and filter pins |
 | `GET /configuration/modules` | Modules, their pins and pin names |
 | `POST /configuration/update-module?address=` | Naming module pins |
@@ -55,7 +61,8 @@ Requests are sent one at a time, since the controller serves one request at a ti
 | `POST /configuration/forget-module?address=` | Forget module (also removes the filters wired to it) |
 | `POST /configuration/forget-everything` | Device panel, danger zone |
 | `GET /diagnostics`, `GET /files`, `GET /files/<name>` | Device panel |
-| `POST /reset` | Device panel, danger zone |
+| `POST /reset` | Device panel, danger zone; also clears the password |
+| `POST /password` | Setting or changing the password (the body is the new password); needs the current one once set |
 
 ## Editing model
 

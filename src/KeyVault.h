@@ -1,8 +1,11 @@
 #pragma once
 
+#include <PasswordHash.h>
+
 #include "nvs.h"
 #include "nvs_flash.h"
 
+#include <optional>
 #include <string>
 
 #define NVS_SECRETS_NAMESPACE   "secrets"
@@ -12,6 +15,7 @@
 #define NVS_HA_MQTT_URI_KEY     "ha_uri"
 #define NVS_HA_MQTT_USER_KEY    "ha_user"
 #define NVS_HA_MQTT_PASS_KEY    "ha_pass"
+#define NVS_API_PASS_HASH_KEY   "api_pass_hash"
 
 #define CURRENT_VERSION         1
 
@@ -68,6 +72,34 @@ public:
 
         if (success)
             success = (nvs_commit(handle) == ESP_OK);
+
+        nvs_close(handle);
+        return success;
+    }
+
+    static std::optional<PasswordHash> LoadApiPasswordHash() noexcept
+    {
+        nvs_handle_t handle;
+        if (nvs_open(NVS_SECRETS_NAMESPACE, NVS_READONLY, &handle) != ESP_OK)
+            return std::nullopt;
+
+        PasswordHash hash;
+        size_t length = hash.size();
+        const bool success = nvs_get_blob(handle, NVS_API_PASS_HASH_KEY, hash.data(), &length) == ESP_OK
+                          && length == hash.size();
+
+        nvs_close(handle);
+        return success ? std::optional(hash) : std::nullopt;
+    }
+
+    static bool SaveApiPasswordHash(const PasswordHash& hash) noexcept
+    {
+        nvs_handle_t handle;
+        if (nvs_open(NVS_SECRETS_NAMESPACE, NVS_READWRITE, &handle) != ESP_OK)
+            return false;
+
+        const bool success = nvs_set_blob(handle, NVS_API_PASS_HASH_KEY, hash.data(), hash.size()) == ESP_OK
+                          && nvs_commit(handle) == ESP_OK;
 
         nvs_close(handle);
         return success;

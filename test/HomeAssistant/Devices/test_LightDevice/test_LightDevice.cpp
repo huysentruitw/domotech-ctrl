@@ -55,7 +55,7 @@ void LightDevice_BuildDiscoveryPayload_ReturnsValidPayload()
     auto filter = std::make_shared<LightFilter>("test");
     auto eventBus = std::make_shared<MockEventBus>();
     LightDevice device("my-light", filter, eventBus);
-    char buffer[640];
+    char buffer[1024];
 
     // Act
     bool result = device.BuildDiscoveryPayload(buffer, sizeof(buffer));

@@ -22,12 +22,13 @@ bool ClimateDevice::BuildDiscoveryPayload(char* buffer, size_t bufferLength) con
 {
     const int length = (int)GetId().length();
     const char* id = GetId().data();
-    const std::string_view name = GetJsonName();
+    const std::string_view device = GetJsonDevice();
 
     int required = snprintf(buffer, bufferLength,
         "{"
         "\"unique_id\": \"%.*s\","
-        "\"name\": \"%.*s\","
+        "\"name\": null,"
+        "\"device\": %.*s,"
         "\"modes\": [\"off\",\"heat\"],"
         "\"mode_state_topic\": \"domo/dev/%.*s/mode\","
         "\"mode_command_topic\": \"domo/dev/%.*s/mode/set\","
@@ -46,7 +47,7 @@ bool ClimateDevice::BuildDiscoveryPayload(char* buffer, size_t bufferLength) con
         "\"optimistic\": false,"
         "\"retain\": false"
         "}",
-        length, id, (int)name.length(), name.data(), length, id, length, id, length, id,
+        length, id, (int)device.length(), device.data(), length, id, length, id, length, id,
         length, id, length, id, length, id, length, id, length, id,
         ClimateFilter::MinTemperature, ClimateFilter::MaxTemperature);
 

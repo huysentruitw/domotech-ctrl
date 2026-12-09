@@ -17,11 +17,12 @@ bool LightDevice::BuildDiscoveryTopic(char* buffer, size_t bufferLength) const n
 bool LightDevice::BuildDiscoveryPayload(char* buffer, size_t bufferLength) const noexcept
 {
     std::string_view id = GetId();
-    std::string_view name = GetJsonName();
+    std::string_view device = GetJsonDevice();
     int required = snprintf(buffer, bufferLength,
         "{"
         "\"unique_id\": \"%.*s\","
-        "\"name\": \"%.*s\","
+        "\"name\": null,"
+        "\"device\": %.*s,"
         "\"state_topic\": \"domo/dev/%.*s/state\","
         "\"command_topic\": \"domo/dev/%.*s/switch\","
         "\"payload_on\": \"ON\","
@@ -30,7 +31,7 @@ bool LightDevice::BuildDiscoveryPayload(char* buffer, size_t bufferLength) const
         "\"retain\": true"
         "}",
         (int)id.length(), id.data(),
-        (int)name.length(), name.data(),
+        (int)device.length(), device.data(),
         (int)id.length(), id.data(),
         (int)id.length(), id.data());
 

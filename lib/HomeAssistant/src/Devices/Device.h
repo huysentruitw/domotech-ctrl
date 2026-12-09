@@ -43,7 +43,7 @@ class Device : public IDevice
 public:
     Device(std::string_view id, const std::weak_ptr<TFilter>& filter, const std::weak_ptr<IEventBus>& eventBus) noexcept
         : m_id(id)
-        , m_jsonName(EscapedNameOf(filter))
+        , m_jsonDevice(DescribeDeviceAsJson(id, filter))
         , m_filter(filter)
         , m_eventBus(eventBus)
     {
@@ -55,9 +55,9 @@ public:
     }
 
 protected:
-    std::string_view GetJsonName() const noexcept
+    std::string_view GetJsonDevice() const noexcept
     {
-        return m_jsonName;
+        return m_jsonDevice;
     }
 
     std::shared_ptr<TFilter> TryGetFilter() const noexcept
@@ -75,13 +75,19 @@ protected:
 
 private:
     const std::string m_id;
-    const std::string m_jsonName;
+    const std::string m_jsonDevice;
     const std::weak_ptr<TFilter> m_filter;
     const std::weak_ptr<IEventBus> m_eventBus;
 
-    static std::string EscapedNameOf(const std::weak_ptr<TFilter>& filter) noexcept
+    static std::string DescribeDeviceAsJson(std::string_view id, const std::weak_ptr<TFilter>& filter) noexcept
     {
         const auto filterPtr = filter.lock();
-        return filterPtr ? JsonEscape(filterPtr->GetName()) : std::string();
+        if (!filterPtr)
+            return "{}";
+
+        return std::string("{\"identifiers\": [\"domotech_").append(id)
+            .append("\"], \"name\": \"").append(JsonEscape(filterPtr->GetName()))
+            .append("\", \"manufacturer\": \"Domotech\", \"model\": \"").append(GetFilterTypeName(filterPtr->GetType()))
+            .append("\"}");
     }
 };

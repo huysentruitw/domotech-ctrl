@@ -23,6 +23,7 @@ const FILTER_TYPES = {
       ['PumpOverrun', 'Seconds', 300, 0, 3600, 1],
     ],
   },
+  TemperatureSensor: { inputs: [['Temperature', 'TemperatureValue']], outputs: [] },
 };
 
 function resolveSettings(typeName, text) {

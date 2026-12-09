@@ -35,6 +35,7 @@ export function filterTypeLabel(type: string): string {
   switch (type) {
     case 'DigitalPassthrough': return 'Passthrough';
     case 'HeatingSource': return 'Heating source';
+    case 'TemperatureSensor': return 'Temperature sensor';
     default: return type;
   }
 }
@@ -67,6 +68,7 @@ export function filterTypeHint(type: string): string {
     case 'Climate': return 'A room thermostat with day and night presets, driving a valve';
     case 'HeatingSource': return 'Runs the boiler and circulation pump while any valve is open';
     case 'DigitalPassthrough': return 'Copies an input straight to an output';
+    case 'TemperatureSensor': return 'A temperature sensor in Home Assistant, with history graphs';
     default: return '';
   }
 }

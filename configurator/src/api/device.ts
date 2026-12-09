@@ -14,21 +14,28 @@ import {
   type FilterTypeDef,
   type ModuleInfo,
 } from './model';
-import { DeviceError, deviceCall } from './transport';
+import { DeviceError, deviceCall, type DeviceRequest } from './transport';
 
 export class DeviceClient {
-  constructor(public readonly host: string) {}
+  constructor(
+    public readonly host: string,
+    private readonly password = '',
+  ) {}
+
+  private call(path: string, request: DeviceRequest = {}): Promise<string> {
+    return deviceCall(this.host, path, { ...request, password: this.password });
+  }
 
   async getInfo(): Promise<DeviceInfo> {
-    return parseDeviceInfo(await deviceCall(this.host, '/', { timeoutMs: 6_000 }));
+    return parseDeviceInfo(await this.call('/', { timeoutMs: 6_000 }));
   }
 
   async getKnownFilters(): Promise<FilterTypeDef[]> {
-    return parseKnownFilters(await deviceCall(this.host, '/known-filters'));
+    return parseKnownFilters(await this.call('/known-filters'));
   }
 
   async getModules(): Promise<ModuleInfo[]> {
-    return parseModuleDescriptors(await deviceCall(this.host, '/configuration/modules'));
+    return parseModuleDescriptors(await this.call('/configuration/modules'));
   }
 
   async getFilters(): Promise<FilterConfig[]> {
@@ -36,54 +43,58 @@ export class DeviceClient {
   }
 
   async detectModules(): Promise<number> {
-    const text = await deviceCall(this.host, '/configuration/detect-modules', { method: 'POST', timeoutMs: 60_000 });
+    const text = await this.call('/configuration/detect-modules', { method: 'POST', timeoutMs: 60_000 });
     return parseDetectedModules(text) ?? 0;
   }
 
   async updateModulePinNames(address: number, names: Array<{ pin: PinRef; name: string }>): Promise<void> {
-    await deviceCall(this.host, `/configuration/update-module?address=${address}`, { method: 'POST', body: writeIni([pinNamesToIni(names)]) });
+    await this.call(`/configuration/update-module?address=${address}`, { method: 'POST', body: writeIni([pinNamesToIni(names)]) });
   }
 
   /** Also removes every filter connected to the module */
   async forgetModule(address: number): Promise<void> {
-    await deviceCall(this.host, `/configuration/forget-module?address=${address}`, { method: 'POST' });
+    await this.call(`/configuration/forget-module?address=${address}`, { method: 'POST' });
   }
 
   async forgetEverything(): Promise<void> {
-    await deviceCall(this.host, '/configuration/forget-everything', { method: 'POST' });
+    await this.call('/configuration/forget-everything', { method: 'POST' });
   }
 
   async createFilter(filter: FilterDefinition): Promise<string> {
-    const id = (await deviceCall(this.host, '/configuration/filter', { method: 'POST', body: writeIni([filterToIni(filter)]) })).trim();
+    const id = (await this.call('/configuration/filter', { method: 'POST', body: writeIni([filterToIni(filter)]) })).trim();
     if (!id) throw new DeviceError('The controller did not return the id of the new filter');
     return id;
   }
 
   async updateFilter(id: string, filter: FilterDefinition): Promise<void> {
-    await deviceCall(this.host, `/configuration/update-filter?id=${encodeURIComponent(id)}`, {
+    await this.call(`/configuration/update-filter?id=${encodeURIComponent(id)}`, {
       method: 'POST',
       body: writeIni([filterToIni(filter)]),
     });
   }
 
   async removeFilter(id: string): Promise<void> {
-    await deviceCall(this.host, `/configuration/remove-filter?id=${encodeURIComponent(id)}`, { method: 'POST' });
+    await this.call(`/configuration/remove-filter?id=${encodeURIComponent(id)}`, { method: 'POST' });
   }
 
   async getDiagnostics(): Promise<string> {
-    return deviceCall(this.host, '/diagnostics');
+    return this.call('/diagnostics');
   }
 
   async listFiles(): Promise<string[]> {
-    const text = await deviceCall(this.host, '/files');
+    const text = await this.call('/files');
     return text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   }
 
   async getFile(name: string): Promise<string> {
-    return deviceCall(this.host, `/files/${encodeURIComponent(name)}`);
+    return this.call(`/files/${encodeURIComponent(name)}`);
   }
 
   async factoryReset(): Promise<string> {
-    return deviceCall(this.host, '/reset', { method: 'POST' });
+    return this.call('/reset', { method: 'POST' });
+  }
+
+  async setPassword(newPassword: string): Promise<void> {
+    await this.call('/password', { method: 'POST', body: newPassword });
   }
 }

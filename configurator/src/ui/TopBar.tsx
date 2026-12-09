@@ -1,4 +1,4 @@
-import { Activity, Clock, Cpu, MemoryStick, Monitor, Moon, RefreshCw, Router, Sun, Wifi, WifiOff } from 'lucide-react';
+import { Activity, Clock, Cpu, LockOpen, MemoryStick, Monitor, Moon, RefreshCw, Router, Sun, Wifi, WifiOff } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { useStore, type Theme } from '../state/store';
@@ -37,6 +37,7 @@ function DeviceStatus() {
   const infoAt = useStore((s) => s.infoAt);
   const online = useStore((s) => s.online);
   const refreshInfo = useStore((s) => s.refreshInfo);
+  const changePassword = useStore((s) => s.changePassword);
 
   return (
     <div className="device-status">
@@ -57,6 +58,11 @@ function DeviceStatus() {
           </span>
           <span className="stat" title="Free heap"><MemoryStick size={14} /> {formatBytes(info.freeMemory)}</span>
           <span className="stat wide" title="Controller clock"><Clock size={14} /> {info.time?.split(' ')[1] ?? '–'}</span>
+          {info.passwordSet === false && (
+            <button className="stat bad stat-action" onClick={() => void changePassword()} title="Anyone on the network can change this controller: set a password">
+              <LockOpen size={14} /> No password
+            </button>
+          )}
         </>
       )}
       <button className="icon-button" onClick={() => void refreshInfo()} title="Refresh now (every 30 s automatically)">

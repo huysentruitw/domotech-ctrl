@@ -11,7 +11,7 @@ createServer(async (req, res) => {
   let body = '';
   for await (const chunk of req) body += chunk;
 
-  const [status, text] = controller.handle(req.method ?? 'GET', req.url ?? '/', body);
+  const [status, text] = controller.handle(req.method ?? 'GET', req.url ?? '/', body, req.headers);
 
   await new Promise((resolve) => setTimeout(resolve, 40 + Math.random() * 80));
   console.log(`${req.method} ${req.url} → ${status}`);

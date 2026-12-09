@@ -19,7 +19,15 @@ export interface DeviceResponse {
 export interface DeviceRequest {
   method?: 'GET' | 'POST';
   body?: string;
+  password?: string;
   timeoutMs?: number;
+}
+
+export function headersFor(request: DeviceRequest): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (request.body !== undefined) headers['Content-Type'] = 'text/plain';
+  if (request.password) headers.Authorization = `Bearer ${request.password}`;
+  return headers;
 }
 
 export const isTauri = (): boolean => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -51,7 +59,7 @@ export function deviceRequest(host: string, path: string, request: DeviceRequest
       response = await fetchFn(urlFor(host, path), {
         method,
         body: request.body,
-        headers: request.body !== undefined ? { 'Content-Type': 'text/plain' } : undefined,
+        headers: headersFor(request),
         signal: AbortSignal.timeout(request.timeoutMs ?? 10_000),
       });
     } catch (error) {

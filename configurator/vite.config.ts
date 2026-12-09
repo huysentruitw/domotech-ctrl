@@ -31,10 +31,14 @@ function deviceProxyMiddleware(): Connect.NextHandleFunction {
     const method = req.method ?? 'GET';
     try {
       const body = method === 'GET' || method === 'HEAD' ? undefined : await readBody(req);
+      const headers: Record<string, string> = {};
+      if (body) headers['Content-Type'] = req.headers['content-type'] ?? 'text/plain';
+      if (req.headers.authorization) headers.Authorization = req.headers.authorization;
+
       const upstream = await fetch(`http://${host}${match[2] ?? '/'}`, {
         method,
         body,
-        headers: body ? { 'Content-Type': req.headers['content-type'] ?? 'text/plain' } : undefined,
+        headers,
         signal: AbortSignal.timeout(90_000),
       });
 

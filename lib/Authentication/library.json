@@ -1,0 +1,20 @@
+{
+  "name": "Authentication",
+  "version": "1.0.0",
+  "description": "Password protection of the HTTP API",
+  "keywords": "authentication, password, esp32, esp-idf",
+  "frameworks": "espidf",
+  "platforms": [
+    "espressif32",
+    "native"
+  ],
+  "dependencies": {
+  },
+  "srcDir": "src",
+  "build": {
+    "flags": [
+      "-I$IDF_PATH/components/driver/include",
+      "-I$IDF_PATH/components/esp_rom/include"
+    ]
+  }
+}

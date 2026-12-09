@@ -38,6 +38,7 @@ Type=Climate
 const INFO = `Domotech CTRL
 
 Version: 1.0
+Partition: app1
 Free memory: 176856 bytes
 Wifi RSSI: -77dBm, quality: 46%
 MQTT: connected for 25m 25s
@@ -184,6 +185,7 @@ describe('device info', () => {
       raw: INFO,
       title: 'Domotech CTRL',
       version: '1.0',
+      partition: 'app1',
       freeMemory: 176856,
       rssi: -77,
       quality: 46,

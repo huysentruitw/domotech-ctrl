@@ -88,6 +88,7 @@ interface State {
 
   busy: string | null;
   applyProgress?: ApplyProgress;
+  firmwareUpdate?: 'uploading' | 'restarting';
   applyErrors: Record<string, string>;
 
   toasts: Toast[];
@@ -126,6 +127,7 @@ interface Actions {
 
   unlock(): Promise<void>;
   changePassword(): Promise<void>;
+  updateFirmware(file: File): Promise<void>;
 
   tidyUp(): void;
   toast(kind: Toast['kind'], message: string): void;
@@ -141,6 +143,25 @@ export type Store = State & Actions;
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 const isUnauthorized = (error: unknown): boolean => error instanceof DeviceError && error.status === 401;
+
+const RESTART_GRACE_MS = 3_000;
+const RESTART_POLL_INTERVAL_MS = 2_000;
+export const RESTART_TIMEOUT_MS = 120_000;
+
+const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+async function waitForRestart(device: DeviceClient): Promise<DeviceInfo | null> {
+  const deadline = Date.now() + RESTART_TIMEOUT_MS;
+  await delay(RESTART_GRACE_MS);
+  while (Date.now() < deadline) {
+    try {
+      return await device.getInfo();
+    } catch {
+      await delay(RESTART_POLL_INTERVAL_MS);
+    }
+  }
+  return null;
+}
 
 export function changeKey(change: Change): string {
   switch (change.kind) {
@@ -629,6 +650,44 @@ export const useStore = create<Store>()((set, get) => {
         set({ busy: null });
       }
       await get().refreshInfo();
+    },
+
+    async updateFirmware(file) {
+      if (get().busy) return;
+
+      const { host, info: before } = get();
+      const confirmed = await get().ask({
+        title: 'Update the firmware?',
+        body: `This uploads ${file.name} (${Math.round(file.size / 1024)} KB) to ${host}, which then restarts with it and is offline for a moment. If the new firmware does not start properly, the controller goes back to the current one.`,
+        confirmLabel: 'Update and restart',
+      });
+      if (!confirmed || host !== get().host) return;
+
+      const device = client();
+      set({ busy: 'Updating the firmware', firmwareUpdate: 'uploading' });
+      try {
+        await device.updateFirmware(new Uint8Array(await file.arrayBuffer()));
+        set({ firmwareUpdate: 'restarting' });
+        get().toast('info', 'Firmware uploaded, waiting for the controller to restart');
+
+        const after = await waitForRestart(device);
+        if (!after) {
+          get().toast('error', `The controller at ${host} did not come back within ${RESTART_TIMEOUT_MS / 60_000} minutes`);
+        } else {
+          if (device.host === get().host) set({ info: after, infoAt: Date.now(), online: true });
+          if (before?.partition !== undefined && after.partition === before.partition) {
+            get().toast('error', `The new firmware did not start properly: the controller went back to version ${after.version ?? '?'}`);
+          } else {
+            get().toast('success', `Firmware updated to version ${after.version ?? '?'}`);
+          }
+        }
+      } catch (error) {
+        get().toast('error', messageOf(error));
+        if (isUnauthorized(error)) void get().unlock();
+      } finally {
+        set({ busy: null, firmwareUpdate: undefined });
+      }
+      await get().load({ keepDraft: true });
     },
 
     tidyUp() {

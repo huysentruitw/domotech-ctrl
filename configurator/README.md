@@ -49,7 +49,7 @@ and in the configurator.
 
 | Endpoint | Used for |
 | --- | --- |
-| `GET /` | Status in the top bar, refreshed every 30 seconds, including whether a password is set; never needs the password |
+| `GET /` | Status in the top bar, refreshed every 30 seconds, including whether a password is set and the firmware version and partition; never needs the password |
 | `GET /known-filters` | The filter palette and filter pins |
 | `GET /configuration/modules` | Modules, their pins and pin names |
 | `POST /configuration/update-module?address=` | Naming module pins |
@@ -63,6 +63,15 @@ and in the configurator.
 | `GET /diagnostics`, `GET /files`, `GET /files/<name>` | Device panel |
 | `POST /reset` | Device panel, danger zone; also clears the password |
 | `POST /password` | Setting or changing the password (the body is the new password); needs the current one once set |
+| `POST /firmware` | Device panel, updating the firmware (the body is `firmware.bin` as is); the controller restarts after answering |
+
+### Firmware updates
+
+The device panel's **Firmware** section shows the running version and uploads a `firmware.bin`
+(`.pio/build/esp32dev/firmware.bin` after `pio run -e esp32dev`) after asking for confirmation. Once the controller has
+answered, the configurator polls `GET /` until it is back (for up to two minutes) and reloads. When the controller comes
+back on the same partition, the new firmware did not start properly and the controller went back to the previous one,
+which the configurator reports as an error.
 
 ## Editing model
 

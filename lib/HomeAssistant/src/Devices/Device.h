@@ -3,6 +3,7 @@
 #include <Filter.h>
 #include <StaticList.h>
 
+#include "Availability.h"
 #include "IEventBus.h"
 #include "JsonEscape.h"
 

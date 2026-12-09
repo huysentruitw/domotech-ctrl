@@ -231,8 +231,9 @@ describe('settings', () => {
     expect(settingValue(dimmer({ FadeTime: 5 }), TYPES[1], 'FadeTime')).toBe(5);
   });
 
-  it('start over when the type changes', () => {
+  it('start over from the defaults when the type changes', () => {
     expect(changeType(dimmer({ FadeTime: 5 }), TYPES[0], TYPES[1]).filter.settings).toEqual({});
+    expect(changeType(dimmer({ FadeTime: 5 }), TYPES[1], TYPES[0]).filter.settings).toEqual({ FadeTime: 2 });
   });
 });
 

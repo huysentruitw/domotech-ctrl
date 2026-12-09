@@ -162,6 +162,7 @@ describe('settings', () => {
     await state().applyChanges();
 
     expect(deviceFilter(heating.id)?.settings).toBe('StartDelay:120,PumpOverrun:300');
+    expect(pendingChanges()).toEqual([]);
   });
 });
 

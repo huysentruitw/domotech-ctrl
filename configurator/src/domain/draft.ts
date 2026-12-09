@@ -160,8 +160,12 @@ export function changeType(filter: DraftFilter, newType: FilterTypeDef, oldType:
     const newPin = findPin(newType, m.local);
     return newPin !== undefined && (oldPin === undefined || oldPin.valueType === newPin.valueType);
   });
-  return { filter: { ...filter, type: newType.type, connections, settings: {} }, dropped: filter.connections.length - connections.length };
+  return { filter: { ...filter, type: newType.type, connections, settings: defaultSettings(newType) }, dropped: filter.connections.length - connections.length };
 }
+
+// The controller stores every setting, defaults included
+export const defaultSettings = (type: FilterTypeDef | undefined): Settings =>
+  Object.fromEntries((type?.settings ?? []).map((s) => [s.name, s.default]));
 
 export function settingValue(filter: DraftFilter, type: FilterTypeDef | undefined, name: string): number | undefined {
   return filter.settings[name] ?? type?.settings.find((s) => s.name === name)?.default;

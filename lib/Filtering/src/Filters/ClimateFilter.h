@@ -3,6 +3,7 @@
 #include <IPinObserver.h>
 
 #include "Filter.h"
+#include "IFilterStateStore.h"
 
 #include <cstdint>
 #include <memory>
@@ -31,7 +32,7 @@ public:
 
     static constexpr uint16_t MinimumSwitchIntervalIn100Ms = 3 * 60 * 10;
 
-    ClimateFilter(std::string_view id = {}) noexcept;
+    ClimateFilter(std::string_view id = {}, IFilterStateStore* stateStore = nullptr) noexcept;
 
     void Every100Ms() noexcept override;
 
@@ -48,6 +49,7 @@ public:
     std::weak_ptr<Pin> GetStateChangedPin() const noexcept;
 
 private:
+    IFilterStateStore* const m_stateStore;
     ClimateMode m_mode = ClimateMode::Heat;
     ClimatePreset m_preset = ClimatePreset::Day;
     std::optional<float> m_overrideTemperature;
@@ -60,6 +62,8 @@ private:
     void Regulate() noexcept;
     void OnCommand() noexcept;
     void NotifyStateChanged() noexcept;
+    void LoadState() noexcept;
+    void SaveState() const noexcept;
 
     const std::shared_ptr<Pin>& TemperatureInputPin() const noexcept { return m_inputPins[0]; }
     const std::shared_ptr<Pin>& DayInputPin() const noexcept { return m_inputPins[1]; }

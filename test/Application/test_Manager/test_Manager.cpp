@@ -1,4 +1,5 @@
 #include <unity.h>
+#include <Filters/ClimateFilter.h>
 #include <Manager.h>
 
 #include "../../Mocks/MockStorage.h"
@@ -15,10 +16,12 @@ namespace
     public:
         std::vector<std::string> Registered;
         std::vector<std::string> Unregistered;
+        std::vector<std::weak_ptr<Filter>> Filters;
 
         bool RegisterAsDevice(std::weak_ptr<Filter> filter) noexcept override
         {
             Registered.emplace_back(filter.lock()->GetId());
+            Filters.push_back(filter);
             return true;
         }
 
@@ -405,9 +408,153 @@ void Start_InvalidSettingsInTheFile_FallsBackToTheDefaults()
     TEST_ASSERT_EQUAL(RemoveFilterStatus::NoError, restarted.RemoveFilter("Heating"));
 }
 
+constexpr char RoomConnections[] = "I1=A3:O2,O0=A5:I3";
+
+std::shared_ptr<ClimateFilter> RegisteredClimate(std::string_view id)
+{
+    for (auto it = bridge->Filters.rbegin(); it != bridge->Filters.rend(); ++it)
+    {
+        if (const auto filter = it->lock(); filter && filter->GetId() == id)
+            return std::static_pointer_cast<ClimateFilter>(filter);
+    }
+
+    return nullptr;
+}
+
+bool Exists(std::string_view fileName)
+{
+    return storage->ReadFileInChunks(fileName, [](const char*, size_t) { return true; });
+}
+
+void Start_RestoresTheClimateState()
+{
+    // Arrange
+    manager->CreateFilter("Room", "Climate", RoomConnections);
+    RegisteredClimate("Room")->SetMode(ClimateMode::Off);
+    manager.reset();
+
+    // Act
+    Manager restarted(*storage, *bridge);
+    restarted.Start();
+
+    // Assert
+    TEST_ASSERT_EQUAL(ClimateMode::Off, RegisteredClimate("Room")->GetMode());
+}
+
+void UpdateFilter_KeepsTheClimateState()
+{
+    // Arrange
+    manager->CreateFilter("Room", "Climate", RoomConnections);
+    RegisteredClimate("Room")->SetPreset(ClimatePreset::Night);
+
+    // Act
+    const auto result = manager->UpdateFilter("Room", "", "", RoomConnections, "NightTemperature:16");
+
+    // Assert
+    TEST_ASSERT_EQUAL(UpdateFilterStatus::NoError, result.Status);
+    TEST_ASSERT_EQUAL(ClimatePreset::Night, RegisteredClimate("Room")->GetPreset());
+}
+
+void UpdateFilter_Rename_MovesTheClimateState()
+{
+    // Arrange
+    manager->CreateFilter("Room", "Climate", RoomConnections);
+    RegisteredClimate("Room")->SetPreset(ClimatePreset::Night);
+
+    // Act
+    const auto result = manager->UpdateFilter("Room", "Bedroom", "", RoomConnections);
+
+    // Assert
+    TEST_ASSERT_EQUAL(UpdateFilterStatus::NoError, result.Status);
+    TEST_ASSERT_EQUAL(ClimatePreset::Night, RegisteredClimate("Bedroom")->GetPreset());
+    TEST_ASSERT_FALSE(Exists("State_room.ini"));
+    TEST_ASSERT_TRUE(Exists("State_bedroom.ini"));
+}
+
+void UpdateFilter_FailedRename_KeepsTheClimateState()
+{
+    // Arrange
+    manager->CreateFilter("Room", "Climate", RoomConnections);
+    RegisteredClimate("Room")->SetPreset(ClimatePreset::Night);
+
+    // Act
+    const auto result = manager->UpdateFilter("Room", "Bedroom", "", "I1=A3:O2,O0=A9:I3");
+
+    // Assert
+    TEST_ASSERT_EQUAL(UpdateFilterStatus::InvalidReplacement, result.Status);
+    TEST_ASSERT_TRUE(Exists("State_room.ini"));
+    TEST_ASSERT_FALSE(Exists("State_bedroom.ini"));
+}
+
+void UpdateFilter_RenameOntoAnotherClimate_LeavesItsState()
+{
+    // Arrange
+    manager->CreateFilter("Room", "Climate", RoomConnections);
+    manager->CreateFilter("Bedroom", "Climate", "I1=A3:O3,O0=A5:I4");
+    RegisteredClimate("Room")->SetPreset(ClimatePreset::Night);
+    RegisteredClimate("Bedroom")->SetMode(ClimateMode::Off);
+
+    // Act
+    const auto result = manager->UpdateFilter("Room", "Bedroom", "", RoomConnections);
+
+    // Assert
+    TEST_ASSERT_NOT_EQUAL(UpdateFilterStatus::NoError, result.Status);
+    TEST_ASSERT_TRUE(ReadFile("State_bedroom.ini").find("Mode=Off") != std::string::npos);
+    TEST_ASSERT_TRUE(ReadFile("State_room.ini").find("Preset=Night") != std::string::npos);
+}
+
+void UpdateFilter_ChangeType_RemovesTheClimateState()
+{
+    // Arrange
+    manager->CreateFilter("Room", "Climate", RoomConnections);
+    RegisteredClimate("Room")->SetPreset(ClimatePreset::Night);
+
+    // Act
+    const auto result = manager->UpdateFilter("Room", "", "DigitalPassthrough", "I0=A3:O2,O0=A5:I3");
+
+    // Assert
+    TEST_ASSERT_EQUAL(UpdateFilterStatus::NoError, result.Status);
+    TEST_ASSERT_FALSE(Exists("State_room.ini"));
+}
+
+void RemoveFilter_RemovesTheClimateState()
+{
+    // Arrange
+    manager->CreateFilter("Room", "Climate", RoomConnections);
+    RegisteredClimate("Room")->SetPreset(ClimatePreset::Night);
+
+    // Act
+    manager->RemoveFilter("Room");
+
+    // Assert
+    TEST_ASSERT_FALSE(Exists("State_room.ini"));
+}
+
+void ForgetModule_RemovesTheClimateState()
+{
+    // Arrange
+    manager->CreateFilter("Room", "Climate", RoomConnections);
+    RegisteredClimate("Room")->SetPreset(ClimatePreset::Night);
+
+    // Act
+    manager->ForgetModule(5);
+
+    // Assert
+    TEST_ASSERT_FALSE(Exists("State_room.ini"));
+}
+
 int main(int argc, char** argv)
 {
     UNITY_BEGIN();
+
+    RUN_TEST(Start_RestoresTheClimateState);
+    RUN_TEST(UpdateFilter_KeepsTheClimateState);
+    RUN_TEST(UpdateFilter_Rename_MovesTheClimateState);
+    RUN_TEST(UpdateFilter_FailedRename_KeepsTheClimateState);
+    RUN_TEST(UpdateFilter_RenameOntoAnotherClimate_LeavesItsState);
+    RUN_TEST(UpdateFilter_ChangeType_RemovesTheClimateState);
+    RUN_TEST(RemoveFilter_RemovesTheClimateState);
+    RUN_TEST(ForgetModule_RemovesTheClimateState);
 
     RUN_TEST(CreateFilter_WithSettings_StoresThem);
     RUN_TEST(CreateFilter_InvalidSettings_Fails);

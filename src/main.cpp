@@ -80,7 +80,7 @@ extern "C" void app_main()
     xTaskCreate(
         ProcessTask,    // Task function
         "PROCESS",      // Name (for debugging)
-        4096,           // Stack size in bytes
+        6144,           // Stack size in bytes
         NULL,           // Task parameter
         5,              // Task priority (higher = more important)
         NULL            // Optional handle

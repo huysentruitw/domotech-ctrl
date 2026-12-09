@@ -19,6 +19,7 @@ Manager::Manager(IStorage& storage, IBridge& bridge) noexcept
     , m_bus(m_busDriver)
     , m_modules(storage, MODULES_FILE_NAME)
     , m_filters(storage, FILTERS_FILE_NAME)
+    , m_filterStates(storage)
 {
 }
 
@@ -130,7 +131,10 @@ bool Manager::ForgetModule(uint8_t address) noexcept
         return false;
 
     for (const auto& filter : m_filters.RemoveFiltersConnectedTo(address))
+    {
         m_bridge.UnregisterAsDevice(filter);
+        m_filterStates.RemoveState(filter->GetId());
+    }
 
     return m_modules.Remove(address);
 }
@@ -140,7 +144,10 @@ void Manager::ForgetEverything() noexcept
     LockGuard guard(m_syncRoot);
 
     for (const auto& filter : m_filters)
+    {
         m_bridge.UnregisterAsDevice(filter);
+        m_filterStates.RemoveState(filter->GetId());
+    }
 
     m_filters.Clear();
     m_modules.Clear();
@@ -175,6 +182,7 @@ RemoveFilterStatus Manager::RemoveFilter(std::string_view id) noexcept
 
     const bool stored = m_filters.RemoveFilter(id);
     m_bridge.UnregisterAsDevice(filter);
+    m_filterStates.RemoveState(filter->GetId());
 
     return stored ? RemoveFilterStatus::NoError : RemoveFilterStatus::FailedToStoreFilters;
 }
@@ -233,12 +241,23 @@ UpdateFilterResult Manager::UpdateFilter(std::string_view id, std::string_view n
     // Frees the module pins, so the replacement can take over (some of) the same connections
     const auto previousConnections = DisconnectAllPins(*existing);
 
+    // Before creating the replacement, which loads its state
+    const bool renamedState = sameType && !m_filters.TryGetFilterById(replacementId)
+        && m_filterStates.RenameState(existing->GetId(), replacementId);
+    auto undo = [&](UpdateFilterStatus status)
+    {
+        if (renamedState)
+            m_filterStates.RenameState(replacementId, existing->GetId());
+
+        Reconnect(previousConnections);
+        return status;
+    };
+
     UpdateFilterResult result { .Status = UpdateFilterStatus::NoError };
     auto replacement = CreateAndConnectFilter(replacementId, replacementTypeName, connections, replacementSettings, result.Replacement, id);
     if (!replacement)
     {
-        Reconnect(previousConnections);
-        result.Status = UpdateFilterStatus::InvalidReplacement;
+        result.Status = undo(UpdateFilterStatus::InvalidReplacement);
         return result;
     }
 
@@ -246,17 +265,19 @@ UpdateFilterResult Manager::UpdateFilter(std::string_view id, std::string_view n
     const auto storedReplacement = m_filters.ReplaceFilter(id, std::move(replacement), connections);
     if (!storedReplacement)
     {
-        Reconnect(previousConnections);
-        result.Status = UpdateFilterStatus::FailedToStoreFilter;
+        result.Status = undo(UpdateFilterStatus::FailedToStoreFilter);
         return result;
     }
+
+    if (!sameType)
+        m_filterStates.RemoveState(existing->GetId());
 
     m_bridge.UnregisterAsDevice(existing);
     m_bridge.RegisterAsDevice(storedReplacement);
     return result;
 }
 
-std::unique_ptr<Filter> Manager::CreateAndConnectFilter(std::string_view id, std::string_view typeName, std::string_view connections, std::string_view settings, CreateFilterResult& result, std::string_view replacingId) const noexcept
+std::unique_ptr<Filter> Manager::CreateAndConnectFilter(std::string_view id, std::string_view typeName, std::string_view connections, std::string_view settings, CreateFilterResult& result, std::string_view replacingId) noexcept
 {
     std::vector<std::pair<std::weak_ptr<Pin>, std::weak_ptr<Pin>>> pinConnections;
     auto fail = [&](CreateFilterStatus status, std::optional<size_t> failedAtMappingIndex = std::nullopt) -> std::unique_ptr<Filter>
@@ -271,7 +292,7 @@ std::unique_ptr<Filter> Manager::CreateAndConnectFilter(std::string_view id, std
     if (id != replacingId && m_filters.TryGetFilterById(id) != nullptr)
         return fail(CreateFilterStatus::FilterAlreadyExists);
 
-    auto filter = FilterFactory::TryCreateFilterByTypeName(typeName, id);
+    auto filter = FilterFactory::TryCreateFilterByTypeName(typeName, id, &m_filterStates);
     if (filter == nullptr)
         return fail(CreateFilterStatus::UnknownFilterType);
 

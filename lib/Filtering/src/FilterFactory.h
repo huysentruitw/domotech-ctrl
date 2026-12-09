@@ -2,6 +2,7 @@
 
 #include "Filter.h"
 #include "FilterType.h"
+#include "IFilterStateStore.h"
 
 #include <array>
 #include <memory>
@@ -23,6 +24,6 @@ public:
         FilterType::HeatingSource,
     };
 
-    static std::unique_ptr<Filter> TryCreateFilter(FilterType type, std::string_view id) noexcept;
-    static std::unique_ptr<Filter> TryCreateFilterByTypeName(std::string_view typeName, std::string_view id) noexcept;
+    static std::unique_ptr<Filter> TryCreateFilter(FilterType type, std::string_view id, IFilterStateStore* stateStore = nullptr) noexcept;
+    static std::unique_ptr<Filter> TryCreateFilterByTypeName(std::string_view typeName, std::string_view id, IFilterStateStore* stateStore = nullptr) noexcept;
 };

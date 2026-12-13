@@ -62,6 +62,7 @@ export interface FilterConfig extends FilterDefinition {
 export interface DeviceInfo {
   title?: string;
   version?: string;
+  partition?: string;
   freeMemory?: number;
   rssi?: number;
   quality?: number;
@@ -250,6 +251,7 @@ export function parseDeviceInfo(text: string): DeviceInfo {
     const value = line.slice(separator + 1).trim();
 
     if (key === 'version') info.version = value;
+    else if (key === 'partition') info.partition = value;
     else if (key === 'free memory') info.freeMemory = Number.parseInt(value, 10);
     else if (key === 'current time') info.time = value;
     else if (key === 'api password') info.passwordSet = value.toLowerCase() === 'set';

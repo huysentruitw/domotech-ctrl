@@ -1,5 +1,6 @@
 #include "WebServer.h"
 
+#include <FirmwareUpdate.h>
 #include <FormDecoder.h>
 #include <IniReader.h>
 #include <KnownFiltersWriter.h>
@@ -7,9 +8,12 @@
 #include <PinNames.h>
 
 #include "KeyVault.h"
+#include "OtaFirmwareWriter.h"
 
 #include "esp_heap_caps.h"
 #include "esp_http_server.h"
+#include "esp_ota_ops.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -23,6 +27,10 @@
 #include <optional>
 #include <string>
 #include <vector>
+
+constexpr size_t FirmwareChunkSize = 4096;
+constexpr int MaxConsecutiveReceiveTimeouts = 6;
+constexpr uint64_t RestartDelayMicroseconds = 1000 * 1000;
 
 struct WebServerContext
 {
@@ -74,8 +82,9 @@ esp_err_t index_handler(httpd_req_t *req)
     };
 
     append(snprintf(response, sizeof(response),
-        "Domotech CTRL\n\nVersion: %.*s\nFree memory: %" PRIu32 " bytes\n",
+        "Domotech CTRL\n\nVersion: %.*s\nPartition: %s\nFree memory: %" PRIu32 " bytes\n",
         (int)context->version.length(), context->version.data(),
+        esp_ota_get_running_partition()->label,
         (uint32_t)esp_get_free_heap_size()));
 
     int8_t rssi = context->wifi->GetRssi();
@@ -642,6 +651,127 @@ esp_err_t password_handler(httpd_req_t *req)
     return ESP_OK;
 }
 
+static void SendFirmwareUpdateError(httpd_req_t *req, FirmwareUpdateStatus status, size_t capacity)
+{
+    switch (status)
+    {
+        case FirmwareUpdateStatus::NoError:
+            break;
+
+        case FirmwareUpdateStatus::EmptyImage:
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Missing firmware image");
+            break;
+
+        case FirmwareUpdateStatus::ImageTooLarge:
+        {
+            char message[64];
+            snprintf(message, sizeof(message), "Firmware image too large: at most %u bytes", (unsigned)capacity);
+            httpd_resp_send_err(req, HTTPD_413_CONTENT_TOO_LARGE, message);
+            break;
+        }
+
+        case FirmwareUpdateStatus::NotAnAppImage:
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Not an ESP32 app image, pick firmware.bin");
+            break;
+
+        case FirmwareUpdateStatus::SizeMismatch:
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "The firmware image is not as long as announced");
+            break;
+
+        case FirmwareUpdateStatus::InvalidImage:
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid firmware image: corrupt or not for this chip");
+            break;
+
+        case FirmwareUpdateStatus::NoUpdatePartition:
+            httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "No partition to update, flash the OTA partition table over USB first");
+            break;
+
+        case FirmwareUpdateStatus::FailedToBegin:
+            httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to prepare the update partition");
+            break;
+
+        case FirmwareUpdateStatus::FailedToWrite:
+            httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to write the firmware");
+            break;
+
+        case FirmwareUpdateStatus::FailedToActivate:
+            httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to boot from the new firmware");
+            break;
+    }
+}
+
+static void RestartShortly()
+{
+    const esp_timer_create_args_t args =
+    {
+        .callback = [](void*) { esp_restart(); },
+        .arg = nullptr,
+        .dispatch_method = ESP_TIMER_TASK,
+        .name = "restart",
+        .skip_unhandled_events = false,
+    };
+
+    esp_timer_handle_t timer = nullptr;
+    if (esp_timer_create(&args, &timer) != ESP_OK || esp_timer_start_once(timer, RestartDelayMicroseconds) != ESP_OK)
+        esp_restart();
+}
+
+// Body: the firmware image as built (firmware.bin), sent as is. It goes to the app partition that is not running and
+// is booted from after a restart, which follows a second after the answer. The whole body is read, also after a
+// failure, so the client gets the reason.
+esp_err_t firmware_handler(httpd_req_t *req)
+{
+    httpd_resp_set_hdr(req, "Connection", "close");
+
+    std::unique_ptr<uint8_t[]> chunk(new (std::nothrow) uint8_t[FirmwareChunkSize]);
+    if (!chunk)
+    {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Not enough memory to receive the firmware");
+        return ESP_FAIL;
+    }
+
+    OtaFirmwareWriter writer;
+    FirmwareUpdate update(writer);
+    update.Begin(req->content_len);
+
+    size_t remaining = req->content_len;
+    int consecutiveTimeouts = 0;
+    while (remaining > 0)
+    {
+        const int received = httpd_req_recv(req, (char*)chunk.get(), std::min(remaining, FirmwareChunkSize));
+        if (received == HTTPD_SOCK_ERR_TIMEOUT && ++consecutiveTimeouts < MaxConsecutiveReceiveTimeouts)
+            continue;
+
+        if (received == HTTPD_SOCK_ERR_TIMEOUT)
+        {
+            httpd_resp_send_err(req, HTTPD_408_REQ_TIMEOUT, "Timed out receiving the firmware");
+            return ESP_FAIL;
+        }
+
+        if (received <= 0)
+        {
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Failed to receive the firmware");
+            return ESP_FAIL;
+        }
+
+        consecutiveTimeouts = 0;
+        update.Write(std::span<const uint8_t>(chunk.get(), received));
+        remaining -= received;
+    }
+
+    const auto status = update.Finish();
+    if (status != FirmwareUpdateStatus::NoError)
+    {
+        SendFirmwareUpdateError(req, status, writer.GetCapacity());
+        return ESP_FAIL;
+    }
+
+    httpd_resp_set_type(req, "text/plain");
+    httpd_resp_sendstr(req, "Firmware updated, restarting");
+    RestartShortly();
+    return ESP_OK;
+}
+
 esp_err_t reset_handler(httpd_req_t *req)
 {
     KeyVault::Clear();
@@ -651,7 +781,7 @@ esp_err_t reset_handler(httpd_req_t *req)
     return ESP_OK;
 }
 
-void WebServer::Start(std::string_view version, IStorage& storage, Manager& manager, SystemClock& systemClock, Wifi& wifi, const HomeAssistantBridge& homeAssistantBridge, ApiPassword& apiPassword) noexcept
+bool WebServer::Start(std::string_view version, IStorage& storage, Manager& manager, SystemClock& systemClock, Wifi& wifi, const HomeAssistantBridge& homeAssistantBridge, ApiPassword& apiPassword) noexcept
 {
     static WebServerContext context
     {
@@ -668,10 +798,11 @@ void WebServer::Start(std::string_view version, IStorage& storage, Manager& mana
     httpd_handle_t server = NULL;
 
     config.stack_size = 8192;
-    config.max_uri_handlers = 15; // Exactly the handlers registered below; raise when adding one
+    config.max_uri_handlers = 16; // Exactly the handlers registered below; raise when adding one
     config.uri_match_fn = httpd_uri_match_wildcard;
 
-    if (httpd_start(&server, &config) == ESP_OK)
+    const bool started = httpd_start(&server, &config) == ESP_OK;
+    if (started)
     {
         httpd_uri_t hello_uri =
         {
@@ -807,5 +938,16 @@ void WebServer::Start(std::string_view version, IStorage& storage, Manager& mana
             .user_ctx  = &context,
         };
         httpd_register_uri_handler(server, &password_uri);
+
+        httpd_uri_t firmware_uri =
+        {
+            .uri       = "/firmware",
+            .method    = HTTP_POST,
+            .handler   = RequirePassword<firmware_handler>,
+            .user_ctx  = &context,
+        };
+        httpd_register_uri_handler(server, &firmware_uri);
     }
+
+    return started;
 }

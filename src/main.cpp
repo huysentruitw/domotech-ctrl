@@ -4,6 +4,7 @@
 #include <Manager.h>
 #include <Wifi.h>
 
+#include "FirmwareRollback.h"
 #include "KeyVault.h"
 #include "KeyVaultPasswordHashStore.h"
 #include "SetupWebServer.h"
@@ -16,8 +17,8 @@
 #include "esp_rom_sys.h"
 #include "nvs_flash.h"
 
-#define VERSION "1.0"
 #define POSIX_TIMEZONE "CET-1CEST,M3.5.0/2,M10.5.0/3" // Belgium
+#define NEW_FIRMWARE_DEADLINE_SECONDS 60
 
 LittleFsStorage storage;
 Wifi wifi;
@@ -57,6 +58,7 @@ void OnAllocationFailed(size_t size, uint32_t caps, const char* functionName)
 extern "C" void app_main()
 {
     heap_caps_register_failed_alloc_callback(OnAllocationFailed);
+    FirmwareRollback::RollBackUnlessMarkedValidWithin(NEW_FIRMWARE_DEADLINE_SECONDS);
 
     ESP_ERROR_CHECK(nvs_flash_init());  // Required for Wi-Fi
     wifi.Init();
@@ -92,12 +94,15 @@ extern "C" void app_main()
         NULL            // Optional handle
     );
 
-    WebServer::Start(
-        VERSION,
+    const bool webServerStarted = WebServer::Start(
+        FIRMWARE_VERSION,
         storage,
         manager,
         systemClock,
         wifi,
         homeAssistantBridge,
         apiPassword);
+
+    if (webServerStarted)
+        FirmwareRollback::MarkValid();
 }

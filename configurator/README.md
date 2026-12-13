@@ -74,11 +74,24 @@ The canvas enforces what the firmware enforces: wires run from an output to an i
 filter and a module; an input takes one wire (a new one replaces it); a filter holds at most 8 wires and needs at least
 one. Node positions are remembered per controller in the browser (or app) storage; the controller does not store them.
 
+## Backups
+
+The device panel saves a backup: one JSON file with the module pin names (per address, with the module type), the filters
+(name, type, connections, settings; not their ids) and the node positions. It holds what the controller has, not the
+unapplied changes.
+
+Restoring a backup does not touch the controller: it replaces the draft and the pin names with the backup's, as unapplied
+changes to review and Apply. A filter with the same name and type as one on the controller becomes an update of that
+filter; the other filters on the controller are removed. Modules cannot be created, so detect them first: the restore
+lists modules that are missing or of another type, and wires to a missing module block Apply until they are removed.
+
+The backup is saved like a browser download, so where it lands depends on the webview (normally the downloads folder).
+
 ## Layout
 
 ```
 src/api/        INI parsing, the data model, the HTTP client
-src/domain/     draft filters, wiring rules, diffing against the controller, auto layout (pure, unit tested)
+src/domain/     draft filters, wiring rules, diffing against the controller, backups, auto layout (pure, unit tested)
 src/state/      the zustand store: loading, editing, applying
 src/ui/         React components: canvas, nodes, sidebar, inspector, changes bar, device panel
 mock/           the fake controller (also used by the store tests)

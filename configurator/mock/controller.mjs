@@ -61,7 +61,7 @@ const SAMPLE_MODULES = [
 ];
 const UNDETECTED_MODULES = [{ type: 'Relais', address: 21, data: 0x0004 }];
 
-export function createMockController() {
+export function createMockController({ restartMs = 2000 } = {}) {
   let modules = structuredClone(SAMPLE_MODULES);
   let filters = [
     { id: '1a2b3c01', name: 'Lamp bureau', type: 'Light', connections: 'I0=A3:O0,O0=A5:I0,I1=A5:O0' },
@@ -78,6 +78,9 @@ export function createMockController() {
   ];
   const startedAt = Date.now();
   let password = null;
+  let firmwareUpdates = 0;
+  let partition = 'app0';
+  let restartingUntil = 0;
 
   const isValidPassword = (candidate) =>
     candidate.length > 0 && candidate.length <= 64 && /^[\x20-\x7e]*$/.test(candidate) && candidate.trim() === candidate;
@@ -198,7 +201,8 @@ export function createMockController() {
     return [
       'Domotech CTRL',
       '',
-      'Version: 1.0-mock',
+      `Version: 1.${firmwareUpdates}-mock`,
+      `Partition: ${partition}`,
       `Free memory: ${170000 + Math.floor(Math.random() * 8000)} bytes`,
       `Wifi RSSI: ${rssi}dBm, quality: ${Math.min(100, 2 * (rssi + 100))}%`,
       `MQTT: connected for ${Math.floor(uptime / 60)}m ${uptime % 60}s`,
@@ -315,6 +319,14 @@ export function createMockController() {
       password = body;
       return [200, 'Password set'];
     },
+    'POST /firmware': (_query, body) => {
+      if (body.length === 0) return [400, 'Missing firmware image'];
+      if (typeof body === 'string' || body[0] !== 0xe9) return [400, 'Not an ESP32 app image, pick firmware.bin'];
+      firmwareUpdates++;
+      partition = partition === 'app0' ? 'app1' : 'app0';
+      restartingUntil = Date.now() + restartMs;
+      return [200, 'Firmware updated, restarting'];
+    },
   };
 
   const readFile = (pathname) => {
@@ -324,6 +336,7 @@ export function createMockController() {
 
   return {
     handle(method, path, body = '', headers = {}) {
+      if (Date.now() < restartingUntil) return [503, 'Restarting'];
       const url = new URL(path, 'http://mock');
       const key = `${method} ${url.pathname}`;
       const route = method === 'GET' && url.pathname.startsWith('/files/') ? () => readFile(url.pathname) : routes[key];

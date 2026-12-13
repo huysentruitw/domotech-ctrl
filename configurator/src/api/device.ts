@@ -97,4 +97,8 @@ export class DeviceClient {
   async setPassword(newPassword: string): Promise<void> {
     await this.call('/password', { method: 'POST', body: newPassword });
   }
+
+  async updateFirmware(image: Uint8Array<ArrayBuffer>): Promise<void> {
+    await this.call('/firmware', { method: 'POST', body: image, timeoutMs: 180_000 });
+  }
 }

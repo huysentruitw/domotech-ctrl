@@ -1,0 +1,23 @@
+type: http_request
+model: http_request
+id: rq_Fw8uPd3NqZ
+createdAt: 2026-12-09T23:00:00
+updatedAt: 2026-12-09T23:00:00
+workspaceId: wk_u8HifqEVo2
+folderId: null
+authentication: {}
+authenticationType: null
+body:
+  filePath: .pio/build/esp32dev/firmware.bin
+bodyType: binary
+description: Updates the firmware, the body is firmware.bin as is. The controller restarts a second after answering, and goes back to the previous firmware if the new one does not start properly.
+headers:
+- enabled: true
+  name: Content-Type
+  value: application/octet-stream
+  id: Fw8uPd3NqH
+method: POST
+name: Update Firmware
+sortPriority: 12000.0
+url: ${[ api_uri ]}/firmware
+urlParameters: []

@@ -476,6 +476,23 @@ void Start_RestoresTheClimateState()
     TEST_ASSERT_EQUAL(ClimateMode::Off, RegisteredClimate(room.Id)->GetMode());
 }
 
+void Start_ClimateFilterBeforeOthers_RestoresItsState()
+{
+    // Arrange
+    manager.reset();
+    storage->WriteFile("State_0000000c.ini", "[State]\nMode=Off\n");
+    storage->WriteFile("Filter.ini",
+        std::string("[Filter]\nId=0000000c\nName=Room\nType=Climate\nConnections=") + RoomConnections + "\n\n" + Filters);
+
+    // Act
+    Manager restarted(*storage, *bridge);
+    restarted.Start();
+
+    // Assert
+    TEST_ASSERT_EQUAL(ClimateMode::Off, RegisteredClimate("0000000c")->GetMode());
+    TEST_ASSERT_NOT_NULL(RegisteredFilter(LampId).get());
+}
+
 void UpdateFilter_KeepsTheClimateState()
 {
     // Arrange
@@ -521,6 +538,7 @@ int main(int argc, char** argv)
     UNITY_BEGIN();
 
     RUN_TEST(Start_RestoresTheClimateState);
+    RUN_TEST(Start_ClimateFilterBeforeOthers_RestoresItsState);
     RUN_TEST(UpdateFilter_KeepsTheClimateState);
     RUN_TEST(RemoveFilter_RemovesTheClimateState);
     RUN_TEST(ForgetModule_RemovesTheClimateState);

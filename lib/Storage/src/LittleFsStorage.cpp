@@ -181,7 +181,11 @@ bool LittleFsStorage::ReadFileInChunks(std::string_view fileName, FunctionRef<bo
         size_t n = fread(buffer, 1, sizeof(buffer), f);
         if (n > 0)
         {
-            if (!onChunk(buffer, n))
+            m_syncRoot.Release();
+            const bool proceed = onChunk(buffer, n);
+            m_syncRoot.Take();
+
+            if (!proceed)
             {
                 fclose(f);
                 return false; // aborted by callback

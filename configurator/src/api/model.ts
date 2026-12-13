@@ -68,11 +68,22 @@ export interface DeviceInfo {
   mqtt?: string;
   mqttConnected?: boolean;
   time?: string;
+  passwordSet?: boolean;
   raw: string;
 }
 
 // TryParseConnections<8> in the firmware
 export const MAX_MAPPINGS_PER_FILTER = 8;
+
+export const MAX_PASSWORD_LENGTH = 64;
+
+export function validatePassword(password: string): string | null {
+  if (password.length === 0) return 'Enter a password';
+  if (password.length > MAX_PASSWORD_LENGTH) return `At most ${MAX_PASSWORD_LENGTH} characters`;
+  if (/[^\x20-\x7e]/.test(password)) return 'Only printable ASCII characters (no accents or emoji)';
+  if (password.trim() !== password) return 'No spaces at the start or end';
+  return null;
+}
 
 export const pinKey = (pin: PinRef): string => `${pin.direction}${pin.index}`;
 
@@ -241,6 +252,7 @@ export function parseDeviceInfo(text: string): DeviceInfo {
     if (key === 'version') info.version = value;
     else if (key === 'free memory') info.freeMemory = Number.parseInt(value, 10);
     else if (key === 'current time') info.time = value;
+    else if (key === 'api password') info.passwordSet = value.toLowerCase() === 'set';
     else if (key === 'mqtt') {
       info.mqtt = value;
       info.mqttConnected = /^connected\b/i.test(value);

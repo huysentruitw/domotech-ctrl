@@ -1,4 +1,4 @@
-import { Download, FileText, RefreshCw, RotateCcw, Trash2, Upload, X } from 'lucide-react';
+import { Download, FileText, KeyRound, RefreshCw, RotateCcw, Trash2, Upload, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { DeviceClient } from '../api/device';
@@ -7,6 +7,7 @@ import { useStore } from '../state/store';
 
 function useDeviceText(load: (client: DeviceClient) => Promise<string>, autoRefreshMs?: number) {
   const host = useStore((s) => s.host);
+  const password = useStore((s) => s.password);
   const [text, setText] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -14,14 +15,14 @@ function useDeviceText(load: (client: DeviceClient) => Promise<string>, autoRefr
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
-      setText(await load(new DeviceClient(host)));
+      setText(await load(new DeviceClient(host, password)));
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setLoading(false);
     }
-  }, [host, load]);
+  }, [host, password, load]);
 
   useEffect(() => {
     void refresh();
@@ -67,6 +68,7 @@ function Info() {
 
 function Files() {
   const host = useStore((s) => s.host);
+  const password = useStore((s) => s.password);
   const [files, setFiles] = useState<string[]>([]);
   const [open, setOpen] = useState<string | null>(null);
   const [content, setContent] = useState('');
@@ -74,12 +76,12 @@ function Files() {
 
   const refresh = useCallback(async () => {
     try {
-      setFiles(await new DeviceClient(host).listFiles());
+      setFiles(await new DeviceClient(host, password).listFiles());
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
-  }, [host]);
+  }, [host, password]);
 
   useEffect(() => void refresh(), [refresh]);
 
@@ -91,7 +93,7 @@ function Files() {
     setOpen(name);
     setContent('…');
     try {
-      setContent((await new DeviceClient(host).getFile(name)) || '(empty)');
+      setContent((await new DeviceClient(host, password).getFile(name)) || '(empty)');
     } catch (e) {
       setContent(e instanceof Error ? e.message : String(e));
     }
@@ -176,6 +178,31 @@ function Backup() {
   );
 }
 
+function Password() {
+  const busy = useStore((s) => s.busy);
+  const passwordSet = useStore((s) => s.info?.passwordSet);
+  const changePassword = useStore((s) => s.changePassword);
+
+  return (
+    <section className="panel-section">
+      <h2>Password</h2>
+      <div className="danger-row">
+        <div>
+          <b>{passwordSet ? 'Protected by a password' : 'No password'}</b>
+          <p className={passwordSet ? 'hint' : 'error-text'}>
+            {passwordSet
+              ? 'Every request but the status needs it. A factory reset clears it.'
+              : 'Anyone on the network can change or reset this controller, and the first to set a password claims it.'}
+          </p>
+        </div>
+        <button className="button" onClick={() => void changePassword()} disabled={!!busy || passwordSet === undefined}>
+          <KeyRound size={15} /> {passwordSet ? 'Change' : 'Set'}
+        </button>
+      </div>
+    </section>
+  );
+}
+
 function DangerZone() {
   const busy = useStore((s) => s.busy);
   const forgetEverything = useStore((s) => s.forgetEverything);
@@ -196,7 +223,7 @@ function DangerZone() {
       <div className="danger-row">
         <div>
           <b>Factory reset</b>
-          <p className="hint">Clears the Wi-Fi and MQTT credentials. The controller starts in setup mode after a reboot.</p>
+          <p className="hint">Clears the Wi-Fi and MQTT credentials and the password. The controller starts in setup mode after a reboot.</p>
         </div>
         <button className="button danger" onClick={() => void factoryReset()} disabled={!!busy}>
           <RotateCcw size={15} /> Reset
@@ -234,6 +261,7 @@ export function DevicePanel() {
           <Diagnostics />
           <Files />
           <Backup />
+          <Password />
           <DangerZone />
         </div>
       </div>

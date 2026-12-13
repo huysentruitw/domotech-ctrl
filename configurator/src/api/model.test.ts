@@ -14,6 +14,7 @@ import {
   parseModuleDescriptors,
   parseSettings,
   pinNamesToIni,
+  validatePassword,
 } from './model';
 
 // Captured from the controller
@@ -40,6 +41,7 @@ Version: 1.0
 Free memory: 176856 bytes
 Wifi RSSI: -77dBm, quality: 46%
 MQTT: connected for 25m 25s
+API password: not set
 Current time: 2026-12-08 19:33:07`;
 
 describe('ini', () => {
@@ -187,14 +189,37 @@ describe('device info', () => {
       quality: 46,
       mqtt: 'connected for 25m 25s',
       mqttConnected: true,
+      passwordSet: false,
       time: '2026-12-08 19:33:07',
     });
+  });
+
+  it('reads whether a password is set', () => {
+    expect(parseDeviceInfo('Domotech CTRL\n\nVersion: 1.1\nAPI password: set\n').passwordSet).toBe(true);
+    expect(parseDeviceInfo('Domotech CTRL\n\nVersion: 1.0\n').passwordSet).toBeUndefined();
   });
 
   it('copes with missing Wi-Fi and a disconnected MQTT', () => {
     const info = parseDeviceInfo('Domotech CTRL\n\nVersion: 1.1\nMQTT: disconnected for 3s\n');
     expect(info.rssi).toBeUndefined();
     expect(info.mqttConnected).toBe(false);
+  });
+});
+
+describe('password', () => {
+  it('accepts what the controller accepts', () => {
+    expect(validatePassword('s3cret')).toBeNull();
+    expect(validatePassword('correct horse battery staple')).toBeNull();
+    expect(validatePassword('x'.repeat(64))).toBeNull();
+  });
+
+  it('refuses what the controller refuses', () => {
+    expect(validatePassword('')).not.toBeNull();
+    expect(validatePassword('x'.repeat(65))).not.toBeNull();
+    expect(validatePassword(' s3cret')).not.toBeNull();
+    expect(validatePassword('s3cret ')).not.toBeNull();
+    expect(validatePassword('s3\tcret')).not.toBeNull();
+    expect(validatePassword('café')).not.toBeNull();
   });
 });
 

@@ -161,6 +161,8 @@ h1, h2 { margin: 0; }
 }
 .stat.good svg { color: var(--success); }
 .stat.bad { color: var(--danger); }
+.stat-action { background: none; border: 0; padding: 0; cursor: pointer; }
+.stat-action:hover { text-decoration: underline; }
 
 .signal-bars { display: inline-flex; align-items: flex-end; gap: 1.5px; height: 15px; }
 .signal-bars span { width: 3px; border-radius: 1px; background: var(--surface-3); }

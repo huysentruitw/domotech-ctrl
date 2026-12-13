@@ -2,10 +2,11 @@ type: workspace
 model: workspace
 id: wk_u8HifqEVo2
 createdAt: 2026-01-03T14:44:35.160804500
-updatedAt: 2026-01-03T14:44:35.160805300
-authentication: {}
-authenticationType: null
-description: ''
+updatedAt: 2026-12-09T21:00:00
+authentication:
+  token: ${[ api_password ]}
+authenticationType: bearer
+description: Requests inherit bearer authentication with the api_password environment variable; it is ignored while the controller has no password.
 headers: []
 name: domotech-ctrl
 encryptionKeyChallenge: null

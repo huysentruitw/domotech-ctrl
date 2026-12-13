@@ -1,0 +1,23 @@
+type: http_request
+model: http_request
+id: rq_Kp4wZs8TbM
+createdAt: 2026-12-09T21:00:00
+updatedAt: 2026-12-09T21:00:00
+workspaceId: wk_u8HifqEVo2
+folderId: null
+authentication: {}
+authenticationType: null
+body:
+  text: new-password
+bodyType: other
+description: Sets the API password, the body as is. Anyone may set it while none is set; changing it takes the current one in api_password.
+headers:
+- enabled: true
+  name: Content-Type
+  value: text/plain
+  id: Kp4wZs8TbH
+method: POST
+name: Set Password
+sortPriority: 11500.0
+url: ${[ api_uri ]}/password
+urlParameters: []

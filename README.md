@@ -112,11 +112,18 @@ When in setup mode:
 
 Modules and filters are configured over the HTTP API of the normal web server once the device is on your network, most easily with the graphical [configurator](configurator/README.md): wire modules and filters together on a canvas.
 
+### API Password
+
+Until a password is set, anyone on the network can use the HTTP API. Set one with `POST /password` (the body is the password: 1 to 64 printable ASCII characters, without surrounding spaces), or from the configurator's device panel; whoever does so first claims the controller. From then on every request except `GET /` must carry `Authorization: Bearer <password>`, or is answered with `401`; that includes changing the password. `GET /` tells whether a password is set (`API password: set`).
+
+The controller stores only a SHA-256 hash of the password in NVS. A factory reset (`POST /reset`) clears it along with the Wi-Fi and MQTT credentials. A forgotten password can only be cleared over USB, by erasing the NVS partition, for example with `esptool --port COM4 erase-region 0x9000 0x5000`: that also clears the Wi-Fi and MQTT credentials, so the device starts in setup mode, but modules and filters on LittleFS are kept.
+
 ### Configuration File
 
 Device settings are persisted in NVS (Non-Volatile Storage) and on the device's LittleFS storage:
 - WiFi SSID and password
 - Home Assistant MQTT connection details (URI, username, password)
+- A hash of the API password, once one is set
 - Module configurations (addresses, types, pins)
 - Filter definitions and connections
 - Bus parameters

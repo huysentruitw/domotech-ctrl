@@ -13,6 +13,9 @@ const NODE_PADDING = 10;
 const GAP = 28;
 const COLUMN_X = { sources: 0, filters: 420, sinks: 840 } as const;
 
+export const moduleLayoutKey = (address: number): string => `module:${address}`;
+export const filterLayoutKey = (deviceId: string): string => `filter:${deviceId}`;
+
 /** Channel by channel, input first */
 export function orderModulePins(module: Pick<ModuleInfo, 'inputs' | 'outputs'>): PinDef[] {
   const pins = [...module.inputs, ...module.outputs];

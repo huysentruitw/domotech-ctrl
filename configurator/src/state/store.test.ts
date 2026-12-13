@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createMockController, type MockController } from '../../mock/controller.mjs';
-import { computeChanges, filterNodeId, moduleNodeId } from '../domain/draft';
+import { computeChanges, computeModuleChanges, filterNodeId, moduleNodeId } from '../domain/draft';
 
 const device = vi.hoisted(() => ({ controller: null as MockController | null, requests: [] as string[] }));
 
@@ -241,5 +241,72 @@ describe('editing', () => {
     const changes = { getByType: (type: string) => (type === 'remove' ? [{ type: 'remove', id: filterNodeId(key) }] : []), applyTo: (nodes: unknown[]) => nodes };
     state().onNodesChange(changes as never);
     expect(state().draft.some((f) => f.key === key)).toBe(false);
+  });
+});
+
+describe('backup', () => {
+  const describeChanges = () => [
+    ...computeModuleChanges(state().modules, state().pinNames).map((c) => `name pins of A${c.address}`),
+    ...pendingChanges().map((c) => `${c.kind} ${c.kind === 'remove' ? c.original.name : c.filter.name}`),
+  ];
+  const configuration = (controller: MockController) =>
+    controller.filters.map((f) => ({ name: f.name, type: f.type, connections: f.connections, settings: f.settings || undefined })).sort((a, b) => a.name.localeCompare(b.name));
+
+  async function restore(text: string, { confirm = true } = {}) {
+    const restoring = state().importBackup(text);
+    state().confirmRequest?.resolve(confirm);
+    await restoring;
+  }
+
+  it('restores a backup taken from another controller as unapplied changes that apply cleanly', async () => {
+    const original = device.controller!;
+    const garden = filterNodeId(filterKey('Garden'));
+    useStore.setState({ nodes: state().nodes.map((n) => (n.id === garden ? { ...n, position: { x: 1234, y: 567 } } : n)) });
+    const backup = state().exportBackup();
+    expect(backup).not.toContain('1a2b3c');
+
+    const other = createMockController();
+    other.handle('POST', '/configuration/remove-filter?id=1a2b3c03');
+    other.handle('POST', '/configuration/update-filter?id=1a2b3c02', '[Filter]\nName=Spots keuken\nConnections=I0=A3:O1,O0=A4:I0\n');
+    other.handle('POST', '/configuration/update-filter?id=1a2b3c04', '[Filter]\nConnections=I0=A11:O4,I1=A11:O0,I2=A11:O1,I3=A11:O2,O0=A5:I4\nSettings=DayTemperature:22\n');
+    other.handle('POST', '/configuration/filter', '[Filter]\nName=Hall\nType=DigitalPassthrough\nConnections=I0=A3:O2,O0=A5:I1\n');
+    other.handle('POST', '/configuration/update-module?address=4', '[Module]\nInput.0=Dining\n');
+    device.controller = other;
+    await state().load();
+
+    await restore(backup);
+
+    expect(describeChanges()).toEqual([
+      'name pins of A4',
+      'create Spots living',
+      'create Garden',
+      'update Office heating',
+      'remove Spots keuken',
+      'remove Hall',
+    ]);
+    expect(state().nodes.find((n) => n.id === filterNodeId(filterKey('Garden')))!.position).toEqual({ x: 1234, y: 567 });
+
+    await state().applyChanges();
+
+    expect(state().applyErrors).toEqual({});
+    expect(describeChanges()).toEqual([]);
+    expect(configuration(other)).toEqual(configuration(original));
+    expect(state().modules.find((m) => m.address === 4)!.inputs[0].name).toBe('Living');
+  });
+
+  it('leaves the canvas alone when the restore is cancelled', async () => {
+    const backup = state().exportBackup();
+    state().renameFilter(filterKey('Garden'), 'Tuin');
+
+    await restore(backup, { confirm: false });
+
+    expect(describeChanges()).toEqual(['update Tuin']);
+  });
+
+  it('refuses a file that is not a backup', async () => {
+    await restore('[Filter]\nName=Lamp bureau\n');
+
+    expect(state().toasts.at(-1)).toMatchObject({ kind: 'error', message: 'The file is not a configurator backup' });
+    expect(describeChanges()).toEqual([]);
   });
 });

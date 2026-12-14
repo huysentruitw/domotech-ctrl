@@ -59,6 +59,7 @@ void TemperatureSensorDevice_BuildDiscoveryPayload_DescribesATemperatureMeasurem
     TEST_ASSERT_NOT_NULL(strstr(buffer, "\"unique_id\": \"living_room_ground_floor_south\""));
     TEST_ASSERT_NOT_NULL(strstr(buffer, "\"name\": null"));
     TEST_ASSERT_NOT_NULL(strstr(buffer, "\"device\": {\"identifiers\": [\"domotech_living_room_ground_floor_south\"], \"name\": \"Living room\""));
+    TEST_ASSERT_NOT_NULL(strstr(buffer, "\"availability_topic\": \"domo/status\""));
     TEST_ASSERT_NOT_NULL(strstr(buffer, "\"state_topic\": \"domo/dev/living_room_ground_floor_south/state\""));
     TEST_ASSERT_NOT_NULL(strstr(buffer, "\"device_class\": \"temperature\""));
     TEST_ASSERT_NOT_NULL(strstr(buffer, "\"unit_of_measurement\": \"°C\""));

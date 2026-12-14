@@ -484,7 +484,7 @@ h1, h2 { margin: 0; }
 .filter-pins { border-top: 1px solid var(--border); padding: 5px 0; }
 .filter-row { display: grid; grid-template-columns: 1fr 1fr; height: 26px; }
 .filter-pin { position: relative; display: flex; align-items: center; padding: 0 14px; font-size: 12.5px; color: var(--muted); min-width: 0; }
-.filter-pin.output { justify-content: flex-end; text-align: right; }
+.filter-pin.side-right { justify-content: flex-end; text-align: right; }
 .filter-pin.connected { color: var(--text); font-weight: 550; }
 .filter-node.has-problem { border-color: color-mix(in srgb, var(--warning) 60%, var(--border)); border-top-color: var(--ft); }
 .node-warning {
@@ -523,6 +523,32 @@ h1, h2 { margin: 0; }
 .react-flow__handle-left.pin-handle { --handle-x: -50%; }
 .react-flow__handle-right.pin-handle { --handle-x: 50%; }
 .react-flow__handle.connectingto.valid { background: var(--vt); transform: translate(var(--handle-x, 0), -50%) scale(1.5); }
+
+/* Pins are arrows in the direction of the signal: an input points into its node, an output out of it */
+.react-flow__handle.pin-handle.pin-in,
+.react-flow__handle.pin-handle.pin-out {
+  width: 12px;
+  height: 14px;
+  border: 0;
+  border-radius: 0;
+  background: var(--vt);
+}
+.react-flow__handle.pin-handle.points-right { clip-path: polygon(0 0, 100% 50%, 0 100%); }
+.react-flow__handle.pin-handle.points-left { clip-path: polygon(100% 0, 0 50%, 100% 100%); }
+.react-flow__handle.pin-handle.pin-in::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  background: var(--surface);
+  clip-path: inherit;
+  pointer-events: none;
+}
+.react-flow__handle.pin-handle.points-right::after { left: 2.5px; right: 4.5px; }
+.react-flow__handle.pin-handle.points-left::after { left: 4.5px; right: 2.5px; }
+/* Inputs are hollow, outputs solid; an input fills once wired */
+.react-flow__handle.pin-handle.connected::after,
+.react-flow__handle.connectingto.valid::after { display: none; }
 .vt-digital { --vt: var(--vt-digital); }
 .vt-dimmer { --vt: var(--vt-dimmer); }
 .vt-temperature { --vt: var(--vt-temperature); }

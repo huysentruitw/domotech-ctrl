@@ -103,6 +103,23 @@ void SwitchDevice_BuildDiscoveryPayload_DescribesTheFilterAsDevice()
         "\"device\": {\"identifiers\": [\"domotech_3fa9c2e1\"], \"name\": \"Living \\\"room\\\" \\\\ hall\", \"manufacturer\": \"Domotech\", \"model\": \"Switch\"},") != NULL);
 }
 
+// Test: BuildDiscoveryPayload makes the entity unavailable when the controller is offline
+void SwitchDevice_BuildDiscoveryPayload_ContainsAvailabilityTopic()
+{
+    // Arrange
+    auto filter = std::make_shared<SwitchFilter>("test");
+    auto eventBus = std::make_shared<MockEventBus>();
+    SwitchDevice device("my-switch", filter, eventBus);
+    char buffer[1024];
+
+    // Act
+    bool result = device.BuildDiscoveryPayload(buffer, sizeof(buffer));
+
+    // Assert
+    TEST_ASSERT_TRUE(result);
+    TEST_ASSERT(strstr(buffer, "\"availability_topic\": \"domo/status\",") != NULL);
+}
+
 // Test: BuildStateMessages can be called
 void SwitchDevice_BuildStateMessages_ReturnsStateMessage()
 {
@@ -178,6 +195,7 @@ int main(void)
     RUN_TEST(SwitchDevice_BuildDiscoveryTopic_BufferTooSmall_ReturnsFalse);
     RUN_TEST(SwitchDevice_BuildDiscoveryPayload_ReturnsValidPayload);
     RUN_TEST(SwitchDevice_BuildDiscoveryPayload_DescribesTheFilterAsDevice);
+    RUN_TEST(SwitchDevice_BuildDiscoveryPayload_ContainsAvailabilityTopic);
     RUN_TEST(SwitchDevice_BuildStateMessages_ReturnsStateMessage);
     RUN_TEST(SwitchDevice_SubscribeToStateChanges_Succeeds);
     RUN_TEST(SwitchDevice_ProcessCommand_HandlesSetCommand);

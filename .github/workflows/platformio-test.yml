@@ -90,5 +90,5 @@ jobs:
         python -m pip install --upgrade pip
         pip install platformio
 
-    - name: Build firmware for ESP32
-      run: pio run -e esp32dev
+    - name: Build firmware for the ESP32-S3
+      run: pio run -e esp32s3

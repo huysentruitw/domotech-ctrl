@@ -24,7 +24,7 @@ ESP32-based home automation controller for managing various modules like dimmers
 ## Requirements
 
 - PlatformIO (the `espressif32@8.0.0` platform, ESP-IDF 6.1, is installed automatically)
-- ESP32 development board (tested with ESP32-DevKit-C)
+- ESP32-S3-DevKitC-1 with an ESP32-S3-WROOM-1 **N16R8** module (16 MB flash, 8 MB PSRAM); see [Hardware](#hardware)
 - Visual Studio Code with PlatformIO extension (recommended)
 
 ## Project Structure
@@ -52,7 +52,30 @@ ESP32-based home automation controller for managing various modules like dimmers
 - `configurator/` - Graphical configuration tool (React, React Flow, Tauri) that uses the HTTP API
 - `yaak/` - [Yaak](https://yaak.app) requests for every HTTP endpoint
 - `include/` - Header files
-- `partitions/` - ESP32 partition tables
+- `partitions/` - Flash partition table
+
+## Hardware
+
+The firmware targets the ESP32-S3-DevKitC-1 with an ESP32-S3-WROOM-1 N16R8 module. Connections:
+
+| Signal | GPIO |
+|---|---|
+| RS-485 TX | 42 |
+| RS-485 RX | 41 |
+| RS-485 DE/RE | 40 |
+| Status LED | 39 |
+| 5 V supply | 5V0 |
+
+### Memory
+
+| | |
+|---|---|
+| Flash | 16 MB: two 4 MB app partitions, a 64 KB core dump, ~7.9 MB LittleFS (`partitions/esp32s3_16mb.csv`) |
+| Internal RAM | 512 KB, for task stacks, DMA and code that must run from RAM |
+| PSRAM | 8 MB octal: `malloc()` puts all other data here, Wi-Fi and network buffers included |
+
+`sdkconfig.defaults` holds every setting that differs from the ESP-IDF defaults; `sdkconfig.esp32s3` is generated
+from it. `GET /` and `GET /diagnostics` show internal RAM and PSRAM separately.
 
 ## Building and Testing
 
@@ -65,8 +88,8 @@ ESP32-based home automation controller for managing various modules like dimmers
 ### Building
 
 ```bash
-# Build for ESP32
-pio run -e esp32dev
+# Build the firmware
+pio run -e esp32s3
 
 # Build tests (native environment)
 pio run -e native
@@ -84,31 +107,34 @@ pio test -e native -f Application/test_FilterCollection
 
 ### Flashing
 
-Connect your ESP32 board and run:
+Connect the board's USB-C port marked **UART** and run:
 
 ```bash
-pio run -e esp32dev -t upload
+pio run -e esp32s3 -t upload
 
 # Monitor serial output
-pio run -e esp32dev -t monitor
+pio run -e esp32s3 -t monitor
 ```
+
+PlatformIO finds the COM port by itself; with more than one serial device connected, pass `--upload-port COMx`.
+Windows may need WCH's CH343 driver for that port.
 
 ### Firmware Updates Over the Network
 
-The flash holds two app partitions of 1.5 MB (`app0` and `app1`, see `partitions/two_ota_apps.csv`): an update goes to
+The flash holds two app partitions of 4 MB (`app0` and `app1`, see `partitions/esp32s3_16mb.csv`): an update goes to
 the one that is not running, so the running firmware stays as a fallback. `POST /firmware` takes the image
-(`.pio/build/esp32dev/firmware.bin`) as its body, needs the API password like any other request, and restarts the
+(`.pio/build/esp32s3/firmware.bin`) as its body, needs the API password like any other request, and restarts the
 controller after answering; the [configurator](configurator/README.md)'s device panel does all of this. `GET /` shows
 the running version (from `git describe`) and partition.
 
-The `esp32dev-ota` environment builds the firmware and uploads it this way, so PlatformIO's Upload (in VS Code too,
+The `esp32s3-ota` environment builds the firmware and uploads it this way, so PlatformIO's Upload (in VS Code too,
 after picking that environment) works without a USB cable. It takes the controller's address and API password from
 environment variables:
 
 ```powershell
 $env:DOMOTECH_HOST = "192.168.1.50"
 $env:DOMOTECH_API_PASSWORD = "..."
-pio run -e esp32dev-ota -t upload
+pio run -e esp32s3-ota -t upload
 ```
 
 For VS Code, set them as user environment variables and restart it.
@@ -116,15 +142,13 @@ For VS Code, set them as user environment variables and restart it.
 The new firmware has to prove itself: it is only kept once it has joined the Wi-Fi network and started its web server
 within 60 seconds. If it crashes or hangs before that, the controller goes back to the previous firmware.
 
-Controllers flashed before the two app partitions existed need one more USB flash, which writes the new partition table
-and a bootloader that can roll back:
+A new board needs one USB flash first, which writes the partition table and a bootloader that can roll back. From then
+on, updates can go over the network.
 
-```bash
-pio run -e esp32dev -t upload
-```
-
-The NVS (Wi-Fi, MQTT, password) and LittleFS (modules, filters) partitions keep their place, so the configuration
-survives. From then on, updates can go over the network.
+To move from an earlier controller, back up its configuration with the configurator, flash the new board over USB, go
+through setup mode (Wi-Fi, MQTT and the API password live in NVS and do not move) and restore the backup. Home
+Assistant entities keep their IDs, which come from the filters, not from the board. Do not run both controllers on
+the same broker at once.
 
 ## Configuration
 
@@ -151,7 +175,7 @@ Modules and filters are configured over the HTTP API of the normal web server on
 
 Until a password is set, anyone on the network can use the HTTP API. Set one with `POST /password` (the body is the password: 1 to 64 printable ASCII characters, without surrounding spaces), or from the configurator's device panel; whoever does so first claims the controller. From then on every request except `GET /` must carry `Authorization: Bearer <password>`, or is answered with `401`; that includes changing the password. `GET /` tells whether a password is set (`API password: set`).
 
-The controller stores only a SHA-256 hash of the password in NVS. A factory reset (`POST /reset`) clears it along with the Wi-Fi and MQTT credentials. A forgotten password can only be cleared over USB, by erasing the NVS partition, for example with `esptool --port COM4 erase-region 0x9000 0x5000`: that also clears the Wi-Fi and MQTT credentials, so the device starts in setup mode, but modules and filters on LittleFS are kept.
+The controller stores only a SHA-256 hash of the password in NVS. A factory reset (`POST /reset`) clears it along with the Wi-Fi and MQTT credentials. A forgotten password can only be cleared over USB, by erasing the NVS partition, for example with `esptool --chip esp32s3 --port COMx erase-region 0x9000 0x5000`: that also clears the Wi-Fi and MQTT credentials, so the device starts in setup mode, but modules and filters on LittleFS are kept.
 
 ### Configuration File
 

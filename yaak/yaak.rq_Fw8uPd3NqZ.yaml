@@ -8,7 +8,7 @@ folderId: null
 authentication: {}
 authenticationType: null
 body:
-  filePath: .pio/build/esp32dev/firmware.bin
+  filePath: .pio/build/esp32s3/firmware.bin
 bodyType: binary
 description: Updates the firmware, the body is firmware.bin as is. The controller restarts a second after answering, and goes back to the previous firmware if the new one does not start properly.
 headers:

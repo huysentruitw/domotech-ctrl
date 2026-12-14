@@ -203,7 +203,8 @@ export function createMockController({ restartMs = 2000 } = {}) {
       '',
       `Version: 1.${firmwareUpdates}-mock`,
       `Partition: ${partition}`,
-      `Free memory: ${170000 + Math.floor(Math.random() * 8000)} bytes`,
+      `Free memory: ${250000 + Math.floor(Math.random() * 8000)} bytes`,
+      `Free PSRAM: ${8200000 + Math.floor(Math.random() * 8000)} bytes`,
       `Wifi RSSI: ${rssi}dBm, quality: ${Math.min(100, 2 * (rssi + 100))}%`,
       `MQTT: connected for ${Math.floor(uptime / 60)}m ${uptime % 60}s`,
       `API password: ${password === null ? 'not set' : 'set'}`,
@@ -216,7 +217,7 @@ export function createMockController({ restartMs = 2000 } = {}) {
     'GET /known-filters': () => [200, knownFilters()],
     'GET /configuration/modules': () => [200, moduleDescriptors()],
     'GET /files': () => [200, ['Modules.ini', ...(filters.length ? ['Filter.ini'] : [])].join('\n') + '\n'],
-    'GET /diagnostics': () => [200, `Heap free: 176648 bytes\nHeap minimum free: 162296 bytes\nLargest free block: 110592 bytes\n\nTask             Minimum free stack (bytes)\nhttpd            5452\nmock             9999\n`],
+    'GET /diagnostics': () => [200, `Internal RAM free: 251648 bytes\nInternal RAM minimum free: 240296 bytes\nInternal RAM largest free block: 155648 bytes\n\nPSRAM free: 8204312 bytes\nPSRAM minimum free: 8190104 bytes\nPSRAM largest free block: 8126464 bytes\n\nTask             Minimum free stack (bytes)\nhttpd            5452\nmock             9999\n`],
     'POST /configuration/detect-modules': () => {
       const found = UNDETECTED_MODULES.filter((m) => !modules.some((x) => x.address === m.address));
       modules.push(...structuredClone(found));

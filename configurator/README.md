@@ -68,7 +68,7 @@ and in the configurator.
 ### Firmware updates
 
 The device panel's **Firmware** section shows the running version and uploads a `firmware.bin`
-(`.pio/build/esp32dev/firmware.bin` after `pio run -e esp32dev`) after asking for confirmation. Once the controller has
+(`.pio/build/esp32s3/firmware.bin` after `pio run -e esp32s3`) after asking for confirmation. Once the controller has
 answered, the configurator polls `GET /` until it is back (for up to two minutes) and reloads. When the controller comes
 back on the same partition, the new firmware did not start properly and the controller went back to the previous one,
 which the configurator reports as an error.

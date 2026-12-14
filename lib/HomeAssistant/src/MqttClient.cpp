@@ -36,6 +36,8 @@ MqttClient::MqttClient(const char* uri, const char* username, const char* passwo
     config.session.protocol_ver = MQTT_PROTOCOL_V_3_1_1;
     config.credentials.username = username;
     config.credentials.authentication.password = password;
+    // The broker publishes the last will after 1.5x this without a packet, so HA sees the controller offline within ~45 s
+    config.session.keepalive = 30;
     config.session.last_will.topic = Availability::Topic;
     config.session.last_will.msg = Availability::Offline;
     config.session.last_will.qos = 1;

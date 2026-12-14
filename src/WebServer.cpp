@@ -82,10 +82,11 @@ esp_err_t index_handler(httpd_req_t *req)
     };
 
     append(snprintf(response, sizeof(response),
-        "Domotech CTRL\n\nVersion: %.*s\nPartition: %s\nFree memory: %" PRIu32 " bytes\n",
+        "Domotech CTRL\n\nVersion: %.*s\nPartition: %s\nFree memory: %u bytes\nFree PSRAM: %u bytes\n",
         (int)context->version.length(), context->version.data(),
         esp_ota_get_running_partition()->label,
-        (uint32_t)esp_get_free_heap_size()));
+        (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+        (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
 
     int8_t rssi = context->wifi->GetRssi();
     if (rssi > INT8_MIN)
@@ -567,12 +568,26 @@ esp_err_t diagnostics_handler(httpd_req_t *req)
     httpd_resp_set_type(req, "text/plain");
 
     char line[160];
-    int length = snprintf(line, sizeof(line),
-        "Heap free: %u bytes\nHeap minimum free: %u bytes\nLargest free block: %u bytes\n\n%-16s %s\n",
-        (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
-        (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT),
-        (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
-        "Task", "Minimum free stack (bytes)");
+    int length = 0;
+
+    // Internal RAM holds task stacks and DMA buffers and runs out first; PSRAM holds the rest (see sdkconfig.defaults)
+    const struct { const char* name; uint32_t caps; } regions[] =
+    {
+        { "Internal RAM", MALLOC_CAP_INTERNAL },
+        { "PSRAM", MALLOC_CAP_SPIRAM },
+    };
+    for (const auto& region : regions)
+    {
+        length = snprintf(line, sizeof(line),
+            "%s free: %u bytes\n%s minimum free: %u bytes\n%s largest free block: %u bytes\n\n",
+            region.name, (unsigned)heap_caps_get_free_size(region.caps),
+            region.name, (unsigned)heap_caps_get_minimum_free_size(region.caps),
+            region.name, (unsigned)heap_caps_get_largest_free_block(region.caps));
+        if (httpd_resp_send_chunk(req, line, std::min(length, (int)sizeof(line) - 1)) != ESP_OK)
+            return ESP_FAIL;
+    }
+
+    length = snprintf(line, sizeof(line), "%-16s %s\n", "Task", "Minimum free stack (bytes)");
     if (httpd_resp_send_chunk(req, line, std::min(length, (int)sizeof(line) - 1)) != ESP_OK)
         return ESP_FAIL;
 

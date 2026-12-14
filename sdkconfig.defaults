@@ -1,0 +1,47 @@
+# Settings that differ from the ESP-IDF defaults. sdkconfig.esp32s3 is generated from this file on the first build:
+# to apply a change made here, delete sdkconfig.esp32s3 and build again (or use menuconfig and commit both files).
+
+# ESP32-S3-WROOM-1 N16R8: 16 MB quad flash, 8 MB octal PSRAM
+CONFIG_IDF_TARGET="esp32s3"
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions/esp32s3_16mb.csv"
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+
+# PSRAM: malloc() prefers PSRAM for every size, so filters, modules and other data live there and internal RAM stays
+# free for what has to be internal (task stacks, DMA, ISR data). If PSRAM runs out, malloc() falls back to internal
+# RAM, and the reserved pool keeps 32 KB of internal RAM for task stacks and DMA.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_SPIRAM_USE_MALLOC=y
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=0
+CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=32768
+CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+
+# Firmware updates over the network roll back unless the new firmware marks itself valid
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# Keep a core dump of the last crash in the coredump partition
+CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
+CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF=y
+
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+CONFIG_LIBC_NEWLIB=y
+CONFIG_COMPILER_DISABLE_DEFAULT_ERRORS=y
+CONFIG_LITTLEFS_EXPOSE_RAW_API=y
+CONFIG_FREERTOS_HZ=500
+CONFIG_FREERTOS_USE_TRACE_FACILITY=y
+CONFIG_LWIP_LOCAL_HOSTNAME="DOMOTECH_CTRL"
+CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
+CONFIG_HTTPD_MAX_URI_LEN=512
+
+# MQTT 3.1.1 over plain TCP
+CONFIG_MQTT_PROTOCOL_311=y
+CONFIG_MQTT_PROTOCOL_5=y
+# CONFIG_MQTT_TRANSPORT_SSL is not set
+# CONFIG_MQTT_TRANSPORT_WEBSOCKET is not set
+# CONFIG_MQTT_CUSTOM_OUTBOX is not set
+CONFIG_MQTT_SKIP_PUBLISH_IF_DISCONNECTED=y

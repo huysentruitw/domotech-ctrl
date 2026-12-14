@@ -56,7 +56,7 @@ function DeviceStatus() {
           <span className={`stat ${info.mqttConnected ? 'good' : 'bad'}`} title={`MQTT: ${info.mqtt ?? 'unknown'}`}>
             <Activity size={14} /> MQTT {info.mqttConnected ? 'up' : 'down'}
           </span>
-          <span className="stat" title="Free heap"><MemoryStick size={14} /> {formatBytes(info.freeMemory)}</span>
+          <span className="stat" title="Free internal RAM"><MemoryStick size={14} /> {formatBytes(info.freeMemory)}</span>
           <span className="stat wide" title="Controller clock"><Clock size={14} /> {info.time?.split(' ')[1] ?? '–'}</span>
           {info.passwordSet === false && (
             <button className="stat bad stat-action" onClick={() => void changePassword()} title="Anyone on the network can change this controller: set a password">

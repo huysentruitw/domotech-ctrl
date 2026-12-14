@@ -8,7 +8,7 @@
     #define gpio_set_level(_, __)
 #endif
 
-#define LED_GPIO GPIO_NUM_2
+#define LED_GPIO GPIO_NUM_39
 
 ScanLed::ScanLed() noexcept
 {

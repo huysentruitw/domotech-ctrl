@@ -9,9 +9,9 @@
 #define READ_TIMEOUT_MS   16
 
 #define UART_PORT         UART_NUM_2
-#define TXD_PIN           GPIO_NUM_17
-#define RXD_PIN           GPIO_NUM_16
-#define DE_PIN            GPIO_NUM_4     // RS485 DE/RE control pin
+#define TXD_PIN           GPIO_NUM_42
+#define RXD_PIN           GPIO_NUM_41
+#define DE_PIN            GPIO_NUM_40    // RS485 DE/RE control pin
 
 #define AUTO_DE
 

@@ -29,6 +29,7 @@ bool ClimateDevice::BuildDiscoveryPayload(char* buffer, size_t bufferLength) con
         "\"unique_id\": \"%.*s\","
         "\"name\": null,"
         "\"device\": %.*s,"
+        "\"availability_topic\": \"%s\","
         "\"modes\": [\"off\",\"heat\"],"
         "\"mode_state_topic\": \"domo/dev/%.*s/mode\","
         "\"mode_command_topic\": \"domo/dev/%.*s/mode/set\","
@@ -47,7 +48,7 @@ bool ClimateDevice::BuildDiscoveryPayload(char* buffer, size_t bufferLength) con
         "\"optimistic\": false,"
         "\"retain\": false"
         "}",
-        length, id, (int)device.length(), device.data(), length, id, length, id, length, id,
+        length, id, (int)device.length(), device.data(), Availability::Topic, length, id, length, id, length, id,
         length, id, length, id, length, id, length, id, length, id,
         ClimateFilter::MinTemperature, ClimateFilter::MaxTemperature);
 

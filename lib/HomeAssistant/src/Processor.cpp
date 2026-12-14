@@ -1,4 +1,5 @@
 #include "Processor.h"
+#include "Availability.h"
 
 #include <LockGuard.h>
 
@@ -82,6 +83,7 @@ void Processor::OnMqttConnected() noexcept
 
     m_mqttClient.Subscribe("domo/dev/#");
     m_mqttClient.Subscribe(HomeAssistantStatusTopic);
+    m_mqttClient.Publish(Availability::Topic, Availability::Online, true);
 
     RepublishAllDiscovery();
 }

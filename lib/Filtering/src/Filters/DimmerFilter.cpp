@@ -2,6 +2,8 @@
 
 #include <PinFactory.h>
 
+#include <algorithm>
+
 DimmerFilter::DimmerFilter(std::string_view id) noexcept
     : Filter(FilterType::Dimmer, id)
 {
@@ -15,27 +17,6 @@ DimmerFilter::DimmerFilter(std::string_view id) noexcept
     };
 }
 
-void DimmerFilter::Every100Ms() noexcept
-{
-    if (m_isPressed)
-    {
-        m_pressDurationInHundredMs++;
-
-        // When press duration reaches 300ms (3 * 100ms), start dimming
-        if (m_pressDurationInHundredMs >= 3 && !m_isLongPress)
-        {
-            m_isLongPress = true;
-            m_isDimming = true;
-        }
-
-        // Handle dimming while button is held
-        if (m_isDimming)
-        {
-            HandleDimming();
-        }
-    }
-}
-
 uint8_t DimmerFilter::GetLastOnPercentage() noexcept
 {
     return m_lastOnPercentage;
@@ -47,79 +28,83 @@ void DimmerFilter::SetState(DimmerControlValue state) noexcept
         m_lastOnPercentage = state.GetPercentage();
 
     ControlOutputPin()->SetState(state);
+    FeedbackOutputPin()->SetState(DigitalValue(state.GetPercentage() > 0));
+}
 
-    // No feedback input, use optimistic value
-    FeedbackOutputPin()->SetState(state.GetPercentage() == 0 ? DigitalValue(false) : DigitalValue(true));
+void DimmerFilter::Every100Ms() noexcept
+{
+    if (!m_isPressed)
+        return;
+
+    if (!m_isLongPress && ++m_pressDurationInHundredMs >= LongPressThresholdInHundredMs)
+        StartDimming();
+
+    if (m_isLongPress)
+        DimOneStep();
 }
 
 void DimmerFilter::OnPinStateChanged(const Pin& pin) noexcept
 {
-    if (pin == ToggleInputPin())
-    {
-        const auto buttonPressed = pin.GetStateAs<DigitalValue>() == DigitalValue(true);
+    if (pin != ToggleInputPin())
+        return;
 
-        if (buttonPressed)
-        {
-            // Button pressed
-            m_isPressed = true;
-            m_pressDurationInHundredMs = 0;
-            m_isLongPress = false;
-            m_isDimming = false;
-            // Default to dimming up
-            m_dimmingDirection = 1;
-        }
-        else
-        {
-            // Button released
-            if (m_isPressed)
-            {
-                if (!m_isLongPress && m_pressDurationInHundredMs < 3)
-                {
-                    // Short press - toggle on/off
-                    const auto currentState = ControlOutputPin()->GetStateAs<DimmerControlValue>();
-                    const auto newState = currentState.GetPercentage() == 0 ? DimmerControlValue(m_lastOnPercentage, 2) : DimmerControlValue(0, 2);
-                    SetState(newState);
-                }
-                // If long press, just stop dimming (final state is already set)
-            }
-
-            // Reset press tracking
-            m_isPressed = false;
-            m_pressDurationInHundredMs = 0;
-            m_isLongPress = false;
-            m_isDimming = false;
-        }
-    }
+    if (pin.GetStateAs<DigitalValue>() == DigitalValue(true))
+        OnButtonPressed();
+    else
+        OnButtonReleased();
 }
 
-void DimmerFilter::HandleDimming() noexcept
+void DimmerFilter::OnButtonPressed() noexcept
 {
-    const auto currentState = ControlOutputPin()->GetStateAs<DimmerControlValue>();
-    uint8_t currentPercentage = currentState.GetPercentage();
+    m_isPressed = true;
+    m_isLongPress = false;
+    m_pressDurationInHundredMs = 0;
+}
 
-    // Adjust brightness based on direction (1 for up, -1 for down)
-    int newPercentageInt = static_cast<int>(currentPercentage) + m_dimmingDirection;
+void DimmerFilter::OnButtonReleased() noexcept
+{
+    if (m_isPressed && !m_isLongPress)
+        Toggle();
 
-    // Clamp to valid range [0, 100]
-    if (newPercentageInt < 0)
-    {
-        newPercentageInt = 0;
-        // Optionally toggle direction at the boundary
-        // m_dimmingDirection = 1;
-    }
-    else if (newPercentageInt > 100)
-    {
-        newPercentageInt = 100;
-        // Optionally toggle direction at the boundary
-        // m_dimmingDirection = -1;
-    }
+    m_isPressed = false;
+    m_isLongPress = false;
+    m_pressDurationInHundredMs = 0;
+}
 
-    uint8_t newPercentage = static_cast<uint8_t>(newPercentageInt);
+void DimmerFilter::Toggle() noexcept
+{
+    const auto isOn = GetCurrentPercentage() > 0;
+    SetState(isOn ? DimmerControlValue(0, 2) : DimmerControlValue(m_lastOnPercentage, 2));
+}
 
-    // Only send new state if percentage changed
+void DimmerFilter::StartDimming() noexcept
+{
+    m_isLongPress = true;
+    m_dimmingDirection = ChooseDimmingDirection(GetCurrentPercentage());
+}
+
+void DimmerFilter::DimOneStep() noexcept
+{
+    const auto currentPercentage = GetCurrentPercentage();
+    const auto step = m_dimmingDirection == DimmingDirection::Up ? DimStepPercentage : -DimStepPercentage;
+    const auto newPercentage = std::clamp(currentPercentage + step, MinimumDimPercentage, MaximumDimPercentage);
+
     if (newPercentage != currentPercentage)
-    {
-        // Use 0 fade time for smooth dimming feedback during button hold
         SetState(DimmerControlValue(newPercentage, 0));
-    }
+}
+
+DimmerFilter::DimmingDirection DimmerFilter::ChooseDimmingDirection(int percentage) const noexcept
+{
+    if (percentage <= MinimumDimPercentage)
+        return DimmingDirection::Up;
+
+    if (percentage >= MaximumDimPercentage)
+        return DimmingDirection::Down;
+
+    return m_dimmingDirection == DimmingDirection::Up ? DimmingDirection::Down : DimmingDirection::Up;
+}
+
+int DimmerFilter::GetCurrentPercentage() const noexcept
+{
+    return ControlOutputPin()->GetStateAs<DimmerControlValue>().GetPercentage();
 }

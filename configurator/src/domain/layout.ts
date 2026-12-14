@@ -30,8 +30,25 @@ export function moduleHeight(module: ModuleInfo): number {
   return HEADER_HEIGHT + Math.max(1, module.inputs.length + module.outputs.length) * ROW_HEIGHT + NODE_PADDING;
 }
 
+/** Feedback pins carry the state back from the side they control */
+export const isFeedbackPin = (pin: PinDef): boolean => /feedback$/i.test(pin.name);
+
+/**
+ * Inputs on the left and outputs on the right, except feedback pins, which go on the opposite side:
+ * a feedback input faces the module it controls, a feedback output faces the module that drives it.
+ */
+export function filterPinColumns(type: Pick<FilterTypeDef, 'inputs' | 'outputs'> | undefined): { left: PinDef[]; right: PinDef[] } {
+  const inputs = type?.inputs ?? [];
+  const outputs = type?.outputs ?? [];
+  return {
+    left: [...inputs.filter((p) => !isFeedbackPin(p)), ...outputs.filter(isFeedbackPin)],
+    right: [...outputs.filter((p) => !isFeedbackPin(p)), ...inputs.filter(isFeedbackPin)],
+  };
+}
+
 export function filterHeight(type: FilterTypeDef | undefined): number {
-  const rows = Math.max(1, type?.inputs.length ?? 0, type?.outputs.length ?? 0);
+  const { left, right } = filterPinColumns(type);
+  const rows = Math.max(1, left.length, right.length);
   return HEADER_HEIGHT + rows * ROW_HEIGHT + NODE_PADDING;
 }
 

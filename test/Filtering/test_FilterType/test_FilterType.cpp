@@ -24,11 +24,12 @@ void FilterType_GetFilterTypeNames()
         "Climate\n"
         "DigitalPassthrough\n"
         "HeatingSource\n"
+        "TemperatureSensor\n"
         "Unknown\n";
 
     // Act
     std::string filterTypeNames;
-    for (auto i = 0; i < 9; i++)
+    for (auto i = 0; i < 10; i++)
     {
         filterTypeNames.append(GetFilterTypeName((FilterType)i));
         filterTypeNames.append("\n");

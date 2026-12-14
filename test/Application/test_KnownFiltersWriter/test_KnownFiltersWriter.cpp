@@ -73,7 +73,11 @@ void KnownFiltersWriter_Write_SendsDescriptorOfEveryKnownFilter()
         "Output.0=Boiler,DigitalValue\n"
         "Output.1=Pump,DigitalValue\n"
         "Setting.StartDelay=Seconds,120,0,1800,1\n"
-        "Setting.PumpOverrun=Seconds,300,0,3600,1\n";
+        "Setting.PumpOverrun=Seconds,300,0,3600,1\n"
+        "\n"
+        "[Filter]\n"
+        "Type=TemperatureSensor\n"
+        "Input.0=Temperature,TemperatureValue\n";
     std::string sent;
 
     // Act
@@ -101,7 +105,7 @@ void KnownFiltersWriter_Write_SendsEachFilterAsItsOwnChunk()
     });
 
     // Assert
-    TEST_ASSERT_EQUAL(13, chunks.size());
+    TEST_ASSERT_EQUAL(15, chunks.size());
     for (size_t i = 0; i < chunks.size(); i++)
     {
         if (i % 2 == 0)

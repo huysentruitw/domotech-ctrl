@@ -13,11 +13,7 @@ TemperatureSensorFilter::TemperatureSensorFilter(std::string_view id) noexcept
 
 std::optional<float> TemperatureSensorFilter::GetTemperature() const noexcept
 {
-    const auto& pin = TemperatureInputPin();
-    if (!pin->IsConnected())
-        return std::nullopt;
-
-    return static_cast<float>(pin->GetStateAs<TemperatureValue>());
+    return m_temperature;
 }
 
 std::weak_ptr<Pin> TemperatureSensorFilter::GetStateChangedPin() const noexcept
@@ -25,7 +21,12 @@ std::weak_ptr<Pin> TemperatureSensorFilter::GetStateChangedPin() const noexcept
     return m_stateChangedPin;
 }
 
-void TemperatureSensorFilter::OnPinStateChanged(const Pin&) noexcept
+void TemperatureSensorFilter::OnPinStateChanged(const Pin& pin) noexcept
 {
+    // Only a change is a reading: a module that hasn't read its sensor yet still holds the default 0.0
+    m_temperature = pin.IsConnected()
+        ? std::optional<float>(static_cast<float>(pin.GetStateAs<TemperatureValue>()))
+        : std::nullopt;
+
     m_stateChangedPin->SetState(DigitalValue(!m_stateChangedPin->GetStateAs<DigitalValue>()));
 }

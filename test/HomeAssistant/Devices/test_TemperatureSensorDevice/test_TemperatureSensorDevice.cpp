@@ -93,6 +93,24 @@ void TemperatureSensorDevice_BuildStateMessages_NoReading_PublishesNothing()
     TEST_ASSERT_EQUAL(0, list.Count());
 }
 
+void TemperatureSensorDevice_BuildStateMessages_ModuleNotReadYet_PublishesNothing()
+{
+    // Arrange
+    auto filter = std::make_shared<TemperatureSensorFilter>("test");
+    auto eventBus = std::make_shared<MockEventBus>();
+    TemperatureSensorDevice device("room", filter, eventBus);
+    auto sensor = PinFactory::CreateOutputPin<TemperatureValue>();
+    Pin::Connect(filter->GetPin(PinDirection::Input, 0), sensor);
+    StateMessageList list;
+
+    // Act
+    bool result = device.BuildStateMessages(list);
+
+    // Assert
+    TEST_ASSERT_FALSE(result);
+    TEST_ASSERT_EQUAL(0, list.Count());
+}
+
 void TemperatureSensorDevice_BuildStateMessages_PublishesTheTemperature()
 {
     // Arrange
@@ -157,6 +175,7 @@ int main(void)
     RUN_TEST(TemperatureSensorDevice_BuildDiscoveryPayload_DescribesATemperatureMeasurement);
     RUN_TEST(TemperatureSensorDevice_BuildDiscoveryPayload_TooSmallBuffer_Fails);
     RUN_TEST(TemperatureSensorDevice_BuildStateMessages_NoReading_PublishesNothing);
+    RUN_TEST(TemperatureSensorDevice_BuildStateMessages_ModuleNotReadYet_PublishesNothing);
     RUN_TEST(TemperatureSensorDevice_BuildStateMessages_PublishesTheTemperature);
     RUN_TEST(TemperatureSensorDevice_TemperatureChanges_QueuePublishState);
     RUN_TEST(TemperatureSensorDevice_ProcessCommand_IsIgnored);

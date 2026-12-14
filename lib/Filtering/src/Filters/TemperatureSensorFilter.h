@@ -18,8 +18,7 @@ public:
 
 private:
     const std::shared_ptr<Pin> m_stateChangedPin;
+    std::optional<float> m_temperature;
 
     void OnPinStateChanged(const Pin& pin) noexcept override;
-
-    const std::shared_ptr<Pin>& TemperatureInputPin() const noexcept { return m_inputPins[0]; }
 };

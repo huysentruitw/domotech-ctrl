@@ -325,6 +325,29 @@ void ClimateFilter_State_IsSavedOnANewModeOrPreset()
     TEST_ASSERT_EQUAL(3, store.Saves);
 }
 
+void ClimateFilter_UnknownTemperature_ClosesTheValveUntilTheNextReading()
+{
+    // Arrange
+    Room room;
+    room.ConnectSensor(19.0f);
+    TEST_ASSERT_TRUE(room.ValveOpen());
+    room.WaitForSwitchInterval();
+
+    // Act
+    room.sensor->SetState(TemperatureValue::Unknown());
+
+    // Assert
+    TEST_ASSERT_FALSE(room.filter->GetCurrentTemperature().has_value());
+    TEST_ASSERT_FALSE(room.ValveOpen());
+
+    // Act
+    room.WaitForSwitchInterval();
+    room.Measure(19.0f);
+
+    // Assert
+    TEST_ASSERT_TRUE(room.ValveOpen());
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -345,6 +368,7 @@ int main()
     RUN_TEST(ClimateFilter_State_IsLoadedWhenCreated);
     RUN_TEST(ClimateFilter_State_IgnoresWhatItDoesNotKnow);
     RUN_TEST(ClimateFilter_State_IsSavedOnANewModeOrPreset);
+    RUN_TEST(ClimateFilter_UnknownTemperature_ClosesTheValveUntilTheNextReading);
 
     return UNITY_END();
 }

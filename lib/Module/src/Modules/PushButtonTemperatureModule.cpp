@@ -31,6 +31,7 @@ ProcessResponse PushButtonTemperatureModule::Process() noexcept
     const bool forceDataExchange = !m_stateInSync || m_hasPressedButtons;
     auto response = Exchange(0x06, forceDataExchange); // CMD6 - Request button state
 
+    m_isAnswering = response.Success;
     if (!response.Success)
         return { .Success = false };
 
@@ -49,7 +50,8 @@ ProcessResponse PushButtonTemperatureModule::Process() noexcept
                 TemperaturePin()->SetState(temperature.value());
         }
 
-        m_stateInSync = true;
+        // After a timeout, keep asking until the temperature is known again
+        m_stateInSync = TemperaturePin()->GetStateAs<TemperatureValue>().IsKnown();
         return { .Success = true, .BoostPriority = m_hasPressedButtons };
     }
 
@@ -61,6 +63,21 @@ ProcessResponse PushButtonTemperatureModule::Process() noexcept
     }
 
     return { .Success = true };
+}
+
+void PushButtonTemperatureModule::Every100Ms() noexcept
+{
+    if (m_isAnswering)
+    {
+        m_timeNotAnsweringIn100Ms = 0;
+        return;
+    }
+
+    if (m_timeNotAnsweringIn100Ms >= TemperatureTimeoutIn100Ms || ++m_timeNotAnsweringIn100Ms < TemperatureTimeoutIn100Ms)
+        return;
+
+    TemperaturePin()->SetState(TemperatureValue::Unknown());
+    m_stateInSync = false; // Ask for the temperature as soon as the module answers again
 }
 
 std::optional<TemperatureValue> PushButtonTemperatureModule::TryRequestTemperature() noexcept

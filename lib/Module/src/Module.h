@@ -24,6 +24,7 @@ public:
 
     void Tick(uint16_t tick) noexcept;
     virtual ProcessResponse Process() noexcept = 0;
+    virtual void Every100Ms() noexcept { }
 
     uint8_t GetAddress() const noexcept;
     ModuleType GetType() const noexcept;

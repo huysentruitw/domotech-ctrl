@@ -207,6 +207,74 @@ void PushButtonTemperatureModule_Process_TemperatureRequested()
     TEST_ASSERT_EQUAL((float)TemperatureValue(5.0f), (float)tempPin->GetStateAs<TemperatureValue>());
 }
 
+void PushButtonTemperatureModule_NotAnswering_MakesTheTemperatureUnknownAfterTheTimeout()
+{
+    // Arrange
+    MockBus bus;
+    PushButtonTemperatureModule module(bus, 0x20, 6);
+    const auto tempPin = module.GetPin(PinDirection::Output, 6).lock();
+    bus.QueueResponse({ .Success = true, .RespondedWithTypeAndData = true });
+    bus.QueueResponse({ .Success = true, .RespondedWithTypeAndData = true, .Data = 36 }); // 18.0
+    module.Process();
+    module.Process(); // No response queued: stopped answering
+
+    // Act
+    for (int i = 0; i < PushButtonTemperatureModule::TemperatureTimeoutIn100Ms - 1; i++)
+        module.Every100Ms();
+
+    // Assert
+    TEST_ASSERT_EQUAL_FLOAT(18.0f, (float)tempPin->GetStateAs<TemperatureValue>());
+
+    // Act
+    module.Every100Ms();
+
+    // Assert
+    TEST_ASSERT_FALSE(tempPin->GetStateAs<TemperatureValue>().IsKnown());
+}
+
+void PushButtonTemperatureModule_AnsweringAgain_ReadsTheSameTemperatureAgain()
+{
+    // Arrange
+    MockBus bus;
+    PushButtonTemperatureModule module(bus, 0x20, 6);
+    const auto tempPin = module.GetPin(PinDirection::Output, 6).lock();
+    module.Process();
+    for (int i = 0; i < PushButtonTemperatureModule::TemperatureTimeoutIn100Ms; i++)
+        module.Every100Ms();
+    TEST_ASSERT_FALSE(tempPin->GetStateAs<TemperatureValue>().IsKnown());
+
+    // Act: the first request for the temperature gets lost
+    bus.QueueResponse({ .Success = true, .RespondedWithTypeAndData = true });
+    module.Process();
+    bus.QueueResponse({ .Success = true, .RespondedWithTypeAndData = true });
+    bus.QueueResponse({ .Success = true, .RespondedWithTypeAndData = true, .Data = 36 }); // 18.0
+    module.Process();
+
+    // Assert
+    TEST_ASSERT_EQUAL_FLOAT(18.0f, (float)tempPin->GetStateAs<TemperatureValue>());
+}
+
+void PushButtonTemperatureModule_ConstantTemperature_StaysKnownWhileAnswering()
+{
+    // Arrange: a module only reports a temperature that changed
+    MockBus bus;
+    PushButtonTemperatureModule module(bus, 0x20, 6);
+    bus.QueueResponse({ .Success = true, .RespondedWithTypeAndData = true });
+    bus.QueueResponse({ .Success = true, .RespondedWithTypeAndData = true, .Data = 36 }); // 18.0
+    module.Process();
+
+    // Act
+    for (int i = 0; i < 2 * PushButtonTemperatureModule::TemperatureTimeoutIn100Ms; i++)
+    {
+        bus.QueueResponse({ .Success = i % 10 != 0 }); // Now and then a poll fails
+        module.Process();
+        module.Every100Ms();
+    }
+
+    // Assert
+    TEST_ASSERT_EQUAL_FLOAT(18.0f, (float)module.GetPin(PinDirection::Output, 6).lock()->GetStateAs<TemperatureValue>());
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -217,6 +285,9 @@ int main()
     RUN_TEST(PushButtonTemperatureModule_Process_ButtonsReleased);
     RUN_TEST(PushButtonTemperatureModule_Process_FailedPoll);
     RUN_TEST(PushButtonTemperatureModule_Process_TemperatureRequested);
+    RUN_TEST(PushButtonTemperatureModule_NotAnswering_MakesTheTemperatureUnknownAfterTheTimeout);
+    RUN_TEST(PushButtonTemperatureModule_AnsweringAgain_ReadsTheSameTemperatureAgain);
+    RUN_TEST(PushButtonTemperatureModule_ConstantTemperature_StaysKnownWhileAnswering);
     
     return UNITY_END();
 }

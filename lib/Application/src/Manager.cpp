@@ -74,6 +74,9 @@ void Manager::ProcessNext() noexcept
 void Manager::Every100Ms() noexcept
 {
     LockGuard guard(m_syncRoot);
+    for (const auto& module : m_modules)
+        module->Every100Ms();
+
     for (const auto& filter : m_filters)
         filter->Every100Ms();
 }

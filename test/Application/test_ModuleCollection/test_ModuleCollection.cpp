@@ -343,6 +343,63 @@ void ModuleCollection_SetPinNames_SaveFails_RestoresNames()
     TEST_ASSERT_EQUAL_STRING("Living", PinName(collection, 4, PinDirection::Input, 0).c_str());
 }
 
+void ModuleCollection_DescribeNotAnswering_ListsThemUntilTheyAnswerAgain()
+{
+    // Arrange
+    MockStorage storage;
+    MockBus silentBus; // No responses queued: every poll fails
+    MockBus answeringBus;
+    ModuleCollection collection(storage, "test.ini");
+    std::vector<std::unique_ptr<Module>> modules;
+    modules.push_back(ModuleFactory::CreateModule(silentBus, ModuleType::Relais, 11, 4));
+    modules.push_back(std::make_unique<MockModule>(answeringBus, ModuleType::PushButton, 12, 0)); // Always answers
+    modules.push_back(ModuleFactory::CreateModule(silentBus, ModuleType::Relais, 13, 4));
+    collection.Add(std::move(modules));
+
+    // Assert: a module is not reported before it is polled
+    TEST_ASSERT_EQUAL_STRING("none", collection.DescribeNotAnswering().c_str());
+
+    // Act
+    for (uint16_t tick = 0; tick < 512; tick++)
+        for (const auto& module : collection)
+            module->Tick(tick);
+
+    // Assert
+    TEST_ASSERT_EQUAL_STRING("A11, A13", collection.DescribeNotAnswering().c_str());
+
+    // Act: one successful poll of A11
+    silentBus.QueueResponse({ .Success = true });
+    collection.TryGetModuleByAddress(11)->Tick(128 - 11);
+
+    // Assert
+    TEST_ASSERT_EQUAL_STRING("A13", collection.DescribeNotAnswering().c_str());
+}
+
+void ModuleCollection_DescribeNotAnswering_IgnoresAFewFailedPolls()
+{
+    // Arrange
+    MockStorage storage;
+    MockBus bus;
+    ModuleCollection collection(storage, "test.ini");
+    std::vector<std::unique_ptr<Module>> modules;
+    modules.push_back(ModuleFactory::CreateModule(bus, ModuleType::Relais, 11, 4));
+    collection.Add(std::move(modules));
+    const auto module = collection.TryGetModuleByAddress(11);
+
+    // Act: address + tick is a multiple of 128, so every tick polls
+    for (int i = 0; i < 3; i++)
+        module->Tick(128 - 11);
+
+    // Assert
+    TEST_ASSERT_EQUAL_STRING("none", collection.DescribeNotAnswering().c_str());
+
+    // Act
+    module->Tick(128 - 11);
+
+    // Assert
+    TEST_ASSERT_EQUAL_STRING("A11", collection.DescribeNotAnswering().c_str());
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -363,6 +420,8 @@ int main()
     RUN_TEST(ModuleCollection_Remove_RemovesModuleAndSaves);
     RUN_TEST(ModuleCollection_Remove_UnknownAddress_ReturnsFalse);
     RUN_TEST(ModuleCollection_Clear_RemovesModulesAndFile);
+    RUN_TEST(ModuleCollection_DescribeNotAnswering_ListsThemUntilTheyAnswerAgain);
+    RUN_TEST(ModuleCollection_DescribeNotAnswering_IgnoresAFewFailedPolls);
     
     return UNITY_END();
 }

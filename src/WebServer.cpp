@@ -567,6 +567,11 @@ esp_err_t diagnostics_handler(httpd_req_t *req)
     httpd_resp_set_hdr(req, "Connection", "close");
     httpd_resp_set_type(req, "text/plain");
 
+    const auto* context = (WebServerContext*)req->user_ctx;
+    const std::string modules = "Modules not answering: " + context->manager->DescribeModulesNotAnswering() + "\n\n";
+    if (httpd_resp_send_chunk(req, modules.data(), modules.size()) != ESP_OK)
+        return ESP_FAIL;
+
     char line[160];
     int length = 0;
 

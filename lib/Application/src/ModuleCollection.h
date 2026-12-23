@@ -30,6 +30,9 @@ public:
     size_t Count() const noexcept;
     std::shared_ptr<Module> TryGetModuleByAddress(uint8_t address) const noexcept;
 
+    // E.g. "A11, A13", or "none" when all modules answer
+    std::string DescribeNotAnswering() const noexcept;
+
     // Names (or, with an empty name, unnames) pins of a module and saves, all or nothing: on any problem no pin changes
     UpdateModuleStatus SetPinNames(uint8_t address, const std::vector<PinNameUpdate>& updates) noexcept;
 

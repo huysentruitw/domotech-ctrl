@@ -218,7 +218,7 @@ export function createMockController({ restartMs = 2000 } = {}) {
     'GET /known-filters': () => [200, knownFilters()],
     'GET /configuration/modules': () => [200, moduleDescriptors()],
     'GET /files': () => [200, ['Modules.ini', ...(filters.length ? ['Filter.ini'] : [])].join('\n') + '\n'],
-    'GET /diagnostics': () => [200, `Internal RAM free: 251648 bytes\nInternal RAM minimum free: 240296 bytes\nInternal RAM largest free block: 155648 bytes\n\nPSRAM free: 8204312 bytes\nPSRAM minimum free: 8190104 bytes\nPSRAM largest free block: 8126464 bytes\n\nTask             Minimum free stack (bytes)\nhttpd            5452\nmock             9999\n`],
+    'GET /diagnostics': () => [200, `Modules not answering: none\n\nInternal RAM free: 251648 bytes\nInternal RAM minimum free: 240296 bytes\nInternal RAM largest free block: 155648 bytes\n\nPSRAM free: 8204312 bytes\nPSRAM minimum free: 8190104 bytes\nPSRAM largest free block: 8126464 bytes\n\nTask             Minimum free stack (bytes)\nhttpd            5452\nmock             9999\n`],
     'POST /configuration/detect-modules': () => {
       const found = UNDETECTED_MODULES.filter((m) => !modules.some((x) => x.address === m.address));
       modules.push(...structuredClone(found));

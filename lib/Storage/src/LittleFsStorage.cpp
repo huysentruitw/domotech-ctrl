@@ -106,7 +106,7 @@ bool LittleFsStorage::InternalWriteFile(std::string_view fileName, std::string_v
     }
 
     const bool written = fwrite(content.data(), 1, content.size(), f) == content.size();
-    const bool closed = fclose(f) == 0; // Writes what is still buffered, for a small file that is everything
+    const bool closed = fclose(f) == 0;
 
     if (!written || !closed)
     {
@@ -202,7 +202,6 @@ bool LittleFsStorage::ReadFileInChunks(std::string_view fileName, FunctionRef<bo
             break; // EOF or error
     }
 
-    // Must not pass for the end of the file: a caller that rewrites the file would drop everything after this point
     const bool failed = ferror(f) != 0;
     fclose(f);
 

@@ -115,17 +115,40 @@ FilterCollection::FilterCollection(IStorage& storage, std::string_view fileName)
 
 bool FilterCollection::LoadFromFile(FilterFactoryFn factory) noexcept
 {
-    std::vector<std::shared_ptr<Filter>> pendingFilters;
+    struct StoredFilter
+    {
+        std::string Id;
+        std::string Name;
+        std::string TypeName;
+        std::string Connections;
+        std::string Settings;
+    };
 
+    // Read the whole file before creating any filter: a filter may read its own state file while it is created, and
+    // doing that from within this read would stack the two reads on top of each other and overflow the task's stack
+    std::vector<StoredFilter> storedFilters;
     const bool loaded = ForEachFilterInFile(m_storage, m_fileName,
         [&](const FilterSection& section)
         {
-            if (auto filter = factory(section.Id, section.Name, section.TypeName, section.Connections, section.Settings))
-                pendingFilters.push_back(std::move(filter));
+            storedFilters.push_back({
+                .Id = std::string(section.Id),
+                .Name = std::string(section.Name),
+                .TypeName = std::string(section.TypeName),
+                .Connections = std::string(section.Connections),
+                .Settings = std::string(section.Settings),
+            });
         });
 
     if (!loaded)
         return false;
+
+    std::vector<std::shared_ptr<Filter>> pendingFilters;
+    pendingFilters.reserve(storedFilters.size());
+    for (const auto& stored : storedFilters)
+    {
+        if (auto filter = factory(stored.Id, stored.Name, stored.TypeName, stored.Connections, stored.Settings))
+            pendingFilters.push_back(std::move(filter));
+    }
 
     m_filters.clear();
     m_filters.reserve(pendingFilters.size());

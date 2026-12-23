@@ -105,4 +105,7 @@ extern "C" void app_main()
 
     if (webServerStarted)
         FirmwareRollback::MarkValid();
+
+    // This task ends here, so GET /diagnostics cannot show its stack
+    ESP_LOGI("MAIN", "Startup done, minimum free stack: %u bytes", (unsigned)uxTaskGetStackHighWaterMark(NULL));
 }

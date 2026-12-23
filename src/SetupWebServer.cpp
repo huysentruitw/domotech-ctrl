@@ -55,7 +55,7 @@ namespace
     void SetHtmlHeaders(httpd_req_t* req)
     {
         httpd_resp_set_hdr(req, "Connection", "close");
-        httpd_resp_set_hdr(req, "Cache-Control", "no-store"); // The setup page carries the stored passwords
+        httpd_resp_set_hdr(req, "Cache-Control", "no-store"); // The setup page carries the stored settings
         httpd_resp_set_type(req, "text/html");
     }
 
@@ -139,6 +139,24 @@ namespace
         return true;
     }
 
+    // The page does not show the stored passwords, as anyone can join the access point; an empty field keeps them.
+    // Only for the same network and the same broker account: another network may have no password, and a stored
+    // password must not be sent to a broker someone else fills in.
+    void KeepStoredPasswords(Secrets& secrets)
+    {
+        Secrets stored = {};
+        if (!KeyVault::LoadSecrets(stored))
+            return;
+
+        if (secrets.WifiPass[0] == '\0' && strcmp(secrets.WifiSsid, stored.WifiSsid) == 0)
+            strcpy(secrets.WifiPass, stored.WifiPass);
+
+        if (secrets.HaMqttPass[0] == '\0'
+            && strcmp(secrets.HaMqttUri, stored.HaMqttUri) == 0
+            && strcmp(secrets.HaMqttUser, stored.HaMqttUser) == 0)
+            strcpy(secrets.HaMqttPass, stored.HaMqttPass);
+    }
+
     void Reboot(void*)
     {
         vTaskDelay(pdMS_TO_TICKS(1000)); // Let the response reach the browser first
@@ -153,7 +171,9 @@ esp_err_t setup_handler(httpd_req_t *req)
         memset(&secrets, 0, sizeof(secrets));
 
     #define PLAIN_TEXT "autocomplete='off' autocapitalize='off' spellcheck='false'"
-    constexpr char Password[] = "class='pw' type='password' autocomplete='off'";
+    #define PASSWORD "class='pw' type='password' autocomplete='off'"
+    constexpr char Password[] = PASSWORD;
+    constexpr char StoredPassword[] = PASSWORD " placeholder='Leave empty to keep it'";
 
     SetHtmlHeaders(req);
 
@@ -164,18 +184,19 @@ esp_err_t setup_handler(httpd_req_t *req)
         && SendChunk(req, "</div><a href='/scan' onclick=\"this.textContent='Scanning…'\">Scan again</a>")
         && SendField(req, "Network name (SSID)", "wifi_ssid", secrets.WifiSsid, sizeof(secrets.WifiSsid),
             "required placeholder='Pick one above, or type a hidden one' " PLAIN_TEXT)
-        && SendField(req, "Password", "wifi_pass", secrets.WifiPass, sizeof(secrets.WifiPass), Password)
+        && SendField(req, "Password", "wifi_pass", "", sizeof(secrets.WifiPass), secrets.WifiPass[0] ? StoredPassword : Password)
         && SendChunk(req, "</fieldset><fieldset><legend>Home Assistant MQTT</legend>")
         && SendField(req, "Broker URI", "ha_mqtt_uri", secrets.HaMqttUri, sizeof(secrets.HaMqttUri),
             "type='url' placeholder='mqtt://homeassistant.local:1883' autocomplete='off'")
         && SendField(req, "Username", "ha_mqtt_user", secrets.HaMqttUser, sizeof(secrets.HaMqttUser), PLAIN_TEXT)
-        && SendField(req, "Password", "ha_mqtt_pass", secrets.HaMqttPass, sizeof(secrets.HaMqttPass), Password)
+        && SendField(req, "Password", "ha_mqtt_pass", "", sizeof(secrets.HaMqttPass), secrets.HaMqttPass[0] ? StoredPassword : Password)
         && SendChunk(req,
             "</fieldset><label class='c'><input type='checkbox' "
             "onchange=\"document.querySelectorAll('.pw').forEach(e=>e.type=this.checked?'text':'password')\">"
             "Show passwords</label><button>Save and reboot</button></form>")
         && SendChunk(req, PageTail);
 
+    #undef PASSWORD
     #undef PLAIN_TEXT
 
     httpd_resp_send_chunk(req, nullptr, 0);
@@ -225,6 +246,8 @@ esp_err_t setup_post_handler(httpd_req_t *req)
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Missing or too long field");
         return ESP_FAIL;
     }
+
+    KeepStoredPasswords(secrets);
 
     ESP_LOGI("WEB", "Received configuration for SSID '%s'", secrets.WifiSsid);
 

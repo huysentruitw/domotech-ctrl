@@ -166,6 +166,7 @@ When in setup mode:
 3. On the setup page:
    - Pick your WiFi network from the list of networks in range (**Scan again** refreshes it), or type its name for a hidden network, and enter its password
    - Set the MQTT broker details (URI such as `mqtt://192.168.1.10:1883`, username, password)
+   - The page does not show stored passwords. Leave a password empty to keep it; after changing the network, the broker or its username, enter the password again
    - Press **Save and reboot**: the device restarts and joins your WiFi network
 4. The LED blinks continuously while in setup mode
 

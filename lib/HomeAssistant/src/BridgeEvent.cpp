@@ -7,12 +7,14 @@ BridgeEvent BridgeEvent::MqttConnected() noexcept
     return Create(Type::MqttConnected, {}, {});
 }
 
-std::optional<BridgeEvent> BridgeEvent::MqttData(std::string_view topic, std::string_view payload) noexcept
+std::optional<BridgeEvent> BridgeEvent::MqttData(std::string_view topic, std::string_view payload, bool isRetained) noexcept
 {
     if (topic.length() > sizeof(m_deviceIdOrTopic) || payload.length() > sizeof(m_payload))
         return std::nullopt;
 
-    return Create(Type::MqttData, topic, payload);
+    auto event = Create(Type::MqttData, topic, payload);
+    event.m_isRetained = isRetained;
+    return event;
 }
 
 BridgeEvent BridgeEvent::CompleteDeviceRegistration(std::string_view deviceId) noexcept
@@ -58,6 +60,11 @@ std::string_view BridgeEvent::GetTopic() const noexcept
 std::string_view BridgeEvent::GetPayload() const noexcept
 {
     return std::string_view(m_payload, m_payloadLength);
+}
+
+bool BridgeEvent::IsRetained() const noexcept
+{
+    return m_isRetained;
 }
 
 BridgeEvent BridgeEvent::Create(Type type, std::string_view deviceIdOrTopic, std::string_view payload) noexcept

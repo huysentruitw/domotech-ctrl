@@ -111,7 +111,7 @@ void MqttClient::ForwardEvent(esp_mqtt_event_handle_t handle) noexcept
             break;
 
         case MQTT_EVENT_DATA:
-            if (auto event = BridgeEvent::MqttData(std::string_view(handle->topic, handle->topic_len), std::string_view(handle->data, handle->data_len)))
+            if (auto event = BridgeEvent::MqttData(std::string_view(handle->topic, handle->topic_len), std::string_view(handle->data, handle->data_len), handle->retain))
                 m_eventBus.EnqueueEvent(*event);
             else
                 ESP_LOGW(TAG, "Ignoring MQTT message with oversized topic or payload");

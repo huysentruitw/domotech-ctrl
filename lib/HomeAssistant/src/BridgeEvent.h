@@ -47,7 +47,7 @@ private:
     char m_deviceIdOrTopic[64];
     char m_payload[16];
 
-    static BridgeEvent Create(Type type, std::string_view deviceIdOrTopic, std::string_view payload) noexcept;
+    static BridgeEvent Create(Type type, std::string_view deviceIdOrTopic, std::string_view payload, bool isRetained = false) noexcept;
 };
 
 static_assert(std::is_trivially_copyable_v<BridgeEvent>);

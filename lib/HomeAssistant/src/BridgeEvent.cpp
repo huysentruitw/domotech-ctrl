@@ -12,9 +12,7 @@ std::optional<BridgeEvent> BridgeEvent::MqttData(std::string_view topic, std::st
     if (topic.length() > sizeof(m_deviceIdOrTopic) || payload.length() > sizeof(m_payload))
         return std::nullopt;
 
-    auto event = Create(Type::MqttData, topic, payload);
-    event.m_isRetained = isRetained;
-    return event;
+    return Create(Type::MqttData, topic, payload, isRetained);
 }
 
 BridgeEvent BridgeEvent::CompleteDeviceRegistration(std::string_view deviceId) noexcept
@@ -67,7 +65,7 @@ bool BridgeEvent::IsRetained() const noexcept
     return m_isRetained;
 }
 
-BridgeEvent BridgeEvent::Create(Type type, std::string_view deviceIdOrTopic, std::string_view payload) noexcept
+BridgeEvent BridgeEvent::Create(Type type, std::string_view deviceIdOrTopic, std::string_view payload, bool isRetained) noexcept
 {
     BridgeEvent event{};
     event.m_type = type;
@@ -75,5 +73,6 @@ BridgeEvent BridgeEvent::Create(Type type, std::string_view deviceIdOrTopic, std
     std::copy_n(deviceIdOrTopic.data(), event.m_deviceIdOrTopicLength, event.m_deviceIdOrTopic);
     event.m_payloadLength = static_cast<uint8_t>(std::min(payload.length(), sizeof(event.m_payload)));
     std::copy_n(payload.data(), event.m_payloadLength, event.m_payload);
+    event.m_isRetained = isRetained;
     return event;
 }

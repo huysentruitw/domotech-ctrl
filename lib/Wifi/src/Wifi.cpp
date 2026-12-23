@@ -5,6 +5,16 @@
 #include "esp_log.h"
 #include "esp_wifi.h"
 
+#include <algorithm>
+
+// A network name of the maximum length fills the whole field, without a terminating NUL
+static uint8_t CopySsid(std::string_view ssid, uint8_t (&out)[32]) noexcept
+{
+    const size_t length = std::min(ssid.length(), sizeof(out));
+    std::copy_n(ssid.data(), length, out);
+    return (uint8_t)length;
+}
+
 Wifi::Wifi() noexcept
     : m_eventGroup(xEventGroupCreate())
     , m_mode(WifiMode::Off)
@@ -38,7 +48,7 @@ bool Wifi::SwitchToStationMode(std::string_view ssid, std::string_view password,
     xEventGroupClearBits(m_eventGroup, WIFI_CONNECTED_BIT);
 
     wifi_config_t config = {};
-    snprintf((char*)config.sta.ssid, sizeof(config.sta.ssid), "%.*s", (int)ssid.length(), ssid.data());
+    CopySsid(ssid, config.sta.ssid);
     snprintf((char*)config.sta.password, sizeof(config.sta.password), "%.*s", (int)password.length(), password.data());
 
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
@@ -54,11 +64,11 @@ bool Wifi::SwitchToStationMode(std::string_view ssid, std::string_view password,
 
     if ((bits & WIFI_CONNECTED_BIT) == 0)
     {
-        ESP_LOGW("WIFI", "WiFi STA timeout while connecting to %s", config.sta.ssid);
+        ESP_LOGW("WIFI", "WiFi STA timeout while connecting to %.*s", (int)ssid.length(), ssid.data());
         return false;
     }
 
-    ESP_LOGI("WIFI", "WiFi STA connected to %s", config.sta.ssid);
+    ESP_LOGI("WIFI", "WiFi STA connected to %.*s", (int)ssid.length(), ssid.data());
     return true;            
 }
 
@@ -70,9 +80,8 @@ bool Wifi::SwitchToAccessPointMode(std::string_view ssid, std::string_view passw
     SwitchOff();
 
     wifi_config_t config = {};
-    snprintf((char*)config.ap.ssid, sizeof(config.ap.ssid), "%.*s", (int)ssid.length(), ssid.data());
+    config.ap.ssid_len = CopySsid(ssid, config.ap.ssid);
     snprintf((char*)config.ap.password, sizeof(config.ap.password), "%.*s", (int)password.length(), password.data());
-    config.ap.ssid_len = (uint8_t)ssid.length();
     config.ap.channel = 6;
     config.ap.max_connection = 4;
     config.ap.authmode = WIFI_AUTH_WPA2_PSK;
@@ -85,7 +94,7 @@ bool Wifi::SwitchToAccessPointMode(std::string_view ssid, std::string_view passw
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &config));
     ESP_ERROR_CHECK(esp_wifi_start());
 
-    ESP_LOGI("WIFI", "AP started, SSID: %s", config.ap.ssid);
+    ESP_LOGI("WIFI", "AP started, SSID: %.*s", (int)ssid.length(), ssid.data());
     return true;
 }
 

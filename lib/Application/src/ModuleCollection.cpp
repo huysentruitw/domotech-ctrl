@@ -134,6 +134,18 @@ std::shared_ptr<Module> ModuleCollection::TryGetModuleByAddress(uint8_t address)
     return nullptr;
 }
 
+std::string ModuleCollection::DescribeNotAnswering() const noexcept
+{
+    std::string ids;
+    for (const auto& module : m_modules)
+    {
+        if (!module->IsAnswering())
+            ids.append(ids.empty() ? "" : ", ").append(module->GetId());
+    }
+
+    return ids.empty() ? "none" : ids;
+}
+
 bool ModuleCollection::SaveToFile() const noexcept
 {
     IniWriter iniWriter;

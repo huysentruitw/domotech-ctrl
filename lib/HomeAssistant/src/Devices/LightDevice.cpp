@@ -29,7 +29,7 @@ bool LightDevice::BuildDiscoveryPayload(char* buffer, size_t bufferLength) const
         "\"payload_on\": \"ON\","
         "\"payload_off\": \"OFF\","
         "\"optimistic\": false,"
-        "\"retain\": true"
+        "\"retain\": false"
         "}",
         (int)id.length(), id.data(),
         (int)device.length(), device.data(),

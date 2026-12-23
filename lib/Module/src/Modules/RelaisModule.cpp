@@ -47,13 +47,11 @@ ProcessResponse RelaisModule::Process() noexcept
 
 void RelaisModule::OnPinStateChanged(const Pin& pin) noexcept
 {
-    int8_t index = FindIndex(pin, m_inputPins);
-    if (index >= 0)
-        UpdateRelais(index, pin.GetStateAs<DigitalValue>());
+    UpdateOutput(pin);
 }
 
-void RelaisModule::UpdateRelais(const uint8_t relaisIndex, const DigitalValue newValue) noexcept
+bool RelaisModule::SendOutput(uint8_t index, const Pin& pin) const noexcept
 {
-    uint16_t command = newValue ? 0x01 : 0x02; // CMD1 - Set relais ON, CMD2 - Set relais OFF
-    Exchange(command | (relaisIndex << 4), true);
+    const uint16_t command = pin.GetStateAs<DigitalValue>() ? 0x01 : 0x02; // CMD1 - Set relais ON, CMD2 - Set relais OFF
+    return Exchange(command | (index << 4), true).Success;
 }

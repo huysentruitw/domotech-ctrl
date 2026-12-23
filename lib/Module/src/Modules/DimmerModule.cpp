@@ -29,16 +29,14 @@ ProcessResponse DimmerModule::Process() noexcept
 
 void DimmerModule::OnPinStateChanged(const Pin& pin) noexcept
 {
-    int8_t index = FindIndex(pin, m_inputPins);
-    if (index >= 0)
-        UpdateChannel(index, pin.GetStateAs<DimmerControlValue>());
+    UpdateOutput(pin);
 }
 
-void DimmerModule::UpdateChannel(const uint8_t channelIndex, const DimmerControlValue newValue) noexcept
+bool DimmerModule::SendOutput(uint8_t index, const Pin& pin) const noexcept
 {
-    uint16_t command = 0x02; // CMD2 - Set dimmer time
-    Exchange(command | (newValue.GetFadeTimeInSeconds() << 8), true);
+    const auto value = pin.GetStateAs<DimmerControlValue>();
 
-    command = 0x01; // CMD1 - Set dimmer percentage
-    Exchange(command | (newValue.GetPercentage() << 8) | ((channelIndex + 1) << 4), true);
+    // CMD2 - Set dimmer time, CMD1 - Set dimmer percentage
+    return Exchange(0x02 | (value.GetFadeTimeInSeconds() << 8), true).Success
+        && Exchange(0x01 | (value.GetPercentage() << 8) | ((index + 1) << 4), true).Success;
 }

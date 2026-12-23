@@ -28,6 +28,9 @@ public:
     uint8_t GetAddress() const noexcept;
     ModuleType GetType() const noexcept;
 
+    // False once so many polls in a row failed that the module is polled at the lowest rate
+    bool IsAnswering() const noexcept;
+
     void WriteDescriptor(IniWriter& iniWriter) const noexcept;
 
 protected:
@@ -45,6 +48,7 @@ private:
     const uint8_t m_address;
     const ModuleType m_type;
 
+    static constexpr uint8_t LowestPriority = 128; // Polled once every this many ticks
     const uint8_t m_defaultPriority;
     uint8_t m_priority;
 

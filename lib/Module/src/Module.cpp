@@ -26,7 +26,7 @@ void Module::Tick(uint16_t tick) noexcept
     }
     else
     {
-        m_priority = (uint8_t)std::min<uint16_t>(m_priority << 1, 128);
+        m_priority = (uint8_t)std::min<uint16_t>(m_priority << 1, LowestPriority);
     }
 }
 
@@ -71,6 +71,11 @@ uint8_t Module::GetAddress() const noexcept
 ModuleType Module::GetType() const noexcept
 {
     return m_type;
+}
+
+bool Module::IsAnswering() const noexcept
+{
+    return m_priority < LowestPriority;
 }
 
 void Module::WriteDescriptor(IniWriter& iniWriter) const noexcept

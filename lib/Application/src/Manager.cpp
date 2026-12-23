@@ -119,6 +119,12 @@ bool Manager::DescribeModules(ChunkSinkFn sendChunk) noexcept
     return true;
 }
 
+std::string Manager::DescribeModulesNotAnswering() noexcept
+{
+    LockGuard guard(m_syncRoot);
+    return m_modules.DescribeNotAnswering();
+}
+
 UpdateModuleStatus Manager::UpdateModulePinNames(uint8_t address, const std::vector<PinNameUpdate>& updates) noexcept
 {
     LockGuard guard(m_syncRoot);

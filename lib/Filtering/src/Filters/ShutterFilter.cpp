@@ -23,6 +23,8 @@ void ShutterFilter::Every100Ms() noexcept
 {
     if (m_signalDurationInMs >= 0 && m_signalDurationInMs < 10000)
         m_signalDurationInMs += 100;
+
+    EnergizeWhenOppositeIsReleased();
 }
 
 void ShutterFilter::Open() noexcept
@@ -31,10 +33,7 @@ void ShutterFilter::Open() noexcept
 
     // Never energize both directions: always release the opposite output first
     CloseOutputPin()->SetState(DigitalValue(false));
-
-    // If the close relay still reports active, wait for its feedback to drop (see OnPinStateChanged)
-    if (CloseFeedbackInputPin()->GetStateAs<DigitalValue>() == DigitalValue(false))
-        OpenOutputPin()->SetState(DigitalValue(true));
+    EnergizeWhenOppositeIsReleased();
 }
 
 void ShutterFilter::Close() noexcept
@@ -43,10 +42,7 @@ void ShutterFilter::Close() noexcept
 
     // Never energize both directions: always release the opposite output first
     OpenOutputPin()->SetState(DigitalValue(false));
-
-    // If the open relay still reports active, wait for its feedback to drop (see OnPinStateChanged)
-    if (OpenFeedbackInputPin()->GetStateAs<DigitalValue>() == DigitalValue(false))
-        CloseOutputPin()->SetState(DigitalValue(true));
+    EnergizeWhenOppositeIsReleased();
 }
 
 void ShutterFilter::Stop() noexcept
@@ -54,6 +50,25 @@ void ShutterFilter::Stop() noexcept
     m_currentShutterCommand = ShutterCommand::Stop;
     OpenOutputPin()->SetState(DigitalValue(false));
     CloseOutputPin()->SetState(DigitalValue(false));
+}
+
+void ShutterFilter::EnergizeWhenOppositeIsReleased() noexcept
+{
+    if (m_currentShutterCommand == ShutterCommand::Stop)
+        return;
+
+    const bool opening = m_currentShutterCommand == ShutterCommand::Open;
+    const auto& output = opening ? OpenOutputPin() : CloseOutputPin();
+    const auto& oppositeOutput = opening ? CloseOutputPin() : OpenOutputPin();
+    const auto& oppositeFeedback = opening ? CloseFeedbackInputPin() : OpenFeedbackInputPin();
+
+    if (output->GetStateAs<DigitalValue>())
+        return;
+
+    // The release of the opposite relay may have been lost on the bus, or its feedback may still have to drop.
+    // Checked again when the feedback changes and every 100 ms.
+    if (oppositeOutput->AreConnectedInputPinsConfirmed() && !oppositeFeedback->GetStateAs<DigitalValue>())
+        output->SetState(DigitalValue(true));
 }
 
 void ShutterFilter::OnPinStateChanged(const Pin& pin) noexcept
@@ -103,14 +118,8 @@ void ShutterFilter::OnPinStateChanged(const Pin& pin) noexcept
             m_signalDurationInMs = -1;
         }
     }
-    else if (pin == OpenFeedbackInputPin())
+    else if (pin == OpenFeedbackInputPin() || pin == CloseFeedbackInputPin())
     {
-        if (pin.GetStateAs<DigitalValue>() == DigitalValue(false) && m_currentShutterCommand == ShutterCommand::Close)
-            CloseOutputPin()->SetState(DigitalValue(true));
-    }
-    else if (pin == CloseFeedbackInputPin())
-    {
-        if (pin.GetStateAs<DigitalValue>() == DigitalValue(false) && m_currentShutterCommand == ShutterCommand::Open)
-            OpenOutputPin()->SetState(DigitalValue(true));
+        EnergizeWhenOppositeIsReleased();
     }
 }

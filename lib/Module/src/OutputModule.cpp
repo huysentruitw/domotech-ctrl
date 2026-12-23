@@ -14,27 +14,21 @@ ProcessResponse OutputModule::Process() noexcept
 void OutputModule::OnPinStateChanged(const Pin& pin) noexcept
 {
     const int8_t index = FindIndex(pin, m_inputPins);
-    if (index < 0)
-        return;
-
-    const uint16_t mask = 1 << index;
-    if (SendOutput(index, pin))
-        m_unconfirmedOutputs &= ~mask;
-    else
-        m_unconfirmedOutputs |= mask;
+    if (index >= 0)
+        m_inputPins[index]->SetConfirmed(SendOutput(index, pin));
 }
 
 void OutputModule::ResendUnconfirmedOutputs() noexcept
 {
-    for (uint8_t i = 0; m_unconfirmedOutputs != 0 && i < m_inputPins.size(); ++i)
+    for (uint8_t i = 0; i < m_inputPins.size(); ++i)
     {
-        const uint16_t mask = 1 << i;
-        if ((m_unconfirmedOutputs & mask) == 0)
+        const auto& pin = m_inputPins[i];
+        if (pin->IsConfirmed())
             continue;
 
-        if (!SendOutput(i, *m_inputPins[i]))
+        if (!SendOutput(i, *pin))
             return; // Try again after the next poll
 
-        m_unconfirmedOutputs &= ~mask;
+        pin->SetConfirmed(true);
     }
 }

@@ -53,6 +53,13 @@ public:
     static bool Disconnect(std::weak_ptr<Pin> inputPin, std::weak_ptr<Pin> outputPin) noexcept;
     bool IsConnected() const noexcept;
 
+    // Whether the module confirmed the last state of this input pin; set by the module, always true for other pins
+    bool IsConfirmed() const noexcept;
+    void SetConfirmed(bool confirmed) noexcept;
+
+    // For an output pin: whether every module it drives confirmed the last state
+    bool AreConnectedInputPinsConfirmed() const noexcept;
+
     std::vector<std::weak_ptr<Pin>> GetConnectedPins() const noexcept;
 
     bool operator==(const std::shared_ptr<Pin>& other) const noexcept
@@ -64,6 +71,7 @@ private:
     const PinDirection m_direction;
     const PinState m_defaultState;
     PinState m_state;
+    bool m_isConfirmed = true;
     IPinObserver* m_observer = nullptr;
 
     std::string m_name; // Owned: module pin names are given by the user, not literals

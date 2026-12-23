@@ -2,6 +2,9 @@
 #include <memory>
 
 #include <Filters/ShutterFilter.h>
+#include <Modules/RelaisModule.h>
+
+#include "../../Mocks/MockBus.h"
 
 void setUp(void)
 {
@@ -238,6 +241,94 @@ void ShutterFilter_CloseWhileOpening_WithFeedback_WaitsForOpenFeedbackToDrop()
     TEST_ASSERT_EQUAL(DigitalValue(true), closeOutput->GetStateAs<DigitalValue>());
 }
 
+void ShutterFilter_OpenWhileClosing_LostRelease_WaitsUntilTheRelayIsReleased()
+{
+    // Arrange: relay 0 opens, relay 1 closes, no feedback connected
+    MockBus bus;
+    RelaisModule module(bus, 0x20, 2);
+    ShutterFilter filter;
+    Pin::Connect(module.GetPin(PinDirection::Input, 0), filter.GetOpenOutputPin());
+    Pin::Connect(module.GetPin(PinDirection::Input, 1), filter.GetCloseOutputPin());
+    bus.QueueResponse({ .Success = true });
+    filter.Close();
+
+    // Act: no response queued, so the release gets lost
+    filter.Open();
+    static_cast<Filter&>(filter).Every100Ms();
+
+    // Assert: the last command is the lost release, the other relay is not energized
+    TEST_ASSERT_EQUAL(0x12, bus.LastExchangeData);
+    TEST_ASSERT_FALSE(filter.GetOpenOutputPin().lock()->GetStateAs<DigitalValue>());
+
+    // Act: the module answers again and confirms the release
+    bus.QueueResponse({ .Success = true }); // Poll
+    bus.QueueResponse({ .Success = true }); // Resent release
+    module.Process();
+    TEST_ASSERT_EQUAL(0x12, bus.LastExchangeData);
+    bus.QueueResponse({ .Success = true }); // Energize
+    static_cast<Filter&>(filter).Every100Ms();
+
+    // Assert
+    TEST_ASSERT_EQUAL(0x01, bus.LastExchangeData);
+    TEST_ASSERT_TRUE(filter.GetOpenOutputPin().lock()->GetStateAs<DigitalValue>());
+}
+
+void ShutterFilter_CloseWhileOpening_LostRelease_WaitsUntilTheRelayIsReleased()
+{
+    // Arrange: relay 0 opens, relay 1 closes, no feedback connected
+    MockBus bus;
+    RelaisModule module(bus, 0x20, 2);
+    ShutterFilter filter;
+    Pin::Connect(module.GetPin(PinDirection::Input, 0), filter.GetOpenOutputPin());
+    Pin::Connect(module.GetPin(PinDirection::Input, 1), filter.GetCloseOutputPin());
+    bus.QueueResponse({ .Success = true });
+    filter.Open();
+
+    // Act: no response queued, so the release gets lost
+    filter.Close();
+    static_cast<Filter&>(filter).Every100Ms();
+
+    // Assert: the last command is the lost release, the other relay is not energized
+    TEST_ASSERT_EQUAL(0x02, bus.LastExchangeData);
+    TEST_ASSERT_FALSE(filter.GetCloseOutputPin().lock()->GetStateAs<DigitalValue>());
+
+    // Act: the module answers again and confirms the release
+    bus.QueueResponse({ .Success = true }); // Poll
+    bus.QueueResponse({ .Success = true }); // Resent release
+    module.Process();
+    TEST_ASSERT_EQUAL(0x02, bus.LastExchangeData);
+    bus.QueueResponse({ .Success = true }); // Energize
+    static_cast<Filter&>(filter).Every100Ms();
+
+    // Assert
+    TEST_ASSERT_EQUAL(0x11, bus.LastExchangeData);
+    TEST_ASSERT_TRUE(filter.GetCloseOutputPin().lock()->GetStateAs<DigitalValue>());
+}
+
+void ShutterFilter_StopAfterLostRelease_DoesNotEnergizeLater()
+{
+    // Arrange
+    MockBus bus;
+    RelaisModule module(bus, 0x20, 2);
+    ShutterFilter filter;
+    Pin::Connect(module.GetPin(PinDirection::Input, 0), filter.GetOpenOutputPin());
+    Pin::Connect(module.GetPin(PinDirection::Input, 1), filter.GetCloseOutputPin());
+    bus.QueueResponse({ .Success = true });
+    filter.Close();
+    filter.Open(); // The release gets lost
+
+    // Act
+    filter.Stop();
+    bus.QueueResponse({ .Success = true }); // Poll
+    bus.QueueResponse({ .Success = true }); // Resent release
+    module.Process();
+    static_cast<Filter&>(filter).Every100Ms();
+
+    // Assert
+    TEST_ASSERT_FALSE(filter.GetOpenOutputPin().lock()->GetStateAs<DigitalValue>());
+    TEST_ASSERT_FALSE(filter.GetCloseOutputPin().lock()->GetStateAs<DigitalValue>());
+}
+
 int main(int argc, char** argv)
 {
     UNITY_BEGIN();
@@ -252,6 +343,9 @@ int main(int argc, char** argv)
     RUN_TEST(ShutterFilter_ReversalViaInputPins_NoFeedback_NeverDrivesBothOutputs);
     RUN_TEST(ShutterFilter_OpenWhileClosing_WithFeedback_WaitsForCloseFeedbackToDrop);
     RUN_TEST(ShutterFilter_CloseWhileOpening_WithFeedback_WaitsForOpenFeedbackToDrop);
+    RUN_TEST(ShutterFilter_OpenWhileClosing_LostRelease_WaitsUntilTheRelayIsReleased);
+    RUN_TEST(ShutterFilter_CloseWhileOpening_LostRelease_WaitsUntilTheRelayIsReleased);
+    RUN_TEST(ShutterFilter_StopAfterLostRelease_DoesNotEnergizeLater);
 
     return UNITY_END();
 }

@@ -22,8 +22,6 @@ protected:
     virtual bool SendOutput(uint8_t index, const Pin& pin) const noexcept = 0;
 
 private:
-    uint16_t m_unconfirmedOutputs = 0; // One bit per input pin; no module has more than 16
-
     void OnPinStateChanged(const Pin& pin) noexcept override;
     void ResendUnconfirmedOutputs() noexcept;
 };

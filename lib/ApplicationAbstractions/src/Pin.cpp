@@ -132,6 +132,28 @@ bool Pin::IsConnected() const noexcept
     return false;
 }
 
+bool Pin::IsConfirmed() const noexcept
+{
+    return m_isConfirmed;
+}
+
+void Pin::SetConfirmed(bool confirmed) noexcept
+{
+    m_isConfirmed = confirmed;
+}
+
+bool Pin::AreConnectedInputPinsConfirmed() const noexcept
+{
+    for (const auto& pin : m_connectedInputPins)
+    {
+        const auto input = pin.lock();
+        if (input && !input->m_isConfirmed)
+            return false;
+    }
+
+    return true;
+}
+
 std::vector<std::weak_ptr<Pin>> Pin::GetConnectedPins() const noexcept
 {
     std::vector<std::weak_ptr<Pin>> connectedPins;

@@ -32,7 +32,7 @@ public:
     std::string_view GetDeviceId() const noexcept;
     std::string_view GetTopic() const noexcept;
     std::string_view GetPayload() const noexcept;
-    bool IsRetained() const noexcept; // Stored by the broker, so possibly old; it is sent on every (re)subscribe
+    bool IsRetained() const noexcept;
 
     bool operator==(const BridgeEvent& other) const noexcept
     {

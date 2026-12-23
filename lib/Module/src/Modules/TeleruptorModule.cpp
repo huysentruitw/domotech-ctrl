@@ -3,7 +3,7 @@
 #include <PinFactory.h>
 
 TeleruptorModule::TeleruptorModule(const Bus& bus, const uint8_t address, const uint8_t numberOfTeleruptors) noexcept
-    : OutputModule(bus, address, ModuleType::Teleruptor)
+    : Module(bus, address, ModuleType::Teleruptor)
     , m_numberOfTeleruptors(numberOfTeleruptors)
 {
     m_inputPins.reserve(m_numberOfTeleruptors);
@@ -25,7 +25,7 @@ uint16_t TeleruptorModule::GenerateInitialData() const noexcept
     return static_cast<uint16_t>(m_numberOfTeleruptors);
 }
 
-ProcessResponse TeleruptorModule::Poll() noexcept
+ProcessResponse TeleruptorModule::Process() noexcept
 {
     const bool forceDataExchange = !m_feedbackStateInSync;
     auto response = Exchange(0x06, forceDataExchange); // CMD6 - Request feedback state
@@ -43,6 +43,11 @@ ProcessResponse TeleruptorModule::Poll() noexcept
     }
 
     return { .Success = true };
+}
+
+void TeleruptorModule::OnPinStateChanged(const Pin& pin) noexcept
+{
+    UpdateOutput(pin);
 }
 
 bool TeleruptorModule::SendOutput(uint8_t index, const Pin& pin) const noexcept

@@ -33,6 +33,13 @@ public:
 protected:
     ScanResponse Exchange(const uint16_t data, const bool forceDataExchange) const noexcept;
 
+    // Sends the state of an input pin to the module. When the module does not confirm it, Tick sends it again after
+    // the next successful poll, with the state the pin has by then.
+    void UpdateOutput(const Pin& pin) noexcept;
+
+    // Returns whether the module confirmed the command; for modules with outputs to override
+    virtual bool SendOutput(uint8_t index, const Pin& pin) const noexcept { return true; }
+
 private:
     const Bus& m_bus;
     const uint8_t m_address;
@@ -40,4 +47,8 @@ private:
 
     const uint8_t m_defaultPriority;
     uint8_t m_priority;
+
+    uint16_t m_unconfirmedOutputs = 0; // One bit per input pin; no module has more than 16
+
+    void ResendUnconfirmedOutputs() noexcept;
 };

@@ -3,7 +3,7 @@
 #include <PinFactory.h>
 
 DimmerModule::DimmerModule(const Bus& bus, const uint8_t address, const uint8_t numberOfChannels) noexcept
-    : OutputModule(bus, address, ModuleType::Dimmer)
+    : Module(bus, address, ModuleType::Dimmer)
     , m_numberOfChannels(numberOfChannels)
 {
     m_inputPins.reserve(m_numberOfChannels);
@@ -21,10 +21,15 @@ uint16_t DimmerModule::GenerateInitialData() const noexcept
     return 0;
 }
 
-ProcessResponse DimmerModule::Poll() noexcept
+ProcessResponse DimmerModule::Process() noexcept
 {
     auto response = Exchange(0x00, false);
     return { .Success = response.Success };
+}
+
+void DimmerModule::OnPinStateChanged(const Pin& pin) noexcept
+{
+    UpdateOutput(pin);
 }
 
 bool DimmerModule::SendOutput(uint8_t index, const Pin& pin) const noexcept

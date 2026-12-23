@@ -5,7 +5,7 @@
 static const uint8_t ButtonMasks4[8] = { 0x08, 0x04, 0x02, 0x01 };
 
 PushButtonLedModule::PushButtonLedModule(const Bus& bus, const uint8_t address, const uint8_t numberOfButtons) noexcept
-    : OutputModule(bus, address, ModuleType::PushButtonWithLed)
+    : Module(bus, address, ModuleType::PushButtonWithLed)
     , m_numberOfButtons(numberOfButtons)
 {
     m_outputPins.reserve(m_numberOfButtons);
@@ -27,7 +27,7 @@ uint16_t PushButtonLedModule::GenerateInitialData() const noexcept
     return static_cast<uint16_t>(m_numberOfButtons) << 12;
 }
 
-ProcessResponse PushButtonLedModule::Poll() noexcept
+ProcessResponse PushButtonLedModule::Process() noexcept
 {
     const auto forceDataExchange = m_hasPressedButtons;
     auto response = Exchange(0x06, forceDataExchange); // CMD6 - Request button state
@@ -52,6 +52,11 @@ ProcessResponse PushButtonLedModule::Poll() noexcept
     }
 
     return { .Success = true };
+}
+
+void PushButtonLedModule::OnPinStateChanged(const Pin& pin) noexcept
+{
+    UpdateOutput(pin);
 }
 
 bool PushButtonLedModule::SendOutput(uint8_t index, const Pin& pin) const noexcept

@@ -3,7 +3,7 @@
 #include <PinFactory.h>
 
 RelaisModule::RelaisModule(const Bus& bus, const uint8_t address, const uint8_t numberOfRelais) noexcept
-    : OutputModule(bus, address, ModuleType::Relais)
+    : Module(bus, address, ModuleType::Relais)
     , m_numberOfRelais(numberOfRelais)
 {
     m_inputPins.reserve(m_numberOfRelais);
@@ -25,7 +25,7 @@ uint16_t RelaisModule::GenerateInitialData() const noexcept
     return static_cast<uint16_t>(m_numberOfRelais);
 }
 
-ProcessResponse RelaisModule::Poll() noexcept
+ProcessResponse RelaisModule::Process() noexcept
 {
     const bool forceDataExchange = !m_feedbackStateInSync;
     auto response = Exchange(0x06, forceDataExchange); // CMD6 - Request feedback state
@@ -43,6 +43,11 @@ ProcessResponse RelaisModule::Poll() noexcept
     }
 
     return { .Success = true };
+}
+
+void RelaisModule::OnPinStateChanged(const Pin& pin) noexcept
+{
+    UpdateOutput(pin);
 }
 
 bool RelaisModule::SendOutput(uint8_t index, const Pin& pin) const noexcept

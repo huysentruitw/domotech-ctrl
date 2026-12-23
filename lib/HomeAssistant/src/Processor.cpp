@@ -115,6 +115,11 @@ void Processor::OnMqttData(const BridgeEvent& event) noexcept
         return;
     }
 
+    // A retained command was given some time ago and may have been overruled since, for example with a wall button.
+    // The broker sends it again on every reconnect, so carrying it out would switch things out of nowhere.
+    if (event.IsRetained())
+        return;
+
     constexpr std::string_view prefix = "domo/dev/";
     if (!topic.starts_with(prefix))
         return;

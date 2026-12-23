@@ -21,7 +21,7 @@ public:
     BridgeEvent() noexcept = default;
 
     static BridgeEvent MqttConnected() noexcept;
-    static std::optional<BridgeEvent> MqttData(std::string_view topic, std::string_view payload) noexcept;
+    static std::optional<BridgeEvent> MqttData(std::string_view topic, std::string_view payload, bool isRetained = false) noexcept;
     static BridgeEvent CompleteDeviceRegistration(std::string_view deviceId) noexcept;
     static BridgeEvent UnregisterDevice(std::string_view deviceId) noexcept;
     static BridgeEvent PublishNextDiscovery() noexcept;
@@ -32,6 +32,7 @@ public:
     std::string_view GetDeviceId() const noexcept;
     std::string_view GetTopic() const noexcept;
     std::string_view GetPayload() const noexcept;
+    bool IsRetained() const noexcept;
 
     bool operator==(const BridgeEvent& other) const noexcept
     {
@@ -42,10 +43,11 @@ private:
     Type m_type;
     uint8_t m_deviceIdOrTopicLength;
     uint8_t m_payloadLength;
+    bool m_isRetained;
     char m_deviceIdOrTopic[64];
     char m_payload[16];
 
-    static BridgeEvent Create(Type type, std::string_view deviceIdOrTopic, std::string_view payload) noexcept;
+    static BridgeEvent Create(Type type, std::string_view deviceIdOrTopic, std::string_view payload, bool isRetained = false) noexcept;
 };
 
 static_assert(std::is_trivially_copyable_v<BridgeEvent>);

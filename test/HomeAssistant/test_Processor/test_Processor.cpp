@@ -533,6 +533,36 @@ void Processor_ProcessPublishState_BuildsStatesWithGraphLocked()
     TEST_ASSERT_TRUE(mockMqttClient.HasPublicationWithTopic("domo/dev/lamp/state"));
 }
 
+// Test: Process MqttData ignores a retained command, which the broker sends again on every reconnect
+void Processor_ProcessMqttData_IgnoresRetainedCommand()
+{
+    // Arrange
+    Processor processor(mockMqttClient, mockEventBus, mockGraph);
+    auto device = std::make_shared<MockDevice>("my-switch");
+    processor.RegisterDevice(device);
+
+    // Act
+    processor.Process(*BridgeEvent::MqttData("domo/dev/my-switch/set", "ON", true));
+
+    // Assert
+    TEST_ASSERT_EQUAL(0, device->GetProcessCommandCount());
+}
+
+// Test: Home Assistant may retain its birth message, so that one still counts
+void Processor_ProcessMqttData_RetainedHomeAssistantOnline_RepublishesDiscovery()
+{
+    // Arrange
+    Processor processor(mockMqttClient, mockEventBus, mockGraph);
+    processor.RegisterDevice(std::make_shared<MockDevice>("my-switch"));
+    mockEventBus.ClearEvents();
+
+    // Act
+    processor.Process(*BridgeEvent::MqttData("homeassistant/status", "online", true));
+
+    // Assert
+    TEST_ASSERT_TRUE(mockEventBus.IsQueued(BridgeEvent::PublishNextDiscovery()));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -560,6 +590,8 @@ int main(void)
     RUN_TEST(Processor_ProcessMqttData_RunsCommandWithGraphLocked);
     RUN_TEST(Processor_RegistrationAndDiscovery_TouchDeviceWithGraphLocked);
     RUN_TEST(Processor_ProcessPublishState_BuildsStatesWithGraphLocked);
+    RUN_TEST(Processor_ProcessMqttData_IgnoresRetainedCommand);
+    RUN_TEST(Processor_ProcessMqttData_RetainedHomeAssistantOnline_RepublishesDiscovery);
 
     return UNITY_END();
 }

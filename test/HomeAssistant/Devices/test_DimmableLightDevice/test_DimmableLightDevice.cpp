@@ -134,6 +134,22 @@ void DimmableLightDevice_StateChanges_QueueOnePublishStateUntilProcessed()
     TEST_ASSERT_EQUAL(1, eventBus->GetEventCount());
 }
 
+// Test: Home Assistant is asked not to retain commands, as they would be repeated on every reconnect
+void DimmableLightDevice_BuildDiscoveryPayload_DoesNotRetainCommands()
+{
+    // Arrange
+    auto filter = std::make_shared<DimmerFilter>("test");
+    auto eventBus = std::make_shared<MockEventBus>();
+    DimmableLightDevice device("my-device", filter, eventBus);
+    char buffer[1024];
+
+    // Act
+    device.BuildDiscoveryPayload(buffer, sizeof(buffer));
+
+    // Assert
+    TEST_ASSERT_NOT_NULL(strstr(buffer, "\"retain\": false"));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -145,6 +161,7 @@ int main(void)
     RUN_TEST(DimmableLightDevice_BuildStateMessages_IncludesBrightness);
     RUN_TEST(DimmableLightDevice_SubscribeToStateChanges_Succeeds);
     RUN_TEST(DimmableLightDevice_ProcessCommand_HandlesBrightnessCommand);
+    RUN_TEST(DimmableLightDevice_BuildDiscoveryPayload_DoesNotRetainCommands);
 
     return UNITY_END();
 }

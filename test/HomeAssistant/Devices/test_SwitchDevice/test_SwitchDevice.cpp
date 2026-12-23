@@ -186,6 +186,22 @@ void SwitchDevice_StateChange_EnqueuesPublishStateWithId()
     TEST_ASSERT_TRUE(event.GetDeviceId() == "my-switch");
 }
 
+// Test: Home Assistant is asked not to retain commands, as they would be repeated on every reconnect
+void SwitchDevice_BuildDiscoveryPayload_DoesNotRetainCommands()
+{
+    // Arrange
+    auto filter = std::make_shared<SwitchFilter>("test");
+    auto eventBus = std::make_shared<MockEventBus>();
+    SwitchDevice device("my-device", filter, eventBus);
+    char buffer[1024];
+
+    // Act
+    device.BuildDiscoveryPayload(buffer, sizeof(buffer));
+
+    // Assert
+    TEST_ASSERT_NOT_NULL(strstr(buffer, "\"retain\": false"));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -201,6 +217,7 @@ int main(void)
     RUN_TEST(SwitchDevice_ProcessCommand_HandlesSetCommand);
 
     RUN_TEST(SwitchDevice_StateChange_EnqueuesPublishStateWithId);
+    RUN_TEST(SwitchDevice_BuildDiscoveryPayload_DoesNotRetainCommands);
 
     return UNITY_END();
 }

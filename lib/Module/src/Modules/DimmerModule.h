@@ -1,11 +1,13 @@
 #pragma once
 
-#include "../OutputModule.h"
+#include <IPinObserver.h>
+
+#include "../Module.h"
 
 #include <memory>
 #include <vector>
 
-class DimmerModule final : public OutputModule
+class DimmerModule final : public Module, private IPinObserver
 {
 public:
     DimmerModule(const Bus& bus, const uint8_t address, const uint8_t numberOfChannels) noexcept;
@@ -13,9 +15,11 @@ public:
     static std::unique_ptr<DimmerModule> CreateFromInitialData(const Bus& bus, const uint8_t address, const uint16_t initialData) noexcept;
     uint16_t GenerateInitialData() const noexcept override;
 
+    ProcessResponse Process() noexcept override;
+
 private:
     const uint8_t m_numberOfChannels;
 
-    ProcessResponse Poll() noexcept override;
+    void OnPinStateChanged(const Pin& pin) noexcept override;
     bool SendOutput(uint8_t index, const Pin& pin) const noexcept override;
 };

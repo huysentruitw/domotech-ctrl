@@ -226,7 +226,7 @@ void RelaisModule_LostCommand_IsSentAgainAfterTheNextPoll()
     bus.QueueResponse({ .Success = true }); // Resent command
 
     // Act
-    module.Process();
+    module.Tick(0);
 
     // Assert
     TEST_ASSERT_EQUAL(0x21, bus.LastExchangeData); // CMD1 (0x01) | (index(2) << 4)
@@ -234,7 +234,7 @@ void RelaisModule_LostCommand_IsSentAgainAfterTheNextPoll()
 
     // Act: confirmed now, so only polled from here on
     bus.QueueResponse({ .Success = true });
-    module.Process();
+    module.Tick(0);
 
     // Assert
     TEST_ASSERT_EQUAL(0x06, bus.LastExchangeData);
@@ -252,7 +252,7 @@ void RelaisModule_LostCommand_IsSentAgainWithTheLatestState()
     bus.QueueResponse({ .Success = true }); // Resent command
 
     // Act
-    module.Process();
+    module.Tick(0);
 
     // Assert
     TEST_ASSERT_EQUAL(0x22, bus.LastExchangeData); // CMD2 (0x02) | (index(2) << 4)
@@ -267,7 +267,7 @@ void RelaisModule_LostCommand_IsNotSentWhileTheModuleIsAbsent()
     module.GetPin(PinDirection::Input, 2).lock()->SetState(DigitalValue(true)); // Lost
 
     // Act
-    module.Process(); // The poll fails too
+    module.Tick(0); // The poll fails too
 
     // Assert
     TEST_ASSERT_EQUAL(0x06, bus.LastExchangeData);
@@ -282,12 +282,12 @@ void RelaisModule_LostCommands_AreAllSentAgain()
     module.GetPin(PinDirection::Input, 3).lock()->SetState(DigitalValue(true)); // Lost
     bus.QueueResponse({ .Success = true }); // Poll
     bus.QueueResponse({ .Success = true }); // First resent command; the second one gets lost again
-    module.Process();
+    module.Tick(0);
     bus.QueueResponse({ .Success = true }); // Poll
     bus.QueueResponse({ .Success = true }); // Second resent command
 
     // Act
-    module.Process();
+    module.Tick(0);
 
     // Assert
     TEST_ASSERT_EQUAL(0x31, bus.LastExchangeData); // CMD1 (0x01) | (index(3) << 4)

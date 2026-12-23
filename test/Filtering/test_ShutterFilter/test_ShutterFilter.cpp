@@ -263,7 +263,7 @@ void ShutterFilter_OpenWhileClosing_LostRelease_WaitsUntilTheRelayIsReleased()
     // Act: the module answers again and confirms the release
     bus.QueueResponse({ .Success = true }); // Poll
     bus.QueueResponse({ .Success = true }); // Resent release
-    module.Process();
+    module.Tick(0);
     TEST_ASSERT_EQUAL(0x12, bus.LastExchangeData);
     bus.QueueResponse({ .Success = true }); // Energize
     static_cast<Filter&>(filter).Every100Ms();
@@ -295,7 +295,7 @@ void ShutterFilter_CloseWhileOpening_LostRelease_WaitsUntilTheRelayIsReleased()
     // Act: the module answers again and confirms the release
     bus.QueueResponse({ .Success = true }); // Poll
     bus.QueueResponse({ .Success = true }); // Resent release
-    module.Process();
+    module.Tick(0);
     TEST_ASSERT_EQUAL(0x02, bus.LastExchangeData);
     bus.QueueResponse({ .Success = true }); // Energize
     static_cast<Filter&>(filter).Every100Ms();
@@ -321,7 +321,7 @@ void ShutterFilter_StopAfterLostRelease_DoesNotEnergizeLater()
     filter.Stop();
     bus.QueueResponse({ .Success = true }); // Poll
     bus.QueueResponse({ .Success = true }); // Resent release
-    module.Process();
+    module.Tick(0);
     static_cast<Filter&>(filter).Every100Ms();
 
     // Assert

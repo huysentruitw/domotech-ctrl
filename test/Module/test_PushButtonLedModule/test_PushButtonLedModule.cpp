@@ -248,7 +248,7 @@ void PushButtonLedModule_LostLedCommand_IsSentAgainAfterTheNextPoll()
     bus.QueueResponse({ .Success = true }); // Resent command
 
     // Act
-    module.Process();
+    module.Tick(0);
 
     // Assert
     TEST_ASSERT_EQUAL(0x41, bus.LastExchangeData); // CMD1 | (0x80 >> 1)

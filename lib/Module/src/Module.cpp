@@ -22,6 +22,7 @@ void Module::Tick(uint16_t tick) noexcept
     if (response.Success)
     {
         m_priority = response.BoostPriority ? 1 : m_defaultPriority;
+        ResendUnconfirmedOutputs();
     }
     else
     {
@@ -32,6 +33,28 @@ void Module::Tick(uint16_t tick) noexcept
 ScanResponse Module::Exchange(const uint16_t data, const bool forceDataExchange) const noexcept
 {
     return m_bus.Exchange(m_address, data, forceDataExchange);
+}
+
+void Module::UpdateOutput(const Pin& pin) noexcept
+{
+    const int8_t index = FindIndex(pin, m_inputPins);
+    if (index >= 0)
+        m_inputPins[index]->SetConfirmed(SendOutput(index, pin));
+}
+
+void Module::ResendUnconfirmedOutputs() noexcept
+{
+    for (uint8_t i = 0; i < m_inputPins.size(); ++i)
+    {
+        const auto& pin = m_inputPins[i];
+        if (pin->IsConfirmed())
+            continue;
+
+        if (!SendOutput(i, *pin))
+            return; // Try again after the next poll
+
+        pin->SetConfirmed(true);
+    }
 }
 
 uint8_t Module::GetAddress() const noexcept

@@ -3,7 +3,7 @@
 #include <PinFactory.h>
 
 TeleruptorModule::TeleruptorModule(const Bus& bus, const uint8_t address, const uint8_t numberOfTeleruptors) noexcept
-    : Module(bus, address, ModuleType::Teleruptor)
+    : OutputModule(bus, address, ModuleType::Teleruptor)
     , m_numberOfTeleruptors(numberOfTeleruptors)
 {
     m_inputPins.reserve(m_numberOfTeleruptors);
@@ -25,7 +25,7 @@ uint16_t TeleruptorModule::GenerateInitialData() const noexcept
     return static_cast<uint16_t>(m_numberOfTeleruptors);
 }
 
-ProcessResponse TeleruptorModule::Process() noexcept
+ProcessResponse TeleruptorModule::Poll() noexcept
 {
     const bool forceDataExchange = !m_feedbackStateInSync;
     auto response = Exchange(0x06, forceDataExchange); // CMD6 - Request feedback state
@@ -45,15 +45,8 @@ ProcessResponse TeleruptorModule::Process() noexcept
     return { .Success = true };
 }
 
-void TeleruptorModule::OnPinStateChanged(const Pin& pin) noexcept
+bool TeleruptorModule::SendOutput(uint8_t index, const Pin& pin) const noexcept
 {
-    int8_t index = FindIndex(pin, m_inputPins);
-    if (index >= 0)
-        UpdateTeleruptor(index, pin.GetStateAs<DigitalValue>());
-}
-
-void TeleruptorModule::UpdateTeleruptor(const uint8_t teleruptorIndex, const DigitalValue newValue) noexcept
-{
-    uint16_t command = newValue ? 0x01 : 0x02; // CMD1 - Set teleruptor ON, CMD2 - Set teleruptor OFF
-    Exchange(command | (teleruptorIndex << 4), true);
+    const uint16_t command = pin.GetStateAs<DigitalValue>() ? 0x01 : 0x02; // CMD1 - Set teleruptor ON, CMD2 - Set teleruptor OFF
+    return Exchange(command | (index << 4), true).Success;
 }

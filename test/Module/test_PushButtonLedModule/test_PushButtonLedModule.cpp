@@ -238,6 +238,23 @@ void PushButtonLedModule_UpdateLed_TurnOff()
     TEST_ASSERT_EQUAL(0x82, bus.LastExchangeData); // CMD2 | (0x80 >> 0)
 }
 
+void PushButtonLedModule_LostLedCommand_IsSentAgainAfterTheNextPoll()
+{
+    // Arrange
+    MockBus bus;
+    PushButtonLedModule module(bus, 0x20, 4);
+    module.GetPin(PinDirection::Input, 1).lock()->SetState(DigitalValue(true)); // Lost
+    bus.QueueResponse({ .Success = true }); // Poll
+    bus.QueueResponse({ .Success = true }); // Resent command
+
+    // Act
+    module.Process();
+
+    // Assert
+    TEST_ASSERT_EQUAL(0x41, bus.LastExchangeData); // CMD1 | (0x80 >> 1)
+    TEST_ASSERT_TRUE(bus.ResponseQueue.empty());
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -250,6 +267,7 @@ int main()
     RUN_TEST(PushButtonLedModule_Process_FailedPoll);
     RUN_TEST(PushButtonLedModule_UpdateLed_TurnOn);
     RUN_TEST(PushButtonLedModule_UpdateLed_TurnOff);
+    RUN_TEST(PushButtonLedModule_LostLedCommand_IsSentAgainAfterTheNextPoll);
 
     return UNITY_END();
 }

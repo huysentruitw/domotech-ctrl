@@ -5,7 +5,7 @@
 static const uint8_t ButtonMasks4[8] = { 0x08, 0x04, 0x02, 0x01 };
 
 PushButtonLedModule::PushButtonLedModule(const Bus& bus, const uint8_t address, const uint8_t numberOfButtons) noexcept
-    : Module(bus, address, ModuleType::PushButtonWithLed)
+    : OutputModule(bus, address, ModuleType::PushButtonWithLed)
     , m_numberOfButtons(numberOfButtons)
 {
     m_outputPins.reserve(m_numberOfButtons);
@@ -27,7 +27,7 @@ uint16_t PushButtonLedModule::GenerateInitialData() const noexcept
     return static_cast<uint16_t>(m_numberOfButtons) << 12;
 }
 
-ProcessResponse PushButtonLedModule::Process() noexcept
+ProcessResponse PushButtonLedModule::Poll() noexcept
 {
     const auto forceDataExchange = m_hasPressedButtons;
     auto response = Exchange(0x06, forceDataExchange); // CMD6 - Request button state
@@ -54,17 +54,10 @@ ProcessResponse PushButtonLedModule::Process() noexcept
     return { .Success = true };
 }
 
-void PushButtonLedModule::OnPinStateChanged(const Pin& pin) noexcept
+bool PushButtonLedModule::SendOutput(uint8_t index, const Pin& pin) const noexcept
 {
-    int8_t index = FindIndex(pin, m_inputPins);
-    if (index >= 0)
-        UpdateLed(index, pin.GetStateAs<DigitalValue>());
-}
-
-void PushButtonLedModule::UpdateLed(const uint8_t ledIndex, const DigitalValue newValue) noexcept
-{
-    uint16_t command = newValue ? 0x01 : 0x02; // CMD1 - Set LED ON, CMD2 - Set LED OFF
-    Exchange(command | (0x80 >> ledIndex), true);
+    const uint16_t command = pin.GetStateAs<DigitalValue>() ? 0x01 : 0x02; // CMD1 - Set LED ON, CMD2 - Set LED OFF
+    return Exchange(command | (0x80 >> index), true).Success;
 }
 
 DigitalValue PushButtonLedModule::MapButtonState(const uint8_t buttonIndex, const uint16_t data) const noexcept

@@ -3,7 +3,7 @@
 #include <PinFactory.h>
 
 DimmerModule::DimmerModule(const Bus& bus, const uint8_t address, const uint8_t numberOfChannels) noexcept
-    : Module(bus, address, ModuleType::Dimmer)
+    : OutputModule(bus, address, ModuleType::Dimmer)
     , m_numberOfChannels(numberOfChannels)
 {
     m_inputPins.reserve(m_numberOfChannels);
@@ -21,24 +21,17 @@ uint16_t DimmerModule::GenerateInitialData() const noexcept
     return 0;
 }
 
-ProcessResponse DimmerModule::Process() noexcept
+ProcessResponse DimmerModule::Poll() noexcept
 {
     auto response = Exchange(0x00, false);
     return { .Success = response.Success };
 }
 
-void DimmerModule::OnPinStateChanged(const Pin& pin) noexcept
+bool DimmerModule::SendOutput(uint8_t index, const Pin& pin) const noexcept
 {
-    int8_t index = FindIndex(pin, m_inputPins);
-    if (index >= 0)
-        UpdateChannel(index, pin.GetStateAs<DimmerControlValue>());
-}
+    const auto value = pin.GetStateAs<DimmerControlValue>();
 
-void DimmerModule::UpdateChannel(const uint8_t channelIndex, const DimmerControlValue newValue) noexcept
-{
-    uint16_t command = 0x02; // CMD2 - Set dimmer time
-    Exchange(command | (newValue.GetFadeTimeInSeconds() << 8), true);
-
-    command = 0x01; // CMD1 - Set dimmer percentage
-    Exchange(command | (newValue.GetPercentage() << 8) | ((channelIndex + 1) << 4), true);
+    // CMD2 - Set dimmer time, CMD1 - Set dimmer percentage
+    return Exchange(0x02 | (value.GetFadeTimeInSeconds() << 8), true).Success
+        && Exchange(0x01 | (value.GetPercentage() << 8) | ((index + 1) << 4), true).Success;
 }

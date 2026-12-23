@@ -76,7 +76,6 @@ void OnAllocationFailed(size_t size, uint32_t caps, const char* functionName)
     }
 }
 
-// The network may come back, but its name or password may also have changed
 void RunSetupModeUntilConnected()
 {
     ESP_LOGW("MAIN", "Still no Wi-Fi, opening the setup AP next to it");

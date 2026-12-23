@@ -32,8 +32,12 @@ void HomeAssistantBridge::Init(const char* uri, const char* username, const char
     m_mqttClient = std::make_shared<MqttClient>(uri, username, password, *m_eventBus, m_mqttStatus);
     m_processor = std::make_shared<Processor>(*m_mqttClient, *m_eventBus, graph);
 
-    m_mqttClient->Connect();
     m_eventBus->Start(m_processor);
+}
+
+void HomeAssistantBridge::Connect() noexcept
+{
+    m_mqttClient->Connect();
 }
 
 bool HomeAssistantBridge::RegisterAsDevice(std::weak_ptr<Filter> filter) noexcept

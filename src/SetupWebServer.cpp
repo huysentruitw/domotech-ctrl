@@ -50,6 +50,7 @@ namespace
     constexpr char PageTail[] = "</body></html>";
 
     Wifi* s_wifi = nullptr;
+    httpd_handle_t s_server = nullptr;
     WifiNetworkList s_networks; // Last scan; only touched by the server task once the server runs
 
     void SetHtmlHeaders(httpd_req_t* req)
@@ -296,11 +297,10 @@ void SetupWebServer::Start(Wifi& wifi) noexcept
         ESP_LOGW("WEB", "Wi-Fi scan failed");
 
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
-    httpd_handle_t server = NULL;
 
     config.stack_size = 8192;
 
-    if (httpd_start(&server, &config) == ESP_OK)
+    if (httpd_start(&s_server, &config) == ESP_OK)
     {
         httpd_uri_t setup_uri =
         {
@@ -309,7 +309,7 @@ void SetupWebServer::Start(Wifi& wifi) noexcept
             .handler   = setup_handler,
             .user_ctx  = NULL,
         };
-        httpd_register_uri_handler(server, &setup_uri);
+        httpd_register_uri_handler(s_server, &setup_uri);
 
         httpd_uri_t setup_post_uri =
         {
@@ -318,7 +318,7 @@ void SetupWebServer::Start(Wifi& wifi) noexcept
             .handler   = setup_post_handler,
             .user_ctx  = NULL,
         };
-        httpd_register_uri_handler(server, &setup_post_uri);
+        httpd_register_uri_handler(s_server, &setup_post_uri);
 
         httpd_uri_t scan_uri =
         {
@@ -327,6 +327,15 @@ void SetupWebServer::Start(Wifi& wifi) noexcept
             .handler   = scan_handler,
             .user_ctx  = NULL,
         };
-        httpd_register_uri_handler(server, &scan_uri);
+        httpd_register_uri_handler(s_server, &scan_uri);
     }
+}
+
+void SetupWebServer::Stop() noexcept
+{
+    if (!s_server)
+        return;
+
+    httpd_stop(s_server); // Waits for a request that is being handled
+    s_server = nullptr;
 }

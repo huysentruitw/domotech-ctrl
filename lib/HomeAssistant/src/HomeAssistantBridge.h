@@ -15,7 +15,7 @@ class HomeAssistantBridge final : public IBridge
 {
 public:
     void Init(const char* uri, const char* username, const char* password, IGraphAccess& graph) noexcept;
-    void Connect() noexcept; // Call after Init, once there is a network
+    void Connect() noexcept;
 
     bool RegisterAsDevice(std::weak_ptr<Filter> filter) noexcept override;
     bool UnregisterAsDevice(std::weak_ptr<Filter> filter) noexcept override;

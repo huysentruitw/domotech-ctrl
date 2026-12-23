@@ -49,15 +49,8 @@ void Wifi::Init() noexcept
     esp_netif_create_default_wifi_ap();
 }
 
-void Wifi::SwitchToStationMode(std::string_view ssid, std::string_view password) noexcept
+void Wifi::StartStation(std::string_view ssid, std::string_view password) noexcept
 {
-    if (m_mode == WifiMode::Station)
-        return;
-
-    SwitchOff();
-
-    xEventGroupClearBits(m_eventGroup, WIFI_CONNECTED_BIT);
-
     wifi_config_t config = {};
     CopySsid(ssid, config.sta.ssid);
     snprintf((char*)config.sta.password, sizeof(config.sta.password), "%.*s", (int)password.length(), password.data());
@@ -80,13 +73,8 @@ bool Wifi::WaitUntilConnected(TickType_t timeoutTicks) noexcept
     return (bits & WIFI_CONNECTED_BIT) != 0;
 }
 
-bool Wifi::SwitchToAccessPointMode(std::string_view ssid, std::string_view password) noexcept
+void Wifi::StartAccessPoint(std::string_view ssid, std::string_view password) noexcept
 {
-    if (m_mode == WifiMode::AccessPoint)
-        return true;
-
-    SwitchOff();
-
     wifi_config_t config = CreateAccessPointConfig(ssid, password);
 
     // The station interface stays up, unconnected, so Scan can list the networks in range.
@@ -98,7 +86,6 @@ bool Wifi::SwitchToAccessPointMode(std::string_view ssid, std::string_view passw
     ESP_ERROR_CHECK(esp_wifi_start());
 
     ESP_LOGI("WIFI", "AP started, SSID: %.*s", (int)ssid.length(), ssid.data());
-    return true;
 }
 
 bool Wifi::OpenAccessPoint(std::string_view ssid, std::string_view password) noexcept
@@ -189,19 +176,6 @@ bool Wifi::Scan(WifiNetworkList& networks) noexcept
 
     esp_wifi_clear_ap_list();
     return true;
-}
-
-void Wifi::SwitchOff() noexcept
-{
-    if (m_mode == WifiMode::Off)
-        return;
-    
-    if (m_mode == WifiMode::Station || m_mode == WifiMode::StationWithAccessPoint)
-        ESP_ERROR_CHECK(esp_wifi_disconnect());
-
-    ESP_ERROR_CHECK(esp_wifi_stop());
-    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_NULL));
-    m_mode = WifiMode::Off;
 }
 
 int8_t Wifi::GetRssi() const noexcept

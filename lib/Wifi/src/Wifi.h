@@ -27,13 +27,12 @@ public:
     void Init() noexcept;
 
     // Connects in the background and reconnects when the connection gets lost
-    void SwitchToStationMode(std::string_view ssid, std::string_view password) noexcept;
+    void StartStation(std::string_view ssid, std::string_view password) noexcept;
+    void StartAccessPoint(std::string_view ssid, std::string_view password) noexcept;
+
     bool WaitUntilConnected(TickType_t timeoutTicks) noexcept;
 
-    bool SwitchToAccessPointMode(std::string_view ssid, std::string_view password) noexcept;
-    void SwitchOff() noexcept;
-
-    // Adds an access point to station mode. An attempt to connect takes the radio away from the access point for a
+    // Adds an access point to the station. An attempt to connect takes the radio away from the access point for a
     // moment, so the station no longer retries by itself: call Reconnect now and then.
     bool OpenAccessPoint(std::string_view ssid, std::string_view password) noexcept;
     void CloseAccessPoint() noexcept;

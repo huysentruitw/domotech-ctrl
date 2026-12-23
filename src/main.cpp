@@ -65,7 +65,7 @@ void RunSetupMode()
 {
     ScanLed led;
     ESP_LOGW("MAIN", "Not configured, starting AP config mode");
-    wifi.SwitchToAccessPointMode(SETUP_SSID, SETUP_PASSWORD);
+    wifi.StartAccessPoint(SETUP_SSID, SETUP_PASSWORD);
 
     SetupWebServer::Start(wifi);
 
@@ -109,7 +109,7 @@ extern "C" void app_main()
     if (!KeyVault::LoadSecrets(secrets))
         RunSetupMode();
 
-    wifi.SwitchToStationMode(secrets.WifiSsid, secrets.WifiPass);
+    wifi.StartStation(secrets.WifiSsid, secrets.WifiPass);
 
     // The modules and filters must not wait for Wi-Fi: after a power cut the router may take minutes, or stay away
     homeAssistantBridge.Init(secrets.HaMqttUri, secrets.HaMqttUser, secrets.HaMqttPass, manager);

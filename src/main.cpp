@@ -20,6 +20,12 @@
 #define POSIX_TIMEZONE "CET-1CEST,M3.5.0/2,M10.5.0/3" // Belgium
 #define NEW_FIRMWARE_DEADLINE_SECONDS 60
 
+#define SETUP_SSID "DOMOTECH_CTRL"
+#define SETUP_PASSWORD "domotech"
+#define SETUP_AFTER_SECONDS (5 * 60) // Longer than a router needs to start after a power cut
+#define SETUP_RECONNECT_SECONDS 30
+#define SETUP_RECONNECT_SECONDS_IN_USE (5 * 60) // While someone joined the access point, which reconnecting disturbs
+
 LittleFsStorage storage;
 Wifi wifi;
 HomeAssistantBridge homeAssistantBridge;
@@ -55,6 +61,43 @@ void OnAllocationFailed(size_t size, uint32_t caps, const char* functionName)
         (unsigned)heap_caps_get_free_size(caps), (unsigned)heap_caps_get_largest_free_block(caps));
 }
 
+[[noreturn]] void RunSetupMode()
+{
+    ScanLed led;
+    ESP_LOGW("MAIN", "Not configured, starting AP config mode");
+    wifi.SwitchToAccessPointMode(SETUP_SSID, SETUP_PASSWORD);
+
+    SetupWebServer::Start(wifi);
+
+    while (true)
+    {
+        led.Toggle();
+        vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+}
+
+// The network may come back, but its name or password may also have changed
+void RunSetupModeUntilConnected()
+{
+    ESP_LOGW("MAIN", "Still no Wi-Fi, opening the setup AP next to it");
+    if (wifi.OpenAccessPoint(SETUP_SSID, SETUP_PASSWORD))
+        SetupWebServer::Start(wifi);
+
+    uint32_t secondsSinceReconnect = 0;
+    while (!wifi.WaitUntilConnected(pdMS_TO_TICKS(SETUP_RECONNECT_SECONDS * 1000)))
+    {
+        secondsSinceReconnect += SETUP_RECONNECT_SECONDS;
+        if (wifi.HasAccessPointClients() && secondsSinceReconnect < SETUP_RECONNECT_SECONDS_IN_USE)
+            continue;
+
+        wifi.Reconnect();
+        secondsSinceReconnect = 0;
+    }
+
+    SetupWebServer::Stop();
+    wifi.CloseAccessPoint();
+}
+
 extern "C" void app_main()
 {
     heap_caps_register_failed_alloc_callback(OnAllocationFailed);
@@ -64,24 +107,12 @@ extern "C" void app_main()
     wifi.Init();
 
     Secrets secrets = {};
-    if (!KeyVault::LoadSecrets(secrets) || !wifi.SwitchToStationMode(secrets.WifiSsid, secrets.WifiPass, pdMS_TO_TICKS(10000)))
-    {
-        ScanLed led;
-        ESP_LOGW("MAIN", "STA failed, starting AP config mode");
-        wifi.SwitchToAccessPointMode("DOMOTECH_CTRL", "domotech");
+    if (!KeyVault::LoadSecrets(secrets))
+        RunSetupMode();
 
-        SetupWebServer::Start(wifi);
+    wifi.SwitchToStationMode(secrets.WifiSsid, secrets.WifiPass);
 
-        while (true)
-        {
-            led.Toggle();
-            vTaskDelay(pdMS_TO_TICKS(1000));
-        }
-    }
-
-    ESP_LOGI("MAIN", "Started!");
-
-    systemClock.Init();
+    // The modules and filters must not wait for Wi-Fi: after a power cut the router may take minutes, or stay away
     homeAssistantBridge.Init(secrets.HaMqttUri, secrets.HaMqttUser, secrets.HaMqttPass, manager);
     manager.Start();
 
@@ -93,6 +124,16 @@ extern "C" void app_main()
         5,              // Task priority (higher = more important)
         NULL            // Optional handle
     );
+
+    ESP_LOGI("MAIN", "Started, waiting for Wi-Fi");
+
+    if (!wifi.WaitUntilConnected(pdMS_TO_TICKS(SETUP_AFTER_SECONDS * 1000)))
+        RunSetupModeUntilConnected();
+
+    ESP_LOGI("MAIN", "Wi-Fi connected");
+
+    systemClock.Init();
+    homeAssistantBridge.Connect();
 
     const bool webServerStarted = WebServer::Start(
         FIRMWARE_VERSION,

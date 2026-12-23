@@ -154,7 +154,9 @@ the same broker at once.
 
 The device automatically enters setup mode in the following scenarios:
 - No WiFi credentials are stored in NVS (Non-Volatile Storage)
-- Failed to connect to the configured WiFi network
+- After a start, the configured WiFi network stays out of reach for 5 minutes. The modules and filters keep running, and setup mode closes by itself once the network is back
+
+The modules and filters start without waiting for the network, so wall buttons work right after a power cut, also when the router starts slower or not at all. When the connection is lost later on, the controller keeps reconnecting and does not enter setup mode; restart it after changing the name or password of the network.
 
 ### Setup Mode
 
@@ -167,7 +169,7 @@ When in setup mode:
    - Pick your WiFi network from the list of networks in range (**Scan again** refreshes it), or type its name for a hidden network, and enter its password
    - Set the MQTT broker details (URI such as `mqtt://192.168.1.10:1883`, username, password)
    - Press **Save and reboot**: the device restarts and joins your WiFi network
-4. The LED blinks continuously while in setup mode
+4. Without stored WiFi credentials the LED blinks slowly while in setup mode; otherwise it shows the running modules as usual
 
 Modules and filters are configured over the HTTP API of the normal web server once the device is on your network, most easily with the graphical [configurator](configurator/README.md): wire modules and filters together on a canvas.
 

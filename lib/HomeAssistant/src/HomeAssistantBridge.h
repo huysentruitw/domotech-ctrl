@@ -15,10 +15,12 @@ class HomeAssistantBridge final : public IBridge
 {
 public:
     void Init(const char* uri, const char* username, const char* password, IGraphAccess& graph) noexcept;
+    void Connect() noexcept; // Call after Init, once there is a network
+
     bool RegisterAsDevice(std::weak_ptr<Filter> filter) noexcept override;
     bool UnregisterAsDevice(std::weak_ptr<Filter> filter) noexcept override;
 
-    // The connection to the MQTT broker; "not started" before Init
+    // The connection to the MQTT broker; "not started" before Connect
     const MqttStatus& GetMqttStatus() const noexcept { return m_mqttStatus; }
 
 private:

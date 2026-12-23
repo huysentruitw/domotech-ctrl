@@ -105,10 +105,16 @@ bool LittleFsStorage::InternalWriteFile(std::string_view fileName, std::string_v
         return false;
     }
 
-    const size_t written = fwrite(content.data(), 1, content.size(), f);
-    fclose(f);
+    const bool written = fwrite(content.data(), 1, content.size(), f) == content.size();
+    const bool closed = fclose(f) == 0;
 
-    return written == content.size();
+    if (!written || !closed)
+    {
+        ESP_LOGE(TAG, "Failed to write %s", path);
+        return false;
+    }
+
+    return true;
 }
 
 bool LittleFsStorage::ReadFile(std::string_view fileName, char* buffer, size_t bufferSize, size_t& read) noexcept
@@ -196,9 +202,13 @@ bool LittleFsStorage::ReadFileInChunks(std::string_view fileName, FunctionRef<bo
             break; // EOF or error
     }
 
+    const bool failed = ferror(f) != 0;
     fclose(f);
 
-    return true;
+    if (failed)
+        ESP_LOGE(TAG, "Failed to read %s", path);
+
+    return !failed;
 }
 
 bool LittleFsStorage::RemoveFile(std::string_view fileName) noexcept

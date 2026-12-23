@@ -61,7 +61,7 @@ void OnAllocationFailed(size_t size, uint32_t caps, const char* functionName)
         (unsigned)heap_caps_get_free_size(caps), (unsigned)heap_caps_get_largest_free_block(caps));
 }
 
-[[noreturn]] void RunSetupMode()
+void RunSetupMode()
 {
     ScanLed led;
     ESP_LOGW("MAIN", "Not configured, starting AP config mode");

@@ -166,6 +166,25 @@ void DimmerModule_UpdateMultipleChannels_SendsCorrectCommands()
     TEST_ASSERT_EQUAL(0x01 | (100 << 8) | (6 << 4), bus.LastExchangeData);
 }
 
+void DimmerModule_LostPercentage_IsSentAgainAfterTheNextPoll()
+{
+    // Arrange
+    MockBus bus;
+    DimmerModule module(bus, 0x10, 16);
+    bus.QueueResponse({ .Success = true }); // Fade time; the percentage gets lost
+    module.GetPin(PinDirection::Input, 14).lock()->SetState(DimmerControlValue(75, 5));
+    bus.QueueResponse({ .Success = true }); // Poll
+    bus.QueueResponse({ .Success = true }); // Resent fade time
+    bus.QueueResponse({ .Success = true }); // Resent percentage
+
+    // Act
+    module.Tick(0);
+
+    // Assert
+    TEST_ASSERT_EQUAL(0x01 | (75 << 8) | (15 << 4), bus.LastExchangeData);
+    TEST_ASSERT_TRUE(bus.ResponseQueue.empty());
+}
+
 int main(int argc, char **argv) {
     UNITY_BEGIN();
     
@@ -174,6 +193,7 @@ int main(int argc, char **argv) {
     RUN_TEST(DimmerModule_Process_FailedPoll);
     RUN_TEST(DimmerModule_UpdateChannel_SendsCorrectCommands);
     RUN_TEST(DimmerModule_UpdateMultipleChannels_SendsCorrectCommands);
+    RUN_TEST(DimmerModule_LostPercentage_IsSentAgainAfterTheNextPoll);
     
     return UNITY_END();
 }

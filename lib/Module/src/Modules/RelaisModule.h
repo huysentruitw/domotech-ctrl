@@ -22,5 +22,5 @@ private:
     bool m_feedbackStateInSync = false;
 
     void OnPinStateChanged(const Pin& pin) noexcept override;
-    void UpdateRelais(const uint8_t relaisIndex, const DigitalValue newValue) noexcept;
+    bool SendOutput(uint8_t index, const Pin& pin) const noexcept override;
 };

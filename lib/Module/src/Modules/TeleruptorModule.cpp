@@ -47,13 +47,11 @@ ProcessResponse TeleruptorModule::Process() noexcept
 
 void TeleruptorModule::OnPinStateChanged(const Pin& pin) noexcept
 {
-    int8_t index = FindIndex(pin, m_inputPins);
-    if (index >= 0)
-        UpdateTeleruptor(index, pin.GetStateAs<DigitalValue>());
+    UpdateOutput(pin);
 }
 
-void TeleruptorModule::UpdateTeleruptor(const uint8_t teleruptorIndex, const DigitalValue newValue) noexcept
+bool TeleruptorModule::SendOutput(uint8_t index, const Pin& pin) const noexcept
 {
-    uint16_t command = newValue ? 0x01 : 0x02; // CMD1 - Set teleruptor ON, CMD2 - Set teleruptor OFF
-    Exchange(command | (teleruptorIndex << 4), true);
+    const uint16_t command = pin.GetStateAs<DigitalValue>() ? 0x01 : 0x02; // CMD1 - Set teleruptor ON, CMD2 - Set teleruptor OFF
+    return Exchange(command | (index << 4), true).Success;
 }

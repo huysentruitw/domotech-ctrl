@@ -21,5 +21,5 @@ private:
     const uint8_t m_numberOfChannels;
 
     void OnPinStateChanged(const Pin& pin) noexcept override;
-    void UpdateChannel(const uint8_t channelIndex, const DimmerControlValue newValue) noexcept;
+    bool SendOutput(uint8_t index, const Pin& pin) const noexcept override;
 };

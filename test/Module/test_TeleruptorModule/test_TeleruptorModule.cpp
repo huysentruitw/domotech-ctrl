@@ -199,6 +199,84 @@ void TeleruptorModule_UpdateTeleruptorState()
     TEST_ASSERT_EQUAL(0x21, bus.LastExchangeData); // CMD1 (0x01) | (teleruptorIndex(2) << 4) = 0x21
 }
 
+void TeleruptorModule_LostCommand_IsSentAgainAfterTheNextPoll()
+{
+    // Arrange
+    MockBus bus;
+    TeleruptorModule module(bus, 0x20, 4);
+    module.GetPin(PinDirection::Input, 2).lock()->SetState(DigitalValue(true)); // No response queued: gets lost
+    bus.QueueResponse({ .Success = true }); // Poll
+    bus.QueueResponse({ .Success = true }); // Resent command
+
+    // Act
+    module.Tick(0);
+
+    // Assert
+    TEST_ASSERT_EQUAL(0x21, bus.LastExchangeData); // CMD1 (0x01) | (index(2) << 4)
+    TEST_ASSERT_TRUE(bus.ResponseQueue.empty());
+
+    // Act: confirmed now, so only polled from here on
+    bus.QueueResponse({ .Success = true });
+    module.Tick(0);
+
+    // Assert
+    TEST_ASSERT_EQUAL(0x06, bus.LastExchangeData);
+}
+
+void TeleruptorModule_LostCommand_IsSentAgainWithTheLatestState()
+{
+    // Arrange
+    MockBus bus;
+    TeleruptorModule module(bus, 0x20, 4);
+    auto pin = module.GetPin(PinDirection::Input, 2).lock();
+    pin->SetState(DigitalValue(true));  // Lost
+    pin->SetState(DigitalValue(false)); // Lost
+    bus.QueueResponse({ .Success = true }); // Poll
+    bus.QueueResponse({ .Success = true }); // Resent command
+
+    // Act
+    module.Tick(0);
+
+    // Assert
+    TEST_ASSERT_EQUAL(0x22, bus.LastExchangeData); // CMD2 (0x02) | (index(2) << 4)
+    TEST_ASSERT_TRUE(bus.ResponseQueue.empty());
+}
+
+void TeleruptorModule_LostCommand_IsNotSentWhileTheModuleIsAbsent()
+{
+    // Arrange
+    MockBus bus;
+    TeleruptorModule module(bus, 0x20, 4);
+    module.GetPin(PinDirection::Input, 2).lock()->SetState(DigitalValue(true)); // Lost
+
+    // Act
+    module.Tick(0); // The poll fails too
+
+    // Assert
+    TEST_ASSERT_EQUAL(0x06, bus.LastExchangeData);
+}
+
+void TeleruptorModule_LostCommands_AreAllSentAgain()
+{
+    // Arrange
+    MockBus bus;
+    TeleruptorModule module(bus, 0x20, 4);
+    module.GetPin(PinDirection::Input, 0).lock()->SetState(DigitalValue(true)); // Lost
+    module.GetPin(PinDirection::Input, 3).lock()->SetState(DigitalValue(true)); // Lost
+    bus.QueueResponse({ .Success = true }); // Poll
+    bus.QueueResponse({ .Success = true }); // First resent command; the second one gets lost again
+    module.Tick(0);
+    bus.QueueResponse({ .Success = true }); // Poll
+    bus.QueueResponse({ .Success = true }); // Second resent command
+
+    // Act
+    module.Tick(0);
+
+    // Assert
+    TEST_ASSERT_EQUAL(0x31, bus.LastExchangeData); // CMD1 (0x01) | (index(3) << 4)
+    TEST_ASSERT_TRUE(bus.ResponseQueue.empty());
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -209,6 +287,10 @@ int main()
     RUN_TEST(TeleruptorModule_Process_SubsequentExchange_WithFeedbackStateChange);
     RUN_TEST(TeleruptorModule_Process_FailedPoll);
     RUN_TEST(TeleruptorModule_UpdateTeleruptorState);
+    RUN_TEST(TeleruptorModule_LostCommand_IsSentAgainAfterTheNextPoll);
+    RUN_TEST(TeleruptorModule_LostCommand_IsSentAgainWithTheLatestState);
+    RUN_TEST(TeleruptorModule_LostCommand_IsNotSentWhileTheModuleIsAbsent);
+    RUN_TEST(TeleruptorModule_LostCommands_AreAllSentAgain);
     
     return UNITY_END();
 }

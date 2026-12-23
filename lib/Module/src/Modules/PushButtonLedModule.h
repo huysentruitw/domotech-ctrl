@@ -23,6 +23,6 @@ private:
 
 
     void OnPinStateChanged(const Pin& pin) noexcept override;
-    void UpdateLed(const uint8_t ledIndex, const DigitalValue newValue) noexcept;
+    bool SendOutput(uint8_t index, const Pin& pin) const noexcept override;
     DigitalValue MapButtonState(const uint8_t buttonIndex, const uint16_t data) const noexcept;
 };

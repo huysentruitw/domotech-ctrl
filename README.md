@@ -76,7 +76,9 @@ The firmware targets the ESP32-S3-DevKitC-1 with an ESP32-S3-WROOM-1 N16R8 modul
 
 `sdkconfig.defaults` holds every setting that differs from the ESP-IDF defaults; `sdkconfig.esp32s3` is generated
 from it. `GET /` and `GET /diagnostics` show internal RAM and PSRAM separately. `GET /diagnostics` also lists the
-modules that do not answer on the bus.
+modules that do not answer on the bus, and why the controller last restarted.
+
+A watchdog restarts the controller when the loop that handles the modules and filters hangs for 30 seconds.
 
 ## Building and Testing
 

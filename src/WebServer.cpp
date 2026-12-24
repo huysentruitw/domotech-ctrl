@@ -562,6 +562,23 @@ esp_err_t get_file_handler(httpd_req_t *req)
     return ok ? ESP_OK : ESP_FAIL;
 }
 
+const char* DescribeLastRestart() noexcept
+{
+    switch (esp_reset_reason())
+    {
+        case ESP_RST_POWERON: return "power on";
+        case ESP_RST_SW: return "requested (restart or firmware update)";
+        case ESP_RST_PANIC: return "crash";
+        case ESP_RST_TASK_WDT: return "watchdog, the control loop or another task hung";
+        case ESP_RST_INT_WDT:
+        case ESP_RST_WDT: return "watchdog, the processor hung";
+        case ESP_RST_BROWNOUT: return "supply voltage too low";
+        case ESP_RST_USB:
+        case ESP_RST_JTAG: return "USB or debugger";
+        default: return "unknown";
+    }
+}
+
 esp_err_t diagnostics_handler(httpd_req_t *req)
 {
     httpd_resp_set_hdr(req, "Connection", "close");
@@ -573,7 +590,9 @@ esp_err_t diagnostics_handler(httpd_req_t *req)
         return ESP_FAIL;
 
     char line[160];
-    int length = 0;
+    int length = snprintf(line, sizeof(line), "Last restart: %s\n\n", DescribeLastRestart());
+    if (httpd_resp_send_chunk(req, line, std::min(length, (int)sizeof(line) - 1)) != ESP_OK)
+        return ESP_FAIL;
 
     // Internal RAM holds task stacks and DMA buffers and runs out first; PSRAM holds the rest (see sdkconfig.defaults)
     const struct { const char* name; uint32_t caps; } regions[] =

@@ -1,5 +1,5 @@
 const FILTER_TYPES = {
-  Switch: { inputs: [['Toggle', 'DigitalValue'], ['Feedback', 'DigitalValue'], ['On', 'DigitalValue'], ['Off', 'DigitalValue']], outputs: [['Control', 'DigitalValue'], ['Feedback', 'DigitalValue']], settings: [['OnDuration', 'Seconds', 0, 0, 86400, 1]] },
+  Switch: { inputs: [['Toggle', 'DigitalValue'], ['Feedback', 'DigitalValue'], ['On', 'DigitalValue'], ['Off', 'DigitalValue']], outputs: [['Control', 'DigitalValue'], ['Feedback', 'DigitalValue']] },
   Light: { inputs: [['Toggle', 'DigitalValue'], ['Feedback', 'DigitalValue'], ['On', 'DigitalValue'], ['Off', 'DigitalValue']], outputs: [['Control', 'DigitalValue'], ['Feedback', 'DigitalValue']], settings: [['OnDuration', 'Seconds', 0, 0, 86400, 1]] },
   Dimmer: {
     inputs: [['Toggle', 'DigitalValue'], ['On', 'DigitalValue'], ['Off', 'DigitalValue']],

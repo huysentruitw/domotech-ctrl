@@ -280,6 +280,33 @@ describe('settings missing on the controller', () => {
   });
 });
 
+describe('settings that no longer exist', () => {
+  it('ignores the timer of a switch stored by older firmware', async () => {
+    deviceFilter('Garden')!.settings = 'OnDuration:5';
+    await state().load();
+    expect(pendingChanges()).toEqual([]);
+
+    state().renameFilter(filterKey('Garden'), 'Tuin');
+    await state().applyChanges();
+
+    expect(state().applyErrors).toEqual({});
+    expect(deviceFilter('Tuin')).toBeDefined();
+    expect(pendingChanges()).toEqual([]);
+  });
+
+  it('ignores it in a backup too', async () => {
+    const backup = JSON.parse(state().exportBackup());
+    for (const filter of backup.filters) if (filter.name === 'Garden') filter.settings = { OnDuration: 5 };
+
+    const restoring = state().importBackup(JSON.stringify(backup));
+    state().confirmRequest?.resolve(true);
+    await restoring;
+
+    expect(state().draft.find((f) => f.name === 'Garden')!.settings).toEqual({});
+    expect(pendingChanges()).toEqual([]);
+  });
+});
+
 describe('backup', () => {
   const describeChanges = () => [
     ...computeModuleChanges(state().modules, state().pinNames).map((c) => `name pins of A${c.address}`),
@@ -327,7 +354,7 @@ describe('backup', () => {
     expect(state().applyErrors).toEqual({});
     expect(describeChanges()).toEqual([]);
     // These were stored without settings; creating them again stores the defaults
-    const defaults: Record<string, string> = { Garden: 'OnDuration:0', 'Spots living': 'OnDuration:0,OnLevel:0' };
+    const defaults: Record<string, string> = { 'Spots living': 'OnDuration:0,OnLevel:0' };
     expect(configuration(other)).toEqual(configuration(original).map((f) => ({ ...f, settings: defaults[f.name] ?? f.settings })));
     expect(state().modules.find((m) => m.address === 4)!.inputs[0].name).toBe('Living');
   });

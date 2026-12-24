@@ -483,6 +483,25 @@ std::shared_ptr<LightFilter> RegisteredLight(std::string_view id)
     return std::static_pointer_cast<LightFilter>(RegisteredFilter(id));
 }
 
+void SettingThatNoLongerExists_IsDroppedWithTheNextUpdate()
+{
+    // Arrange: a switch had a timer before
+    constexpr char SwitchId[] = "0000000c";
+    constexpr char Connections[] = "I0=A3:O2,O0=A5:I2";
+    const std::string withoutSettings = std::string("[Filter]\nId=0000000c\nName=Tree\nType=Switch\nConnections=") + Connections + "\n";
+    manager.reset();
+    storage->WriteFile("Filter.ini", withoutSettings + "Settings=OnDuration:5\n");
+
+    // Act & Assert: it still loads
+    Manager restarted(*storage, *bridge);
+    restarted.Start();
+    TEST_ASSERT_NOT_NULL(RegisteredFilter(SwitchId).get());
+
+    // Act & Assert
+    TEST_ASSERT_EQUAL(UpdateFilterStatus::NoError, restarted.UpdateFilter(SwitchId, "", "", Connections).Status);
+    TEST_ASSERT_EQUAL_STRING(withoutSettings.c_str(), ReadFile("Filter.ini").c_str());
+}
+
 void RunningTimer_SurvivesAnUpdateAndARestart()
 {
     // Arrange: a light without feedback, with its timer running
@@ -593,6 +612,7 @@ int main(int argc, char** argv)
     RUN_TEST(UpdateFilter_WithSettings_StartsFromTheDefaults);
     RUN_TEST(UpdateFilter_InvalidSettings_KeepsTheFilterAsItWas);
     RUN_TEST(Start_InvalidSettingsInTheFile_FallsBackToTheDefaults);
+    RUN_TEST(SettingThatNoLongerExists_IsDroppedWithTheNextUpdate);
 
     RUN_TEST(UpdateModulePinNames_ShowsInTheDescriptorAndSurvivesARestart);
     RUN_TEST(UpdateModulePinNames_UnknownModule_Fails);

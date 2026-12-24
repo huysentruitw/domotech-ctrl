@@ -4,17 +4,35 @@
 
 #include <algorithm>
 
+namespace
+{
+    constexpr SettingDescriptor Settings[] =
+    {
+        // How long a pulse on the on input keeps it on; 0 means until something switches it off
+        { .Name = "OnDuration", .Unit = SettingUnit::Seconds, .Default = 0.0f, .Min = 0.0f, .Max = 86400.0f, .Step = 1.0f },
+        // Brightness after a pulse on the on input; 0 means the last brightness that was set by hand
+        { .Name = "OnLevel", .Unit = SettingUnit::Percent, .Default = 0.0f, .Min = 0.0f, .Max = 100.0f, .Step = 1.0f },
+    };
+
+    constexpr size_t OnDurationSetting = 0;
+    constexpr size_t OnLevelSetting = 1;
+}
+
 DimmerFilter::DimmerFilter(std::string_view id) noexcept
     : Filter(FilterType::Dimmer, id)
 {
     m_inputPins = {
-        PinFactory::CreateInputPin<DigitalValue>("Toggle", this)
+        PinFactory::CreateInputPin<DigitalValue>("Toggle", this),
+        PinFactory::CreateInputPin<DigitalValue>("On", this),
+        PinFactory::CreateInputPin<DigitalValue>("Off", this)
     };
 
     m_outputPins = {
         PinFactory::CreateOutputPin<DimmerControlValue>("Control"),
         PinFactory::CreateOutputPin<DigitalValue>("Feedback")
     };
+
+    DefineSettings(Settings);
 }
 
 uint8_t DimmerFilter::GetLastOnPercentage() noexcept
@@ -24,15 +42,24 @@ uint8_t DimmerFilter::GetLastOnPercentage() noexcept
 
 void DimmerFilter::SetState(DimmerControlValue state) noexcept
 {
+    m_onTimeLeftIn100Ms = 0;
+
     if (state.GetPercentage() > 0)
         m_lastOnPercentage = state.GetPercentage();
 
+    SetOutputs(state);
+}
+
+void DimmerFilter::SetOutputs(DimmerControlValue state) noexcept
+{
     ControlOutputPin()->SetState(state);
     FeedbackOutputPin()->SetState(DigitalValue(state.GetPercentage() > 0));
 }
 
 void DimmerFilter::Every100Ms() noexcept
 {
+    CountDownOnTimer();
+
     if (!m_isPressed)
         return;
 
@@ -45,13 +72,51 @@ void DimmerFilter::Every100Ms() noexcept
 
 void DimmerFilter::OnPinStateChanged(const Pin& pin) noexcept
 {
-    if (pin != ToggleInputPin())
+    if (pin == ToggleInputPin())
+    {
+        if (pin.GetStateAs<DigitalValue>() == DigitalValue(true))
+            OnButtonPressed();
+        else
+            OnButtonReleased();
+    }
+    else if (pin == OnInputPin())
+    {
+        if (pin.GetStateAs<DigitalValue>() == DigitalValue(true))
+            OnPulseOnOnInput();
+    }
+    else if (pin == OffInputPin())
+    {
+        if (pin.GetStateAs<DigitalValue>() == DigitalValue(true))
+            SetState(DimmerControlValue(0, 2));
+    }
+}
+
+void DimmerFilter::OnPulseOnOnInput() noexcept
+{
+    const bool isOn = GetCurrentPercentage() > 0;
+
+    // A dimmer that was switched on by hand has no timer running, and must stay on
+    if (isOn && m_onTimeLeftIn100Ms == 0)
         return;
 
-    if (pin.GetStateAs<DigitalValue>() == DigitalValue(true))
-        OnButtonPressed();
-    else
-        OnButtonReleased();
+    if (!isOn)
+    {
+        // Not SetState: the toggle button keeps returning to the brightness that was set by hand
+        const auto onLevel = static_cast<uint8_t>(GetSetting(OnLevelSetting));
+        SetOutputs(DimmerControlValue(onLevel > 0 ? onLevel : m_lastOnPercentage, 2));
+    }
+
+    m_onTimeLeftIn100Ms = static_cast<uint32_t>(GetSetting(OnDurationSetting) * 10);
+}
+
+void DimmerFilter::CountDownOnTimer() noexcept
+{
+    // The time starts when the on input is released, so a sensor that stays high during motion keeps it on
+    if (m_onTimeLeftIn100Ms == 0 || m_isPressed || OnInputPin()->GetStateAs<DigitalValue>())
+        return;
+
+    if (--m_onTimeLeftIn100Ms == 0)
+        SetState(DimmerControlValue(0, 2));
 }
 
 void DimmerFilter::OnButtonPressed() noexcept

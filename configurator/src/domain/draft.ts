@@ -156,10 +156,21 @@ export function disconnect(draft: DraftFilter[], filterKey: string, mapping: Map
 }
 
 export function changeType(filter: DraftFilter, newType: FilterTypeDef, oldType: FilterTypeDef | undefined): { filter: DraftFilter; dropped: number } {
-  const connections = filter.connections.filter((m) => {
-    const oldPin = findPin(oldType, m.local);
-    const newPin = findPin(newType, m.local);
-    return newPin !== undefined && (oldPin === undefined || oldPin.valueType === newPin.valueType);
+  const pinsLike = (type: FilterTypeDef | undefined, pin: PinRef) => (pin.direction === 'I' ? type?.inputs : type?.outputs) ?? [];
+
+  // By name first: "On" is input 2 of a light, but input 1 of a dimmer. A pin number only counts for a pin the old type does
+  // not have, or the feedback of a light would end up on the "On" of a dimmer
+  const findNewPin = (pin: PinRef): PinDef | undefined => {
+    const oldPin = findPin(oldType, pin);
+    const sameName = oldPin && pinsLike(newType, pin).find((p) => p.name === oldPin.name);
+    const sameIndex = findPin(newType, pin);
+    const newPin = sameName ?? (pinsLike(oldType, pin).some((p) => p.name === sameIndex?.name) ? undefined : sameIndex);
+    return oldPin === undefined || oldPin.valueType === newPin?.valueType ? newPin : undefined;
+  };
+
+  const connections = filter.connections.flatMap((m) => {
+    const newPin = findNewPin(m.local);
+    return newPin ? [{ ...m, local: { direction: newPin.direction, index: newPin.index } }] : [];
   });
   return { filter: { ...filter, type: newType.type, connections, settings: defaultSettings(newType) }, dropped: filter.connections.length - connections.length };
 }

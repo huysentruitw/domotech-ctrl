@@ -326,8 +326,9 @@ describe('backup', () => {
 
     expect(state().applyErrors).toEqual({});
     expect(describeChanges()).toEqual([]);
-    // Garden was stored without settings; creating it again stores the defaults
-    expect(configuration(other)).toEqual(configuration(original).map((f) => (f.name === 'Garden' ? { ...f, settings: 'OnDuration:0' } : f)));
+    // These were stored without settings; creating them again stores the defaults
+    const defaults: Record<string, string> = { Garden: 'OnDuration:0', 'Spots living': 'OnDuration:0,OnLevel:0' };
+    expect(configuration(other)).toEqual(configuration(original).map((f) => ({ ...f, settings: defaults[f.name] ?? f.settings })));
     expect(state().modules.find((m) => m.address === 4)!.inputs[0].name).toBe('Living');
   });
 

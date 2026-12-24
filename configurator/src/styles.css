@@ -299,6 +299,7 @@ h1, h2 { margin: 0; }
 .settings { display: flex; flex-direction: column; gap: 6px; }
 .setting { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 10px; font-size: 13px; }
 .setting .field-hint { grid-column: 2; text-align: right; }
+.setting .field-hint.wide { grid-column: 1 / -1; text-align: left; }
 .setting-input { display: inline-flex; align-items: center; gap: 6px; }
 .setting-input input {
   width: 84px;

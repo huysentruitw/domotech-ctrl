@@ -246,6 +246,40 @@ describe('editing', () => {
   });
 });
 
+describe('settings missing on the controller', () => {
+  it('shows no changes left after updating a filter stored without them', async () => {
+    expect(deviceFilter('Lamp bureau')!.settings).toBeFalsy();
+    state().renameFilter(filterKey('Lamp bureau'), 'Lamp keuken');
+    await state().applyChanges();
+
+    expect(deviceFilter('Lamp keuken')!.settings).toBe('OnDuration:0');
+    expect(pendingChanges()).toEqual([]);
+  });
+
+  it('stores a timer', async () => {
+    state().setFilterSetting(filterKey('Lamp bureau'), 'OnDuration', 90);
+    await state().applyChanges();
+
+    expect(deviceFilter('Lamp bureau')!.settings).toBe('OnDuration:90');
+    expect(pendingChanges()).toEqual([]);
+  });
+
+  it('goes back to the defaults when a backup does not have them', async () => {
+    const backup = JSON.parse(state().exportBackup());
+    for (const filter of backup.filters) if (filter.name === 'Lamp bureau') delete filter.settings;
+    state().setFilterSetting(filterKey('Lamp bureau'), 'OnDuration', 90);
+    await state().applyChanges();
+
+    const restoring = state().importBackup(JSON.stringify(backup));
+    state().confirmRequest?.resolve(true);
+    await restoring;
+    await state().applyChanges();
+
+    expect(deviceFilter('Lamp bureau')!.settings).toBe('OnDuration:0');
+    expect(pendingChanges()).toEqual([]);
+  });
+});
+
 describe('backup', () => {
   const describeChanges = () => [
     ...computeModuleChanges(state().modules, state().pinNames).map((c) => `name pins of A${c.address}`),
@@ -292,7 +326,8 @@ describe('backup', () => {
 
     expect(state().applyErrors).toEqual({});
     expect(describeChanges()).toEqual([]);
-    expect(configuration(other)).toEqual(configuration(original));
+    // Garden was stored without settings; creating it again stores the defaults
+    expect(configuration(other)).toEqual(configuration(original).map((f) => (f.name === 'Garden' ? { ...f, settings: 'OnDuration:0' } : f)));
     expect(state().modules.find((m) => m.address === 4)!.inputs[0].name).toBe('Living');
   });
 

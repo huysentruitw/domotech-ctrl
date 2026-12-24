@@ -25,6 +25,7 @@ import {
   toFilterDefinition,
   validateDraft,
   validatePinName,
+  withDefaultSettings,
   type Change,
   type ConnectionRequest,
   type DraftFilter,
@@ -315,10 +316,10 @@ export const useStore = create<Store>()((set, get) => {
       try {
         const filterTypes = await device.getKnownFilters();
         const modules = await device.getModules();
-        const deviceFilters = await device.getFilters();
+        const deviceFilters = withDefaultSettings(await device.getFilters(), filterTypes);
         if (device.host !== get().host) return; // Switched devices meanwhile
 
-        const draft = keepDraft ? reconcile(get().draft, deviceFilters) : draftFromDevice(deviceFilters);
+        const draft = keepDraft ? withDefaultSettings(reconcile(get().draft, deviceFilters), filterTypes) : draftFromDevice(deviceFilters);
         set({
           connection: 'ready',
           online: true,
@@ -566,7 +567,8 @@ export const useStore = create<Store>()((set, get) => {
       }
 
       const { modules, deviceFilters, filterTypes, nodes, host } = get();
-      const restored = restoreBackup(parsed.backup, modules, deviceFilters);
+      const backup = { ...parsed.backup, filters: withDefaultSettings(parsed.backup.filters, filterTypes) };
+      const restored = restoreBackup(backup, modules, deviceFilters);
       const filterCount = parsed.backup.filters.length;
       const unapplied = countChanges();
       const confirmed = await get().ask({

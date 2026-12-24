@@ -4,6 +4,33 @@
 #include <Filters/LightFilter.h>
 #include <PinFactory.h>
 
+namespace
+{
+    struct TimedLight
+    {
+        LightFilter filter;
+        std::shared_ptr<Pin> toggle = filter.GetToggleInputPin().lock();
+        std::shared_ptr<Pin> on = filter.GetOnInputPin().lock();
+        std::shared_ptr<Pin> off = filter.GetOffInputPin().lock();
+
+        explicit TimedLight(std::string_view settings = "OnDuration:10") { TEST_ASSERT_TRUE(filter.TryApplySettings(settings)); }
+
+        void Pulse(const std::shared_ptr<Pin>& pin)
+        {
+            pin->SetState(DigitalValue(true));
+            pin->SetState(DigitalValue(false));
+        }
+
+        void Wait(int hundredsOfMs)
+        {
+            for (int i = 0; i < hundredsOfMs; i++)
+                filter.Every100Ms();
+        }
+
+        bool IsOn() const { return filter.GetControlOutputPin().lock()->GetStateAs<DigitalValue>(); }
+    };
+}
+
 void setUp(void)
 {
     // Setup for each test
@@ -213,6 +240,138 @@ void LightFilter_OnAndOffInputs_FeedbackConnected_WaitForFeedback()
     TEST_ASSERT_EQUAL(DigitalValue(false), feedbackOutputPin->GetStateAs<DigitalValue>());
 }
 
+void LightFilter_Timer_SwitchesOffAfterOnDuration()
+{
+    // Arrange
+    TimedLight light;
+
+    // Act & Assert
+    light.Pulse(light.on);
+    light.Wait(99);
+    TEST_ASSERT_TRUE(light.IsOn());
+
+    light.Wait(1);
+    TEST_ASSERT_FALSE(light.IsOn());
+    TEST_ASSERT_EQUAL(DigitalValue(false), light.filter.GetFeedbackOutputPin().lock()->GetStateAs<DigitalValue>());
+}
+
+void LightFilter_Timer_DefaultSettings_StaysOn()
+{
+    // Arrange
+    TimedLight light("");
+
+    // Act & Assert
+    light.Pulse(light.on);
+    light.Wait(100000);
+    TEST_ASSERT_TRUE(light.IsOn());
+}
+
+void LightFilter_Timer_NextPulse_RestartsTime()
+{
+    // Arrange
+    TimedLight light;
+
+    // Act & Assert
+    light.Pulse(light.on);
+    light.Wait(60);
+    light.Pulse(light.on);
+    light.Wait(99);
+    TEST_ASSERT_TRUE(light.IsOn());
+
+    light.Wait(1);
+    TEST_ASSERT_FALSE(light.IsOn());
+}
+
+void LightFilter_Timer_OnInputHeld_TimeStartsOnRelease()
+{
+    // Arrange
+    TimedLight light;
+
+    // Act & Assert
+    light.on->SetState(DigitalValue(true));
+    light.Wait(500);
+    TEST_ASSERT_TRUE(light.IsOn());
+
+    light.on->SetState(DigitalValue(false));
+    light.Wait(99);
+    TEST_ASSERT_TRUE(light.IsOn());
+
+    light.Wait(1);
+    TEST_ASSERT_FALSE(light.IsOn());
+}
+
+void LightFilter_Timer_SwitchedOnByHand_IgnoresOnInput()
+{
+    // Arrange
+    TimedLight light;
+
+    // Act & Assert
+    light.Pulse(light.toggle);
+    light.Pulse(light.on);
+    light.Wait(500);
+    TEST_ASSERT_TRUE(light.IsOn());
+}
+
+void LightFilter_Timer_SetStateOnWhileRunning_StaysOn()
+{
+    // Arrange
+    TimedLight light;
+
+    // Act & Assert
+    light.Pulse(light.on);
+    light.filter.SetState(DigitalValue(true));
+    light.Wait(500);
+    TEST_ASSERT_TRUE(light.IsOn());
+}
+
+void LightFilter_Timer_SwitchedOffWhileRunning_StopsTimer()
+{
+    // Arrange
+    TimedLight light;
+
+    // Act & Assert
+    // Without stopping, the old timer would switch off what is switched on by hand afterwards
+    for (const auto& pin : { light.off, light.toggle })
+    {
+        light.Pulse(light.on);
+        light.Wait(50);
+        light.Pulse(pin);
+        TEST_ASSERT_FALSE(light.IsOn());
+
+        light.Pulse(light.toggle);
+        light.Wait(500);
+        TEST_ASSERT_TRUE(light.IsOn());
+
+        light.Pulse(light.off);
+    }
+}
+
+void LightFilter_Timer_FeedbackConnected_SwitchesOffAndStopsWithFeedback()
+{
+    // Arrange
+    TimedLight light;
+
+    // Act & Assert
+    auto feedback = PinFactory::CreateOutputPin<DigitalValue>();
+    Pin::Connect(light.filter.GetFeedbackInputPin(), feedback);
+
+    // The feedback of the module does not stop the timer
+    light.Pulse(light.on);
+    feedback->SetState(DigitalValue(true));
+    light.Wait(100);
+    TEST_ASSERT_FALSE(light.IsOn());
+    feedback->SetState(DigitalValue(false));
+
+    // Switched off and on again at the module itself: the old timer no longer runs
+    light.Pulse(light.on);
+    feedback->SetState(DigitalValue(true));
+    light.Wait(50);
+    feedback->SetState(DigitalValue(false));
+    feedback->SetState(DigitalValue(true));
+    light.Wait(500);
+    TEST_ASSERT_TRUE(light.IsOn());
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -224,6 +383,14 @@ int main()
     RUN_TEST(LightFilter_OffInput_SwitchesOffAndStaysOff);
     RUN_TEST(LightFilter_OnAndOffInputsHeld_LastPulseWins);
     RUN_TEST(LightFilter_OnAndOffInputs_FeedbackConnected_WaitForFeedback);
+    RUN_TEST(LightFilter_Timer_SwitchesOffAfterOnDuration);
+    RUN_TEST(LightFilter_Timer_DefaultSettings_StaysOn);
+    RUN_TEST(LightFilter_Timer_NextPulse_RestartsTime);
+    RUN_TEST(LightFilter_Timer_OnInputHeld_TimeStartsOnRelease);
+    RUN_TEST(LightFilter_Timer_SwitchedOnByHand_IgnoresOnInput);
+    RUN_TEST(LightFilter_Timer_SetStateOnWhileRunning_StaysOn);
+    RUN_TEST(LightFilter_Timer_SwitchedOffWhileRunning_StopsTimer);
+    RUN_TEST(LightFilter_Timer_FeedbackConnected_SwitchesOffAndStopsWithFeedback);
 
     return UNITY_END();
 }

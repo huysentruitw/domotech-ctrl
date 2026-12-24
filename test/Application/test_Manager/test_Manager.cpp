@@ -186,7 +186,8 @@ void UpdateFilter_SameConnections_TakesOverItsOwnPins()
 
     // Assert
     TEST_ASSERT_EQUAL(UpdateFilterStatus::NoError, result.Status);
-    TEST_ASSERT_EQUAL_STRING(Filters, ReadFile("Filter.ini").c_str());
+    const std::string expected = std::string(Filters) + "Settings=OnDuration:0\n"; // Stored without settings before
+    TEST_ASSERT_EQUAL_STRING(expected.c_str(), ReadFile("Filter.ini").c_str());
 }
 
 void UpdateFilter_NewConnections_RewritesFileAndFreesOldPins()

@@ -4,6 +4,33 @@
 #include <Filters/SwitchFilter.h>
 #include <PinFactory.h>
 
+namespace
+{
+    struct TimedSwitch
+    {
+        SwitchFilter filter;
+        std::shared_ptr<Pin> toggle = filter.GetToggleInputPin().lock();
+        std::shared_ptr<Pin> on = filter.GetOnInputPin().lock();
+        std::shared_ptr<Pin> off = filter.GetOffInputPin().lock();
+
+        explicit TimedSwitch(std::string_view settings = "OnDuration:10") { TEST_ASSERT_TRUE(filter.TryApplySettings(settings)); }
+
+        void Pulse(const std::shared_ptr<Pin>& pin)
+        {
+            pin->SetState(DigitalValue(true));
+            pin->SetState(DigitalValue(false));
+        }
+
+        void Wait(int hundredsOfMs)
+        {
+            for (int i = 0; i < hundredsOfMs; i++)
+                filter.Every100Ms();
+        }
+
+        bool IsOn() const { return filter.GetControlOutputPin().lock()->GetStateAs<DigitalValue>(); }
+    };
+}
+
 void setUp(void)
 {
     // Setup for each test
@@ -213,6 +240,138 @@ void SwitchFilter_OnAndOffInputs_FeedbackConnected_WaitForFeedback()
     TEST_ASSERT_EQUAL(DigitalValue(false), feedbackOutputPin->GetStateAs<DigitalValue>());
 }
 
+void SwitchFilter_Timer_SwitchesOffAfterOnDuration()
+{
+    // Arrange
+    TimedSwitch timed;
+
+    // Act & Assert
+    timed.Pulse(timed.on);
+    timed.Wait(99);
+    TEST_ASSERT_TRUE(timed.IsOn());
+
+    timed.Wait(1);
+    TEST_ASSERT_FALSE(timed.IsOn());
+    TEST_ASSERT_EQUAL(DigitalValue(false), timed.filter.GetFeedbackOutputPin().lock()->GetStateAs<DigitalValue>());
+}
+
+void SwitchFilter_Timer_DefaultSettings_StaysOn()
+{
+    // Arrange
+    TimedSwitch timed("");
+
+    // Act & Assert
+    timed.Pulse(timed.on);
+    timed.Wait(100000);
+    TEST_ASSERT_TRUE(timed.IsOn());
+}
+
+void SwitchFilter_Timer_NextPulse_RestartsTime()
+{
+    // Arrange
+    TimedSwitch timed;
+
+    // Act & Assert
+    timed.Pulse(timed.on);
+    timed.Wait(60);
+    timed.Pulse(timed.on);
+    timed.Wait(99);
+    TEST_ASSERT_TRUE(timed.IsOn());
+
+    timed.Wait(1);
+    TEST_ASSERT_FALSE(timed.IsOn());
+}
+
+void SwitchFilter_Timer_OnInputHeld_TimeStartsOnRelease()
+{
+    // Arrange
+    TimedSwitch timed;
+
+    // Act & Assert
+    timed.on->SetState(DigitalValue(true));
+    timed.Wait(500);
+    TEST_ASSERT_TRUE(timed.IsOn());
+
+    timed.on->SetState(DigitalValue(false));
+    timed.Wait(99);
+    TEST_ASSERT_TRUE(timed.IsOn());
+
+    timed.Wait(1);
+    TEST_ASSERT_FALSE(timed.IsOn());
+}
+
+void SwitchFilter_Timer_SwitchedOnByHand_IgnoresOnInput()
+{
+    // Arrange
+    TimedSwitch timed;
+
+    // Act & Assert
+    timed.Pulse(timed.toggle);
+    timed.Pulse(timed.on);
+    timed.Wait(500);
+    TEST_ASSERT_TRUE(timed.IsOn());
+}
+
+void SwitchFilter_Timer_SetStateOnWhileRunning_StaysOn()
+{
+    // Arrange
+    TimedSwitch timed;
+
+    // Act & Assert
+    timed.Pulse(timed.on);
+    timed.filter.SetState(DigitalValue(true));
+    timed.Wait(500);
+    TEST_ASSERT_TRUE(timed.IsOn());
+}
+
+void SwitchFilter_Timer_SwitchedOffWhileRunning_StopsTimer()
+{
+    // Arrange
+    TimedSwitch timed;
+
+    // Act & Assert
+    // Without stopping, the old timer would switch off what is switched on by hand afterwards
+    for (const auto& pin : { timed.off, timed.toggle })
+    {
+        timed.Pulse(timed.on);
+        timed.Wait(50);
+        timed.Pulse(pin);
+        TEST_ASSERT_FALSE(timed.IsOn());
+
+        timed.Pulse(timed.toggle);
+        timed.Wait(500);
+        TEST_ASSERT_TRUE(timed.IsOn());
+
+        timed.Pulse(timed.off);
+    }
+}
+
+void SwitchFilter_Timer_FeedbackConnected_SwitchesOffAndStopsWithFeedback()
+{
+    // Arrange
+    TimedSwitch timed;
+
+    // Act & Assert
+    auto feedback = PinFactory::CreateOutputPin<DigitalValue>();
+    Pin::Connect(timed.filter.GetFeedbackInputPin(), feedback);
+
+    // The feedback of the module does not stop the timer
+    timed.Pulse(timed.on);
+    feedback->SetState(DigitalValue(true));
+    timed.Wait(100);
+    TEST_ASSERT_FALSE(timed.IsOn());
+    feedback->SetState(DigitalValue(false));
+
+    // Switched off and on again at the module itself: the old timer no longer runs
+    timed.Pulse(timed.on);
+    feedback->SetState(DigitalValue(true));
+    timed.Wait(50);
+    feedback->SetState(DigitalValue(false));
+    feedback->SetState(DigitalValue(true));
+    timed.Wait(500);
+    TEST_ASSERT_TRUE(timed.IsOn());
+}
+
 void SwitchFilter_GetPin_ReturnsPinByDirectionAndIndex()
 {
     // Arrange
@@ -248,6 +407,14 @@ int main()
     RUN_TEST(SwitchFilter_OffInput_SwitchesOffAndStaysOff);
     RUN_TEST(SwitchFilter_OnAndOffInputsHeld_LastPulseWins);
     RUN_TEST(SwitchFilter_OnAndOffInputs_FeedbackConnected_WaitForFeedback);
+    RUN_TEST(SwitchFilter_Timer_SwitchesOffAfterOnDuration);
+    RUN_TEST(SwitchFilter_Timer_DefaultSettings_StaysOn);
+    RUN_TEST(SwitchFilter_Timer_NextPulse_RestartsTime);
+    RUN_TEST(SwitchFilter_Timer_OnInputHeld_TimeStartsOnRelease);
+    RUN_TEST(SwitchFilter_Timer_SwitchedOnByHand_IgnoresOnInput);
+    RUN_TEST(SwitchFilter_Timer_SetStateOnWhileRunning_StaysOn);
+    RUN_TEST(SwitchFilter_Timer_SwitchedOffWhileRunning_StopsTimer);
+    RUN_TEST(SwitchFilter_Timer_FeedbackConnected_SwitchesOffAndStopsWithFeedback);
 
     RUN_TEST(SwitchFilter_GetPin_ReturnsPinByDirectionAndIndex);
     RUN_TEST(SwitchFilter_GetPin_OutOfRange_ReturnsEmpty);

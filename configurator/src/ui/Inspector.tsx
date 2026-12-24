@@ -7,7 +7,7 @@ import { orderModulePins } from '../domain/layout';
 import { useStore } from '../state/store';
 import { useFilterStatus, useModule, useProblems } from './hooks';
 import { PinNameField } from './PinName';
-import { filterTypeHint, filterTypeLabel, formatDuration, modulePinLabel, moduleTypeLabel, settingLabel, unitLabel, valueTypeClass } from './labels';
+import { filterTypeHint, filterTypeLabel, formatDuration, modulePinLabel, moduleTypeLabel, settingHint, settingLabel, unitLabel, valueTypeClass } from './labels';
 import { filterIcon, moduleIcon } from './nodes';
 
 function NameField({ filter }: { filter: DraftFilter }) {
@@ -96,6 +96,7 @@ function SettingField({ filter, def }: { filter: DraftFilter; def: SettingDef })
         <span className="setting-unit">{unitLabel(def.unit)}</span>
       </span>
       {def.unit === 'Seconds' && valid && parsed >= 60 && <span className="field-hint">{formatDuration(parsed)}</span>}
+      {settingHint(def.name) && <span className="field-hint wide">{settingHint(def.name)}</span>}
     </label>
   );
 }

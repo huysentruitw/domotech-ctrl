@@ -3,6 +3,7 @@
 
 #include <Filters/LightFilter.h>
 #include <PinFactory.h>
+#include "../../Mocks/MockFilterStateStore.h"
 
 namespace
 {
@@ -372,6 +373,139 @@ void LightFilter_Timer_FeedbackConnected_SwitchesOffAndStopsWithFeedback()
     TEST_ASSERT_TRUE(light.IsOn());
 }
 
+static void WaitTicks(LightFilter& filter, int ticks)
+{
+    for (auto i = 0; i < ticks; i++)
+        filter.Every100Ms();
+}
+
+static void PulseOn(LightFilter& filter)
+{
+    auto onPin = filter.GetOnInputPin().lock();
+    onPin->SetState(DigitalValue(true));
+    onPin->SetState(DigitalValue(false));
+}
+
+static bool IsSwitchedOn(const LightFilter& filter)
+{
+    return filter.GetControlOutputPin().lock()->GetStateAs<DigitalValue>();
+}
+
+void LightFilter_State_IsSavedWhenTheTimerStartsAndStops()
+{
+    // Arrange
+    MockFilterStateStore store;
+    LightFilter filter("hall", &store);
+    TEST_ASSERT_TRUE(filter.TryApplySettings("OnDuration:60"));
+
+    // Act & Assert: not at once
+    PulseOn(filter);
+    WaitTicks(filter, LightFilter::SaveDelayIn100Ms - 1);
+    TEST_ASSERT_EQUAL(0, store.Saves);
+    WaitTicks(filter, 1);
+    TEST_ASSERT_EQUAL(1, store.Saves);
+    TEST_ASSERT_EQUAL_STRING("[State]\nOnTimer=Running\n", store.States["hall"].c_str());
+
+    // Act & Assert: more motion restarts the time, which is nothing new
+    for (auto i = 0; i < 20; i++)
+    {
+        PulseOn(filter);
+        WaitTicks(filter, 100);
+    }
+    TEST_ASSERT_EQUAL(1, store.Saves);
+
+    // Act & Assert: the time is over
+    WaitTicks(filter, 700);
+    TEST_ASSERT_FALSE(IsSwitchedOn(filter));
+    TEST_ASSERT_EQUAL(2, store.Saves);
+    TEST_ASSERT_EQUAL_STRING("[State]\nOnTimer=Stopped\n", store.States["hall"].c_str());
+}
+
+void LightFilter_State_IsNotSavedWithoutATimer()
+{
+    // Arrange
+    MockFilterStateStore store;
+    LightFilter filter("hall", &store);
+
+    // Act
+    PulseOn(filter);
+    WaitTicks(filter, 100);
+    filter.SetState(DigitalValue(false));
+    WaitTicks(filter, 100);
+
+    // Assert
+    TEST_ASSERT_EQUAL(0, store.Saves);
+}
+
+void LightFilter_State_RunningTimer_NoFeedback_SwitchesOnAndOffAgain()
+{
+    // Arrange
+    MockFilterStateStore store;
+    store.States["hall"] = "[State]\nOnTimer=Running\n";
+    LightFilter filter("hall", &store);
+    TEST_ASSERT_TRUE(filter.TryApplySettings("OnDuration:10"));
+
+    // Act & Assert
+    WaitTicks(filter, 1);
+    TEST_ASSERT_TRUE(IsSwitchedOn(filter));
+    WaitTicks(filter, 98);
+    TEST_ASSERT_TRUE(IsSwitchedOn(filter));
+    WaitTicks(filter, 1);
+    TEST_ASSERT_FALSE(IsSwitchedOn(filter));
+}
+
+void LightFilter_State_RunningTimer_WithFeedback_FollowsTheModule()
+{
+    // Arrange
+    MockFilterStateStore store;
+    store.States["hall"] = "[State]\nOnTimer=Running\n";
+    LightFilter filter("hall", &store);
+    TEST_ASSERT_TRUE(filter.TryApplySettings("OnDuration:10"));
+    auto modulePin = PinFactory::CreateOutputPin<DigitalValue>();
+    Pin::Connect(filter.GetFeedbackInputPin(), modulePin);
+
+    // Act & Assert: not known yet whether it is on
+    WaitTicks(filter, 5);
+    TEST_ASSERT_FALSE(IsSwitchedOn(filter));
+
+    // Act & Assert: the module answers that it is still on
+    modulePin->SetState(DigitalValue(true));
+    TEST_ASSERT_TRUE(IsSwitchedOn(filter));
+    WaitTicks(filter, 95);
+    TEST_ASSERT_FALSE(IsSwitchedOn(filter));
+}
+
+void LightFilter_State_RunningTimer_SwitchedByHandFirst_DoesNotResume()
+{
+    // Arrange
+    MockFilterStateStore store;
+    store.States["hall"] = "[State]\nOnTimer=Running\n";
+    LightFilter filter("hall", &store);
+    TEST_ASSERT_TRUE(filter.TryApplySettings("OnDuration:10"));
+
+    // Act
+    filter.SetState(DigitalValue(true));
+    WaitTicks(filter, 500);
+
+    // Assert
+    TEST_ASSERT_TRUE(IsSwitchedOn(filter));
+}
+
+void LightFilter_State_RunningTimer_DurationRemoved_StaysOff()
+{
+    // Arrange
+    MockFilterStateStore store;
+    store.States["hall"] = "[State]\nOnTimer=Running\n";
+    LightFilter filter("hall", &store);
+
+    // Act
+    WaitTicks(filter, 100);
+
+    // Assert
+    TEST_ASSERT_FALSE(IsSwitchedOn(filter));
+    TEST_ASSERT_EQUAL_STRING("[State]\nOnTimer=Stopped\n", store.States["hall"].c_str());
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -391,6 +525,13 @@ int main()
     RUN_TEST(LightFilter_Timer_SetStateOnWhileRunning_StaysOn);
     RUN_TEST(LightFilter_Timer_SwitchedOffWhileRunning_StopsTimer);
     RUN_TEST(LightFilter_Timer_FeedbackConnected_SwitchesOffAndStopsWithFeedback);
+
+    RUN_TEST(LightFilter_State_IsSavedWhenTheTimerStartsAndStops);
+    RUN_TEST(LightFilter_State_IsNotSavedWithoutATimer);
+    RUN_TEST(LightFilter_State_RunningTimer_NoFeedback_SwitchesOnAndOffAgain);
+    RUN_TEST(LightFilter_State_RunningTimer_WithFeedback_FollowsTheModule);
+    RUN_TEST(LightFilter_State_RunningTimer_SwitchedByHandFirst_DoesNotResume);
+    RUN_TEST(LightFilter_State_RunningTimer_DurationRemoved_StaysOff);
 
     return UNITY_END();
 }

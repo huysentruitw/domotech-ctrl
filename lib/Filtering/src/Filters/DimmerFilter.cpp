@@ -3,6 +3,8 @@
 #include <PinFactory.h>
 
 #include <algorithm>
+#include <charconv>
+#include <string>
 
 namespace
 {
@@ -18,8 +20,9 @@ namespace
     constexpr size_t OnLevelSetting = 1;
 }
 
-DimmerFilter::DimmerFilter(std::string_view id) noexcept
+DimmerFilter::DimmerFilter(std::string_view id, IFilterStateStore* stateStore) noexcept
     : Filter(FilterType::Dimmer, id)
+    , m_stateStore(stateStore)
 {
     m_inputPins = {
         PinFactory::CreateInputPin<DigitalValue>("Toggle", this),
@@ -33,6 +36,7 @@ DimmerFilter::DimmerFilter(std::string_view id) noexcept
     };
 
     DefineSettings(Settings);
+    LoadState();
 }
 
 uint8_t DimmerFilter::GetLastOnPercentage() noexcept
@@ -43,6 +47,7 @@ uint8_t DimmerFilter::GetLastOnPercentage() noexcept
 void DimmerFilter::SetState(DimmerControlValue state) noexcept
 {
     m_onTimeLeftIn100Ms = 0;
+    m_resumeOnTimer = false;
 
     if (state.GetPercentage() > 0)
         m_lastOnPercentage = state.GetPercentage();
@@ -58,8 +63,14 @@ void DimmerFilter::SetOutputs(DimmerControlValue state) noexcept
 
 void DimmerFilter::Every100Ms() noexcept
 {
+    ResumeOnTimer();
     CountDownOnTimer();
+    HandleLongPress();
+    SaveStateWhenSettled();
+}
 
+void DimmerFilter::HandleLongPress() noexcept
+{
     if (!m_isPressed)
         return;
 
@@ -99,14 +110,88 @@ void DimmerFilter::OnPulseOnOnInput() noexcept
     if (isOn && m_onTimeLeftIn100Ms == 0)
         return;
 
-    if (!isOn)
-    {
-        // Not SetState: the toggle button keeps returning to the brightness that was set by hand
-        const auto onLevel = static_cast<uint8_t>(GetSetting(OnLevelSetting));
-        SetOutputs(DimmerControlValue(onLevel > 0 ? onLevel : m_lastOnPercentage, 2));
-    }
+    m_resumeOnTimer = false;
+
+    if (isOn)
+        m_onTimeLeftIn100Ms = static_cast<uint32_t>(GetSetting(OnDurationSetting) * 10);
+    else
+        SwitchOnWithTimer();
+}
+
+void DimmerFilter::SwitchOnWithTimer() noexcept
+{
+    // Not SetState: the toggle button keeps returning to the brightness that was set by hand
+    const auto onLevel = static_cast<uint8_t>(GetSetting(OnLevelSetting));
+    SetOutputs(DimmerControlValue(onLevel > 0 ? onLevel : m_lastOnPercentage, 2));
 
     m_onTimeLeftIn100Ms = static_cast<uint32_t>(GetSetting(OnDurationSetting) * 10);
+}
+
+void DimmerFilter::ResumeOnTimer() noexcept
+{
+    if (!m_resumeOnTimer)
+        return;
+
+    m_resumeOnTimer = false;
+
+    // Switches it on again, as a dimmer that counts as off would never be switched off when the time is over
+    if (GetSetting(OnDurationSetting) > 0)
+        SwitchOnWithTimer();
+}
+
+void DimmerFilter::LoadState() noexcept
+{
+    if (!m_stateStore)
+        return;
+
+    m_stateStore->LoadState(GetId(),
+        [&](std::string_view key, std::string_view value)
+        {
+            if (key == "Level")
+            {
+                int percentage = 0;
+                const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), percentage);
+                if (error == std::errc() && end == value.data() + value.size()
+                    && percentage >= MinimumDimPercentage && percentage <= MaximumDimPercentage)
+                {
+                    m_savedState.LastOnPercentage = static_cast<uint8_t>(percentage);
+                }
+            }
+            else if (key == "OnTimer")
+            {
+                m_savedState.OnTimerRunning = value == "Running";
+            }
+        });
+
+    m_lastOnPercentage = m_savedState.LastOnPercentage;
+    m_previousState = m_savedState;
+
+    // Resumes on the first tick, as the settings and connections are not known yet
+    m_resumeOnTimer = m_savedState.OnTimerRunning;
+}
+
+void DimmerFilter::SaveStateWhenSettled() noexcept
+{
+    const State state { .LastOnPercentage = m_lastOnPercentage, .OnTimerRunning = m_onTimeLeftIn100Ms > 0 };
+    if (state != m_previousState)
+    {
+        m_previousState = state;
+        m_unchangedForIn100Ms = 0;
+    }
+
+    if (!m_stateStore || state == m_savedState || ++m_unchangedForIn100Ms < SaveDelayIn100Ms)
+        return;
+
+    m_unchangedForIn100Ms = 0;
+    m_savedState = state;
+
+    // Not the time that is left: that would have to be saved all the time
+    m_stateStore->SaveState(GetId(),
+        [&](IniWriter& iniWriter)
+        {
+            iniWriter.WriteKeyValue("Level", std::to_string(state.LastOnPercentage));
+            iniWriter.WriteKeyValue("OnTimer", state.OnTimerRunning ? "Running" : "Stopped");
+        });
 }
 
 void DimmerFilter::CountDownOnTimer() noexcept

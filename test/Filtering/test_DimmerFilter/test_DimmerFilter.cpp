@@ -1,7 +1,9 @@
 #include <unity.h>
 #include <memory>
+#include <string>
 
 #include <Filters/DimmerFilter.h>
+#include "../../Mocks/MockFilterStateStore.h"
 
 void setUp(void)
 {
@@ -420,6 +422,132 @@ void DimmerFilter_Timer_SwitchedOffWhileRunning_StopsTimer()
     TEST_ASSERT_EQUAL(100, GetPercentage(filter));
 }
 
+static void WaitTicks(DimmerFilter& filter, int ticks)
+{
+    for (auto i = 0; i < ticks; i++)
+        static_cast<Filter&>(filter).Every100Ms();
+}
+
+static int LevelOf(const DimmerFilter& filter)
+{
+    return filter.GetControlOutputPin().lock()->GetStateAs<DimmerControlValue>().GetPercentage();
+}
+
+void DimmerFilter_State_LongPress_IsSavedOnceAfterwards()
+{
+    // Arrange
+    MockFilterStateStore store;
+    DimmerFilter filter("living", &store);
+    filter.SetState(DimmerControlValue(100));
+    auto togglePin = filter.GetToggleInputPin().lock();
+
+    // Act: dim for 2 seconds
+    togglePin->SetState(DigitalValue(true));
+    WaitTicks(filter, 20);
+    togglePin->SetState(DigitalValue(false));
+
+    // Assert
+    const int level = LevelOf(filter);
+    TEST_ASSERT_LESS_THAN(100, level);
+    TEST_ASSERT_EQUAL(0, store.Saves);
+    WaitTicks(filter, 500);
+    TEST_ASSERT_EQUAL(1, store.Saves);
+    TEST_ASSERT_EQUAL_STRING(("[State]\nLevel=" + std::to_string(level) + "\nOnTimer=Stopped\n").c_str(), store.States["living"].c_str());
+}
+
+void DimmerFilter_State_ManyChanges_AreSavedOnce()
+{
+    // Arrange
+    MockFilterStateStore store;
+    DimmerFilter filter("living", &store);
+
+    // Act: like someone dragging the slider in Home Assistant, for longer than the delay
+    for (auto level = 1; level <= 90; level++)
+    {
+        filter.SetState(DimmerControlValue(level));
+        WaitTicks(filter, 2);
+    }
+
+    // Assert
+    TEST_ASSERT_EQUAL(0, store.Saves);
+    WaitTicks(filter, 500);
+    TEST_ASSERT_EQUAL(1, store.Saves);
+    TEST_ASSERT_EQUAL_STRING("[State]\nLevel=90\nOnTimer=Stopped\n", store.States["living"].c_str());
+}
+
+void DimmerFilter_State_SwitchingOffAndOn_IsNotSaved()
+{
+    // Arrange
+    MockFilterStateStore store;
+    store.States["living"] = "[State]\nLevel=40\nOnTimer=Stopped\n";
+    DimmerFilter filter("living", &store);
+
+    // Act
+    for (auto i = 0; i < 6; i++)
+    {
+        auto togglePin = filter.GetToggleInputPin().lock();
+        togglePin->SetState(DigitalValue(true));
+        togglePin->SetState(DigitalValue(false));
+        TEST_ASSERT_EQUAL(i % 2 == 0 ? 40 : 0, LevelOf(filter));
+        WaitTicks(filter, 100);
+    }
+
+    // Assert
+    TEST_ASSERT_EQUAL(0, store.Saves);
+}
+
+void DimmerFilter_State_InvalidLevel_IsIgnored()
+{
+    for (const char* level : { "0", "101", "300", "-5", "abc", "50%", "" })
+    {
+        // Arrange
+        MockFilterStateStore store;
+        store.States["living"] = std::string("[State]\nLevel=") + level + "\n";
+
+        // Act
+        DimmerFilter filter("living", &store);
+
+        // Assert
+        TEST_ASSERT_EQUAL(100, filter.GetLastOnPercentage());
+    }
+}
+
+void DimmerFilter_State_RunningTimer_SwitchesOnAndOffAgain()
+{
+    // Arrange
+    MockFilterStateStore store;
+    store.States["living"] = "[State]\nLevel=40\nOnTimer=Running\n";
+    DimmerFilter filter("living", &store);
+    TEST_ASSERT_TRUE(filter.TryApplySettings("OnDuration:10,OnLevel:25"));
+
+    // Act & Assert
+    WaitTicks(filter, 1);
+    TEST_ASSERT_EQUAL(25, LevelOf(filter));
+    WaitTicks(filter, 98);
+    TEST_ASSERT_EQUAL(25, LevelOf(filter));
+    WaitTicks(filter, 1);
+    TEST_ASSERT_EQUAL(0, LevelOf(filter));
+    TEST_ASSERT_EQUAL(40, filter.GetLastOnPercentage());
+    WaitTicks(filter, 100);
+    TEST_ASSERT_EQUAL_STRING("[State]\nLevel=40\nOnTimer=Stopped\n", store.States["living"].c_str());
+}
+
+void DimmerFilter_State_RunningTimer_SwitchedByHandFirst_DoesNotResume()
+{
+    // Arrange
+    MockFilterStateStore store;
+    store.States["living"] = "[State]\nLevel=40\nOnTimer=Running\n";
+    DimmerFilter filter("living", &store);
+    TEST_ASSERT_TRUE(filter.TryApplySettings("OnDuration:10"));
+
+    // Act
+    filter.SetState(DimmerControlValue(70));
+    WaitTicks(filter, 500);
+
+    // Assert
+    TEST_ASSERT_EQUAL(70, LevelOf(filter));
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -449,6 +577,13 @@ int main()
     RUN_TEST(DimmerFilter_Timer_DimmedByHandWhileRunning_StaysOn);
     RUN_TEST(DimmerFilter_Timer_SetStateWhileRunning_StaysOn);
     RUN_TEST(DimmerFilter_Timer_SwitchedOffWhileRunning_StopsTimer);
+
+    RUN_TEST(DimmerFilter_State_LongPress_IsSavedOnceAfterwards);
+    RUN_TEST(DimmerFilter_State_ManyChanges_AreSavedOnce);
+    RUN_TEST(DimmerFilter_State_SwitchingOffAndOn_IsNotSaved);
+    RUN_TEST(DimmerFilter_State_InvalidLevel_IsIgnored);
+    RUN_TEST(DimmerFilter_State_RunningTimer_SwitchesOnAndOffAgain);
+    RUN_TEST(DimmerFilter_State_RunningTimer_SwitchedByHandFirst_DoesNotResume);
     
     return UNITY_END();
 }

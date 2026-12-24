@@ -13,7 +13,7 @@ export interface PinDef extends PinRef {
   valueType: ValueType;
 }
 
-export type SettingUnit = 'Seconds' | 'Celsius' | (string & {});
+export type SettingUnit = 'Seconds' | 'Celsius' | 'Percent' | (string & {});
 
 export interface SettingDef {
   name: string;

@@ -20,7 +20,7 @@ void DimmerFilter_Constructor_CreatesPins()
 
     // Act
     // Assert
-    TEST_ASSERT_EQUAL(1, filter.GetPinCount(PinDirection::Input));
+    TEST_ASSERT_EQUAL(3, filter.GetPinCount(PinDirection::Input));
     TEST_ASSERT_EQUAL(2, filter.GetPinCount(PinDirection::Output));
 
     auto togglePin = filter.GetPin(PinDirection::Input, 0).lock();
@@ -28,6 +28,8 @@ void DimmerFilter_Constructor_CreatesPins()
     auto feedbackPin = filter.GetPin(PinDirection::Output, 1).lock();
 
     TEST_ASSERT_NOT_NULL(togglePin.get());
+    TEST_ASSERT_TRUE(filter.GetPin(PinDirection::Input, 1).lock() == filter.GetOnInputPin().lock());
+    TEST_ASSERT_TRUE(filter.GetPin(PinDirection::Input, 2).lock() == filter.GetOffInputPin().lock());
     TEST_ASSERT_NOT_NULL(controlPin.get());
     TEST_ASSERT_NOT_NULL(feedbackPin.get());
 
@@ -229,6 +231,195 @@ void DimmerFilter_ShortPressAfterDimming_RestoresDimmedPercentage()
     TEST_ASSERT_EQUAL(56, GetPercentage(filter));
 }
 
+static void Pulse(const std::weak_ptr<Pin>& pin)
+{
+    pin.lock()->SetState(DigitalValue(true));
+    pin.lock()->SetState(DigitalValue(false));
+}
+
+static void Wait(DimmerFilter& filter, int hundredsOfMs)
+{
+    for (int i = 0; i < hundredsOfMs; i++)
+        static_cast<Filter&>(filter).Every100Ms();
+}
+
+void DimmerFilter_OnInput_SwitchesOnAtLastPercentage()
+{
+    DimmerFilter filter;
+    filter.SetState(DimmerControlValue(40, 0));
+    filter.SetState(DimmerControlValue(0, 0));
+
+    Pulse(filter.GetOnInputPin());
+
+    TEST_ASSERT_EQUAL(DimmerControlValue(40, 2), filter.GetControlOutputPin().lock()->GetStateAs<DimmerControlValue>());
+    TEST_ASSERT_TRUE(IsFeedbackOn(filter));
+}
+
+void DimmerFilter_OnInput_AlreadyOn_KeepsPercentage()
+{
+    DimmerFilter filter;
+    TEST_ASSERT_TRUE(filter.TryApplySettings("OnLevel:20"));
+    filter.SetState(DimmerControlValue(70, 0));
+
+    Pulse(filter.GetOnInputPin());
+
+    TEST_ASSERT_EQUAL(70, GetPercentage(filter));
+}
+
+void DimmerFilter_OffInput_SwitchesOffAndStaysOff()
+{
+    DimmerFilter filter;
+    filter.SetState(DimmerControlValue(70, 0));
+
+    Pulse(filter.GetOffInputPin());
+    TEST_ASSERT_EQUAL(DimmerControlValue(0, 2), filter.GetControlOutputPin().lock()->GetStateAs<DimmerControlValue>());
+    TEST_ASSERT_FALSE(IsFeedbackOn(filter));
+
+    Pulse(filter.GetOffInputPin());
+    TEST_ASSERT_EQUAL(0, GetPercentage(filter));
+}
+
+void DimmerFilter_OnLevel_IsUsedByOnInputOnly()
+{
+    DimmerFilter filter;
+    TEST_ASSERT_TRUE(filter.TryApplySettings("OnLevel:20"));
+    filter.SetState(DimmerControlValue(80, 0));
+    Pulse(filter.GetOffInputPin());
+
+    Pulse(filter.GetOnInputPin());
+    TEST_ASSERT_EQUAL(20, GetPercentage(filter));
+    TEST_ASSERT_EQUAL(80, filter.GetLastOnPercentage());
+
+    // The button returns to the brightness that was set by hand
+    PressButton(filter, 1);
+    TEST_ASSERT_EQUAL(0, GetPercentage(filter));
+    PressButton(filter, 1);
+    TEST_ASSERT_EQUAL(80, GetPercentage(filter));
+}
+
+void DimmerFilter_OnLevel_OutOfRange_IsRejected()
+{
+    DimmerFilter filter;
+
+    TEST_ASSERT_TRUE(filter.TryApplySettings("OnLevel:100"));
+    TEST_ASSERT_FALSE(filter.TryApplySettings("OnLevel:101"));
+    TEST_ASSERT_FALSE(filter.TryApplySettings("OnLevel:-1"));
+}
+
+void DimmerFilter_Timer_SwitchesOffAfterOnDuration()
+{
+    DimmerFilter filter;
+    TEST_ASSERT_TRUE(filter.TryApplySettings("OnDuration:10,OnLevel:20"));
+
+    Pulse(filter.GetOnInputPin());
+    Wait(filter, 99);
+    TEST_ASSERT_EQUAL(20, GetPercentage(filter));
+
+    Wait(filter, 1);
+    TEST_ASSERT_EQUAL(DimmerControlValue(0, 2), filter.GetControlOutputPin().lock()->GetStateAs<DimmerControlValue>());
+    TEST_ASSERT_FALSE(IsFeedbackOn(filter));
+}
+
+void DimmerFilter_Timer_DefaultSettings_StaysOn()
+{
+    DimmerFilter filter;
+
+    Pulse(filter.GetOnInputPin());
+    Wait(filter, 100000);
+
+    TEST_ASSERT_EQUAL(100, GetPercentage(filter));
+}
+
+void DimmerFilter_Timer_NextPulse_RestartsTime()
+{
+    DimmerFilter filter;
+    TEST_ASSERT_TRUE(filter.TryApplySettings("OnDuration:10,OnLevel:20"));
+
+    Pulse(filter.GetOnInputPin());
+    Wait(filter, 60);
+    Pulse(filter.GetOnInputPin());
+    Wait(filter, 99);
+    TEST_ASSERT_EQUAL(20, GetPercentage(filter));
+
+    Wait(filter, 1);
+    TEST_ASSERT_EQUAL(0, GetPercentage(filter));
+}
+
+void DimmerFilter_Timer_OnInputHeld_TimeStartsOnRelease()
+{
+    DimmerFilter filter;
+    TEST_ASSERT_TRUE(filter.TryApplySettings("OnDuration:10"));
+    const auto onPin = filter.GetOnInputPin().lock();
+
+    onPin->SetState(DigitalValue(true));
+    Wait(filter, 500);
+    TEST_ASSERT_EQUAL(100, GetPercentage(filter));
+
+    onPin->SetState(DigitalValue(false));
+    Wait(filter, 99);
+    TEST_ASSERT_EQUAL(100, GetPercentage(filter));
+
+    Wait(filter, 1);
+    TEST_ASSERT_EQUAL(0, GetPercentage(filter));
+}
+
+void DimmerFilter_Timer_SwitchedOnByHand_IgnoresOnInput()
+{
+    DimmerFilter filter;
+    TEST_ASSERT_TRUE(filter.TryApplySettings("OnDuration:10,OnLevel:20"));
+
+    PressButton(filter, 1);
+    Pulse(filter.GetOnInputPin());
+    Wait(filter, 500);
+
+    TEST_ASSERT_EQUAL(100, GetPercentage(filter));
+}
+
+void DimmerFilter_Timer_DimmedByHandWhileRunning_StaysOn()
+{
+    for (const char* settings : { "OnDuration:10,OnLevel:20", "OnDuration:10,OnLevel:100" })
+    {
+        DimmerFilter filter;
+        TEST_ASSERT_TRUE(filter.TryApplySettings(settings));
+
+        Pulse(filter.GetOnInputPin());
+        PressButton(filter, 5);
+        const int dimmedTo = GetPercentage(filter);
+        Wait(filter, 500);
+
+        TEST_ASSERT_GREATER_THAN(0, dimmedTo);
+        TEST_ASSERT_EQUAL(dimmedTo, GetPercentage(filter));
+    }
+}
+
+void DimmerFilter_Timer_SetStateWhileRunning_StaysOn()
+{
+    DimmerFilter filter;
+    TEST_ASSERT_TRUE(filter.TryApplySettings("OnDuration:10,OnLevel:20"));
+
+    Pulse(filter.GetOnInputPin());
+    filter.SetState(DimmerControlValue(60, 1));
+    Wait(filter, 500);
+
+    TEST_ASSERT_EQUAL(60, GetPercentage(filter));
+}
+
+void DimmerFilter_Timer_SwitchedOffWhileRunning_StopsTimer()
+{
+    DimmerFilter filter;
+    TEST_ASSERT_TRUE(filter.TryApplySettings("OnDuration:10,OnLevel:20"));
+
+    Pulse(filter.GetOnInputPin());
+    Wait(filter, 50);
+    Pulse(filter.GetOffInputPin());
+    TEST_ASSERT_EQUAL(0, GetPercentage(filter));
+
+    // Without stopping, the old timer would switch off what is switched on by hand afterwards
+    PressButton(filter, 1);
+    Wait(filter, 500);
+    TEST_ASSERT_EQUAL(100, GetPercentage(filter));
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -245,6 +436,19 @@ int main()
     RUN_TEST(DimmerFilter_DimmingUpward_StopsAtMaximum);
     RUN_TEST(DimmerFilter_DimmingDownward_StopsAtMinimumAndStaysOn);
     RUN_TEST(DimmerFilter_ShortPressAfterDimming_RestoresDimmedPercentage);
+    RUN_TEST(DimmerFilter_OnInput_SwitchesOnAtLastPercentage);
+    RUN_TEST(DimmerFilter_OnInput_AlreadyOn_KeepsPercentage);
+    RUN_TEST(DimmerFilter_OffInput_SwitchesOffAndStaysOff);
+    RUN_TEST(DimmerFilter_OnLevel_IsUsedByOnInputOnly);
+    RUN_TEST(DimmerFilter_OnLevel_OutOfRange_IsRejected);
+    RUN_TEST(DimmerFilter_Timer_SwitchesOffAfterOnDuration);
+    RUN_TEST(DimmerFilter_Timer_DefaultSettings_StaysOn);
+    RUN_TEST(DimmerFilter_Timer_NextPulse_RestartsTime);
+    RUN_TEST(DimmerFilter_Timer_OnInputHeld_TimeStartsOnRelease);
+    RUN_TEST(DimmerFilter_Timer_SwitchedOnByHand_IgnoresOnInput);
+    RUN_TEST(DimmerFilter_Timer_DimmedByHandWhileRunning_StaysOn);
+    RUN_TEST(DimmerFilter_Timer_SetStateWhileRunning_StaysOn);
+    RUN_TEST(DimmerFilter_Timer_SwitchedOffWhileRunning_StopsTimer);
     
     return UNITY_END();
 }

@@ -143,6 +143,26 @@ describe('changeType', () => {
     expect(result.filter.connections).toEqual([m('I0=A3:O1'), m('O1=A5:I2')]);
     expect(result.dropped).toBe(2);
   });
+
+  it('keeps a wire on the pin with the same name, also when its number differs', () => {
+    const digital = (names: string[]) => names.map((name, index) => ({ direction: 'I' as const, index, name, valueType: 'DigitalValue' }));
+    const light: FilterTypeDef = { ...TYPES[0], inputs: digital(['Toggle', 'Feedback', 'On', 'Off']) };
+    const dimmer: FilterTypeDef = { ...TYPES[1], inputs: digital(['Toggle', 'On', 'Off']) };
+
+    // The feedback goes: input 1 of a dimmer is "On"
+    const toDimmer = changeType(lamp('I0=A3:O1,I1=A5:O1,I2=A3:O2,I3=A3:O3'), dimmer, light);
+    expect(toDimmer.filter.connections).toEqual([m('I0=A3:O1'), m('I1=A3:O2'), m('I2=A3:O3')]);
+    expect(toDimmer.dropped).toBe(1);
+
+    const toLight = changeType(toDimmer.filter, light, dimmer);
+    expect(toLight.filter.connections).toEqual([m('I0=A3:O1'), m('I2=A3:O2'), m('I3=A3:O3')]);
+    expect(toLight.dropped).toBe(0);
+  });
+
+  it('keeps a wire on the same pin number when the names have nothing in common', () => {
+    const passthrough: FilterTypeDef = { type: 'DigitalPassthrough', inputs: [{ direction: 'I', index: 0, name: 'Input', valueType: 'DigitalValue' }], outputs: [], settings: [] };
+    expect(changeType(lamp('I0=A3:O1', { type: 'DigitalPassthrough' }), TYPES[0], passthrough).filter.connections).toEqual([m('I0=A3:O1')]);
+  });
 });
 
 describe('computeChanges', () => {

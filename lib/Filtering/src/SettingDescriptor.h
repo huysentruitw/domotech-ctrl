@@ -8,6 +8,7 @@ enum class SettingUnit : uint8_t
 {
     Seconds,
     Celsius,
+    Percent,
 };
 
 constexpr std::string_view GetSettingUnitName(SettingUnit unit) noexcept
@@ -16,6 +17,7 @@ constexpr std::string_view GetSettingUnitName(SettingUnit unit) noexcept
     {
         case SettingUnit::Seconds: return "Seconds";
         case SettingUnit::Celsius: return "Celsius";
+        case SettingUnit::Percent: return "Percent";
     }
 
     return "Unknown";

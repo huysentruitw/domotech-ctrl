@@ -56,6 +56,8 @@ void KnownFiltersWriter_Write_SendsDescriptorOfEveryKnownFilter()
         "Input.4=CloseFeedback,DigitalValue\n"
         "Output.0=Open,DigitalValue\n"
         "Output.1=Close,DigitalValue\n"
+        "Setting.OpenTime=Seconds,0,0,600,0.5\n"
+        "Setting.CloseTime=Seconds,0,0,600,0.5\n"
         "\n"
         "[Filter]\n"
         "Type=Climate\n"

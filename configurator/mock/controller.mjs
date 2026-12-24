@@ -9,6 +9,7 @@ const FILTER_TYPES = {
   Shutter: {
     inputs: [['Open', 'DigitalValue'], ['Close', 'DigitalValue'], ['Stop', 'DigitalValue'], ['OpenFeedback', 'DigitalValue'], ['CloseFeedback', 'DigitalValue']],
     outputs: [['Open', 'DigitalValue'], ['Close', 'DigitalValue']],
+    settings: [['OpenTime', 'Seconds', 0, 0, 600, 0.5], ['CloseTime', 'Seconds', 0, 0, 600, 0.5]],
   },
   Climate: {
     inputs: [['Temperature', 'TemperatureValue'], ['Day', 'DigitalValue'], ['Night', 'DigitalValue'], ['Off', 'DigitalValue']],

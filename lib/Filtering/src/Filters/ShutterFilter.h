@@ -4,7 +4,9 @@
 
 #include "Filter.h"
 
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 enum ShutterCommand
@@ -17,11 +19,22 @@ enum ShutterCommand
 class ShutterFilter final : public Filter, private IPinObserver
 {
 public:
+    // How long an output stays on when the time the shutter needs is not set
+    static constexpr uint32_t DefaultRunTimeIn100Ms = 2 * 60 * 10;
+
+    // Rest between the two directions: reversing a motor that still turns damages it
+    static constexpr uint8_t ReversePauseIn100Ms = 5;
+
     ShutterFilter(std::string_view id = {}) noexcept;
 
     void Open() noexcept;
     void Close() noexcept;
     void Stop() noexcept;
+
+    // Positions are percentages: 0 is closed, 100 is open
+    bool SupportsPosition() const noexcept;
+    std::optional<uint8_t> GetPosition() const noexcept; // Empty until the shutter went all the way once
+    void SetPosition(uint8_t percentage) noexcept;
 
     std::weak_ptr<Pin> GetOpenInputPin() const noexcept { return OpenInputPin(); };
     std::weak_ptr<Pin> GetCloseInputPin() const noexcept { return CloseInputPin(); };
@@ -44,6 +57,26 @@ private:
 
     int64_t m_signalDurationInMs = -1;
 
+    uint32_t m_runTimeLeftIn100Ms = 0;
+
+    ShutterCommand m_lastDirection = ShutterCommand::Stop;
+    uint8_t m_reversePauseLeftIn100Ms = 0;
+
+    std::optional<float> m_position;
+    std::optional<uint8_t> m_targetPosition;
+
     void Every100Ms() noexcept override;
     void OnPinStateChanged(const Pin& pin) noexcept override;
+
+    void Run(ShutterCommand direction) noexcept;
+    void SwitchOnWhenAllowed() noexcept;
+    void SwitchOff(ShutterCommand direction) noexcept;
+    void StartReversePause(ShutterCommand direction) noexcept;
+    void RunTowardsTarget() noexcept;
+    void TrackMovement() noexcept;
+    bool IsTargetReached() const noexcept;
+
+    uint32_t GetTravelTimeIn100Ms(ShutterCommand direction) const noexcept;
+    const std::shared_ptr<Pin>& OutputPin(ShutterCommand direction) const noexcept;
+    const std::shared_ptr<Pin>& FeedbackInputPin(ShutterCommand direction) const noexcept;
 };

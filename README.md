@@ -215,7 +215,7 @@ Filters connect module pins together and expose them to Home Assistant:
 - **Switch**: On/off control with separate toggle, on and off inputs and an optional timer for the on input, exposed as a switch
 - **Light**: On/off control with separate toggle, on and off inputs and an optional timer for the on input, exposed as a light
 - **Dimmer**: Brightness control with separate toggle, on and off inputs and an optional timer and level for the on input, exposed as a dimmable light
-- **Shutter**: Open/close/stop motor control with feedback, exposed as a cover
+- **Shutter**: Open/close/stop motor control with feedback, a limited run time and a pause before reversing, exposed as a cover; with its open and close times set, also with a position
 - **Climate**: Exposed as a climate device (not implemented yet)
 - **DigitalPassthrough**: Forwards a digital input to a digital output, exposed as a binary sensor
 - **TemperatureSensor**: Reads a module's temperature, exposed as a temperature sensor

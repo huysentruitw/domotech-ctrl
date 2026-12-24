@@ -2,6 +2,8 @@
 
 #include <PinFactory.h>
 
+#include <charconv>
+
 CoverDevice::CoverDevice(std::string_view id, const std::weak_ptr<ShutterFilter>& filter, const std::weak_ptr<IEventBus>& eventBus) noexcept
     : Device(id, filter, eventBus)
 {
@@ -18,6 +20,20 @@ bool CoverDevice::BuildDiscoveryPayload(char* buffer, size_t bufferLength) const
 {
     std::string_view id = GetId();
     std::string_view device = GetJsonDevice();
+
+    const auto filter = TryGetFilter();
+    const bool supportsPosition = filter && filter->SupportsPosition();
+
+    char position[256] = "";
+    if (supportsPosition)
+    {
+        snprintf(position, sizeof(position),
+            "\"position_topic\": \"domo/dev/%.*s/position\","
+            "\"set_position_topic\": \"domo/dev/%.*s/position/set\",",
+            (int)id.length(), id.data(),
+            (int)id.length(), id.data());
+    }
+
     int required = snprintf(buffer, bufferLength,
         "{"
         "\"unique_id\": \"%.*s\","
@@ -32,16 +48,19 @@ bool CoverDevice::BuildDiscoveryPayload(char* buffer, size_t bufferLength) const
         "\"state_opening\": \"OPENING\","
         "\"state_closing\": \"CLOSING\","
         "\"state_stopped\": \"STOPPED\","
-        "\"optimistic\": true,"
+        "%s"
+        "\"optimistic\": %s,"
         "\"retain\": false"
         "}",
         (int)id.length(), id.data(),
         (int)device.length(), device.data(),
         Availability::Topic,
         (int)id.length(), id.data(),
-        (int)id.length(), id.data());
+        (int)id.length(), id.data(),
+        position,
+        supportsPosition ? "false" : "true"); // Without a position, Home Assistant can only assume that it is open or closed
 
-    return required >= 0 && static_cast<size_t>(required) < bufferLength;        
+    return required >= 0 && static_cast<size_t>(required) < bufferLength;
 }
 
 bool CoverDevice::BuildStateMessages(StateMessageList& list) const noexcept
@@ -57,9 +76,20 @@ bool CoverDevice::BuildStateMessages(StateMessageList& list) const noexcept
             : "STOPPED";
 
     StateMessage message{};
+    message.Retain = false;
+
+    // Before the state: on STOPPED, Home Assistant takes the last position to tell whether the shutter is open or closed
+    const auto filter = TryGetFilter();
+    if (const auto position = filter ? filter->GetPosition() : std::nullopt)
+    {
+        snprintf(message.Topic, sizeof(message.Topic), "domo/dev/%.*s/position", (int)id.size(), id.data());
+        snprintf(message.Payload, sizeof(message.Payload), "%u", (unsigned)*position);
+        if (!list.Add(message))
+            return false;
+    }
+
     snprintf(message.Topic, sizeof(message.Topic), "domo/dev/%.*s/state", (int)id.size(), id.data());
     snprintf(message.Payload, sizeof(message.Payload), "%s", payload);
-    message.Retain = false;
     return list.Add(message);
 }
 
@@ -83,10 +113,16 @@ void CoverDevice::SubscribeToStateChanges() noexcept
 
 void CoverDevice::ProcessCommand(std::string_view subtopic, std::string_view command) const noexcept
 {
-    if (subtopic != "action")
+    auto filter = TryGetFilter();
+    if (!filter)
         return;
 
-    if (auto filter = TryGetFilter())
+    if (subtopic == "position/set")
+    {
+        if (const auto percentage = ParsePercentage(command))
+            filter->SetPosition(*percentage);
+    }
+    else if (subtopic == "action")
     {
         if (command == "OPEN")
             filter->Open();
@@ -95,6 +131,16 @@ void CoverDevice::ProcessCommand(std::string_view subtopic, std::string_view com
         else
             filter->Stop();
     }
+}
+
+std::optional<uint8_t> CoverDevice::ParsePercentage(std::string_view value) noexcept
+{
+    uint8_t percentage = 0;
+    const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), percentage);
+    if (error != std::errc() || end != value.data() + value.size() || percentage > 100)
+        return std::nullopt;
+
+    return percentage;
 }
 
 void CoverDevice::OnPinStateChanged(const Pin& pin) noexcept

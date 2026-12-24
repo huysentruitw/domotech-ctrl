@@ -2,6 +2,27 @@
 
 #include <PinFactory.h>
 
+#include <algorithm>
+#include <cmath>
+
+namespace
+{
+    constexpr SettingDescriptor Settings[] =
+    {
+        // How long the shutter needs to go all the way; 0 when not known. Both together make it possible to set a position
+        { .Name = "OpenTime", .Unit = SettingUnit::Seconds, .Default = 0.0f, .Min = 0.0f, .Max = 600.0f, .Step = 0.5f },
+        { .Name = "CloseTime", .Unit = SettingUnit::Seconds, .Default = 0.0f, .Min = 0.0f, .Max = 600.0f, .Step = 0.5f },
+    };
+
+    constexpr size_t OpenTimeSetting = 0;
+    constexpr size_t CloseTimeSetting = 1;
+
+    constexpr ShutterCommand Opposite(ShutterCommand direction) noexcept
+    {
+        return direction == ShutterCommand::Open ? ShutterCommand::Close : ShutterCommand::Open;
+    }
+}
+
 ShutterFilter::ShutterFilter(std::string_view id) noexcept
     : Filter(FilterType::Shutter, id)
 {
@@ -17,43 +38,178 @@ ShutterFilter::ShutterFilter(std::string_view id) noexcept
         PinFactory::CreateOutputPin<DigitalValue>("Open"),
         PinFactory::CreateOutputPin<DigitalValue>("Close")
     };
+
+    DefineSettings(Settings);
 }
 
 void ShutterFilter::Every100Ms() noexcept
 {
     if (m_signalDurationInMs >= 0 && m_signalDurationInMs < 10000)
         m_signalDurationInMs += 100;
+
+    if (m_reversePauseLeftIn100Ms > 0)
+        m_reversePauseLeftIn100Ms--;
+
+    if (m_currentShutterCommand == ShutterCommand::Stop)
+        return;
+
+    if (OutputPin(m_currentShutterCommand)->GetStateAs<DigitalValue>())
+        TrackMovement();
+    else
+        SwitchOnWhenAllowed();
 }
 
 void ShutterFilter::Open() noexcept
 {
-    m_currentShutterCommand = ShutterCommand::Open;
-
-    // Never energize both directions: always release the opposite output first
-    CloseOutputPin()->SetState(DigitalValue(false));
-
-    // If the close relay still reports active, wait for its feedback to drop (see OnPinStateChanged)
-    if (CloseFeedbackInputPin()->GetStateAs<DigitalValue>() == DigitalValue(false))
-        OpenOutputPin()->SetState(DigitalValue(true));
+    m_targetPosition.reset();
+    Run(ShutterCommand::Open);
 }
 
 void ShutterFilter::Close() noexcept
 {
-    m_currentShutterCommand = ShutterCommand::Close;
-
-    // Never energize both directions: always release the opposite output first
-    OpenOutputPin()->SetState(DigitalValue(false));
-
-    // If the open relay still reports active, wait for its feedback to drop (see OnPinStateChanged)
-    if (OpenFeedbackInputPin()->GetStateAs<DigitalValue>() == DigitalValue(false))
-        CloseOutputPin()->SetState(DigitalValue(true));
+    m_targetPosition.reset();
+    Run(ShutterCommand::Close);
 }
 
 void ShutterFilter::Stop() noexcept
 {
+    m_targetPosition.reset();
     m_currentShutterCommand = ShutterCommand::Stop;
-    OpenOutputPin()->SetState(DigitalValue(false));
-    CloseOutputPin()->SetState(DigitalValue(false));
+    SwitchOff(ShutterCommand::Open);
+    SwitchOff(ShutterCommand::Close);
+}
+
+bool ShutterFilter::SupportsPosition() const noexcept
+{
+    return GetSetting(OpenTimeSetting) > 0 && GetSetting(CloseTimeSetting) > 0;
+}
+
+std::optional<uint8_t> ShutterFilter::GetPosition() const noexcept
+{
+    if (!m_position)
+        return std::nullopt;
+
+    return static_cast<uint8_t>(std::lround(*m_position));
+}
+
+void ShutterFilter::SetPosition(uint8_t percentage) noexcept
+{
+    // All the way does not depend on where the shutter is, and corrects a position that has drifted
+    if (percentage >= 100)
+        return Open();
+
+    if (percentage == 0)
+        return Close();
+
+    if (!SupportsPosition())
+        return;
+
+    m_targetPosition = percentage;
+    RunTowardsTarget();
+}
+
+void ShutterFilter::RunTowardsTarget() noexcept
+{
+    // Without a known position, first go all the way to the nearest end
+    if (!m_position)
+        Run(*m_targetPosition >= 50 ? ShutterCommand::Open : ShutterCommand::Close);
+    else if (std::fabs(*m_position - *m_targetPosition) < 1.0f)
+        Stop();
+    else
+        Run(*m_position < *m_targetPosition ? ShutterCommand::Open : ShutterCommand::Close);
+}
+
+void ShutterFilter::Run(ShutterCommand direction) noexcept
+{
+    m_currentShutterCommand = direction;
+
+    // A bit longer than the shutter needs, so it certainly reaches the end; its limit switch stops the motor there
+    const uint32_t travelTime = GetTravelTimeIn100Ms(direction);
+    m_runTimeLeftIn100Ms = travelTime > 0 ? travelTime + travelTime / 10 + 1 : DefaultRunTimeIn100Ms;
+
+    // Never energize both directions: always release the opposite output first
+    SwitchOff(Opposite(direction));
+    SwitchOnWhenAllowed();
+}
+
+void ShutterFilter::SwitchOnWhenAllowed() noexcept
+{
+    const auto direction = m_currentShutterCommand;
+
+    // If the opposite relay still reports active, wait for its feedback to drop
+    if (FeedbackInputPin(Opposite(direction))->GetStateAs<DigitalValue>())
+        return;
+
+    if (m_reversePauseLeftIn100Ms > 0 && m_lastDirection != direction)
+        return;
+
+    OutputPin(direction)->SetState(DigitalValue(true));
+}
+
+void ShutterFilter::SwitchOff(ShutterCommand direction) noexcept
+{
+    if (OutputPin(direction)->SetState(DigitalValue(false)))
+        StartReversePause(direction);
+}
+
+void ShutterFilter::StartReversePause(ShutterCommand direction) noexcept
+{
+    m_lastDirection = direction;
+    m_reversePauseLeftIn100Ms = ReversePauseIn100Ms;
+}
+
+void ShutterFilter::TrackMovement() noexcept
+{
+    const bool opening = m_currentShutterCommand == ShutterCommand::Open;
+
+    if (m_position && SupportsPosition())
+    {
+        const float step = 100.0f / GetTravelTimeIn100Ms(m_currentShutterCommand);
+        m_position = std::clamp(*m_position + (opening ? step : -step), 0.0f, 100.0f);
+
+        if (IsTargetReached())
+        {
+            Stop();
+            return;
+        }
+    }
+
+    if (--m_runTimeLeftIn100Ms > 0)
+        return;
+
+    if (SupportsPosition())
+        m_position = opening ? 100.0f : 0.0f;
+
+    if (m_targetPosition)
+        RunTowardsTarget();
+    else
+        Stop();
+}
+
+bool ShutterFilter::IsTargetReached() const noexcept
+{
+    if (!m_targetPosition)
+        return false;
+
+    constexpr float Epsilon = 0.01f;
+    return m_currentShutterCommand == ShutterCommand::Open
+        ? *m_position >= *m_targetPosition - Epsilon
+        : *m_position <= *m_targetPosition + Epsilon;
+}
+
+uint32_t ShutterFilter::GetTravelTimeIn100Ms(ShutterCommand direction) const noexcept
+{
+    return static_cast<uint32_t>(GetSetting(direction == ShutterCommand::Open ? OpenTimeSetting : CloseTimeSetting) * 10);
+}
+
+const std::shared_ptr<Pin>& ShutterFilter::OutputPin(ShutterCommand direction) const noexcept
+{
+    return direction == ShutterCommand::Open ? OpenOutputPin() : CloseOutputPin();
+}
+
+const std::shared_ptr<Pin>& ShutterFilter::FeedbackInputPin(ShutterCommand direction) const noexcept
+{
+    return direction == ShutterCommand::Open ? OpenFeedbackInputPin() : CloseFeedbackInputPin();
 }
 
 void ShutterFilter::OnPinStateChanged(const Pin& pin) noexcept
@@ -105,12 +261,13 @@ void ShutterFilter::OnPinStateChanged(const Pin& pin) noexcept
     }
     else if (pin == OpenFeedbackInputPin())
     {
-        if (pin.GetStateAs<DigitalValue>() == DigitalValue(false) && m_currentShutterCommand == ShutterCommand::Close)
-            CloseOutputPin()->SetState(DigitalValue(true));
+        // The relay has only released now, so the motor's rest starts here
+        if (pin.GetStateAs<DigitalValue>() == DigitalValue(false))
+            StartReversePause(ShutterCommand::Open);
     }
     else if (pin == CloseFeedbackInputPin())
     {
-        if (pin.GetStateAs<DigitalValue>() == DigitalValue(false) && m_currentShutterCommand == ShutterCommand::Open)
-            OpenOutputPin()->SetState(DigitalValue(true));
+        if (pin.GetStateAs<DigitalValue>() == DigitalValue(false))
+            StartReversePause(ShutterCommand::Close);
     }
 }

@@ -6,7 +6,9 @@
 
 #include "Device.h"
 
+#include <cstdint>
 #include <memory>
+#include <optional>
 
 class CoverDevice final : public Device<ShutterFilter>, private IPinObserver
 {
@@ -23,6 +25,8 @@ public:
 private:
     mutable std::shared_ptr<Pin> m_tapOpen;
     mutable std::shared_ptr<Pin> m_tapClose;
+
+    static std::optional<uint8_t> ParsePercentage(std::string_view value) noexcept;
 
     void OnPinStateChanged(const Pin& pin) noexcept override;
 };

@@ -4,6 +4,7 @@
 
 #include "Filter.h"
 
+#include <cstdint>
 #include <memory>
 #include <vector>
 
@@ -13,6 +14,7 @@ public:
     SwitchFilter(std::string_view id = {}) noexcept;
 
     void SetState(DigitalValue state) noexcept;
+    void Every100Ms() noexcept override;
 
     std::weak_ptr<Pin> GetToggleInputPin() const noexcept { return ToggleInputPin(); };
     std::weak_ptr<Pin> GetFeedbackInputPin() const noexcept { return FeedbackInputPin(); };
@@ -29,5 +31,8 @@ private:
     const std::shared_ptr<Pin>& ControlOutputPin() const noexcept { return m_outputPins[0]; }
     const std::shared_ptr<Pin>& FeedbackOutputPin() const noexcept { return m_outputPins[1]; }
 
+    uint32_t m_onTimeLeftIn100Ms = 0; // 0 when the timer is not running
+
     void OnPinStateChanged(const Pin& pin) noexcept override;
+    void OnPulseOnOnInput() noexcept;
 };

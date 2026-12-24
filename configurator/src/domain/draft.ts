@@ -167,6 +167,10 @@ export function changeType(filter: DraftFilter, newType: FilterTypeDef, oldType:
 export const defaultSettings = (type: FilterTypeDef | undefined): Settings =>
   Object.fromEntries((type?.settings ?? []).map((s) => [s.name, s.default]));
 
+/** The controller leaves out settings that did not exist yet when a filter was stored; it uses their defaults */
+export const withDefaultSettings = <T extends { type: string; settings: Settings }>(filters: T[], types: FilterTypeDef[]): T[] =>
+  filters.map((f) => ({ ...f, settings: { ...defaultSettings(types.find((t) => t.type === f.type)), ...f.settings } }));
+
 export function settingValue(filter: DraftFilter, type: FilterTypeDef | undefined, name: string): number | undefined {
   return filter.settings[name] ?? type?.settings.find((s) => s.name === name)?.default;
 }

@@ -45,6 +45,13 @@ export function settingLabel(name: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+export function settingHint(name: string): string {
+  switch (name) {
+    case 'OnDuration': return 'Switches off this long after the last pulse on On. 0 leaves it on.';
+    default: return '';
+  }
+}
+
 export function unitLabel(unit: string): string {
   switch (unit) {
     case 'Celsius': return '°C';

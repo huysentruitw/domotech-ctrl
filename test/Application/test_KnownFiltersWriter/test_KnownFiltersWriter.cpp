@@ -25,7 +25,6 @@ void KnownFiltersWriter_Write_SendsDescriptorOfEveryKnownFilter()
         "Input.3=Off,DigitalValue\n"
         "Output.0=Control,DigitalValue\n"
         "Output.1=Feedback,DigitalValue\n"
-        "Setting.OnDuration=Seconds,0,0,86400,1\n"
         "\n"
         "[Filter]\n"
         "Type=Light\n"

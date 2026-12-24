@@ -175,7 +175,11 @@ When in setup mode:
    - Press **Save and reboot**: the device restarts and joins your WiFi network
 4. Without stored WiFi credentials the LED blinks slowly while in setup mode; otherwise it shows the running modules as usual
 
+<img src="docs/images/setup-page.png" alt="Setup page with the WiFi networks in range and the MQTT broker details" width="320">
+
 Modules and filters are configured over the HTTP API of the normal web server once the device is on your network, most easily with the graphical [configurator](configurator/README.md): wire modules and filters together on a canvas.
+
+![Configurator with push buttons on the left wired through filters to a dimmer and teleruptors on the right](docs/images/configurator.png)
 
 ### API Password
 
@@ -216,8 +220,9 @@ Filters connect module pins together and expose them to Home Assistant:
 - **Light**: On/off control with separate toggle, on and off inputs and an optional timer for the on input, exposed as a light
 - **Dimmer**: Brightness control with separate toggle, on and off inputs and an optional timer and level for the on input, exposed as a dimmable light
 - **Shutter**: Open/close/stop motor control with feedback, a limited run time and a pause before reversing, exposed as a cover; with its open and close times set, also with a position
-- **Climate**: Exposed as a climate device (not implemented yet)
+- **Climate**: Room thermostat that drives a valve, with day and night temperatures and separate day, night and off inputs, exposed as a climate device
 - **DigitalPassthrough**: Forwards a digital input to a digital output, exposed as a binary sensor
+- **HeatingSource**: Runs a boiler and circulation pump while any of up to six inputs asks for heat, with a start delay for the boiler and an overrun for the pump; not exposed to Home Assistant
 - **TemperatureSensor**: Reads a module's temperature, exposed as a temperature sensor
 
 ## License

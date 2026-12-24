@@ -13,8 +13,9 @@ namespace
     constexpr size_t OnDurationSetting = 0;
 }
 
-LightFilter::LightFilter(std::string_view id) noexcept
+LightFilter::LightFilter(std::string_view id, IFilterStateStore* stateStore) noexcept
     : Filter(FilterType::Light, id)
+    , m_stateStore(stateStore)
 {
     m_inputPins = {
         PinFactory::CreateInputPin<DigitalValue>("Toggle", this),
@@ -29,11 +30,13 @@ LightFilter::LightFilter(std::string_view id) noexcept
     };
 
     DefineSettings(Settings);
+    LoadState();
 }
 
 void LightFilter::SetState(DigitalValue state) noexcept
 {
     m_onTimeLeftIn100Ms = 0;
+    m_resumeOnTimer = false;
 
     ControlOutputPin()->SetState(state);
 
@@ -43,6 +46,13 @@ void LightFilter::SetState(DigitalValue state) noexcept
 }
 
 void LightFilter::Every100Ms() noexcept
+{
+    ResumeOnTimer();
+    CountDownOnTimer();
+    SaveStateWhenSettled();
+}
+
+void LightFilter::CountDownOnTimer() noexcept
 {
     // The time starts when the on input is released, so a sensor that stays high during motion keeps it on
     if (m_onTimeLeftIn100Ms == 0 || OnInputPin()->GetStateAs<DigitalValue>())
@@ -93,4 +103,62 @@ void LightFilter::OnPulseOnOnInput() noexcept
 
     if (useTimer)
         m_onTimeLeftIn100Ms = static_cast<uint32_t>(GetSetting(OnDurationSetting) * 10);
+}
+
+void LightFilter::ResumeOnTimer() noexcept
+{
+    if (!m_resumeOnTimer)
+        return;
+
+    m_resumeOnTimer = false;
+
+    const auto onTime = static_cast<uint32_t>(GetSetting(OnDurationSetting) * 10);
+    if (onTime == 0)
+        return;
+
+    // With feedback connected, the module tells whether the light is still on. Without it, switch it on again:
+    // a light that counts as off would never be switched off when the time is over
+    if (!FeedbackInputPin()->IsConnected())
+        SetState(DigitalValue(true));
+
+    m_onTimeLeftIn100Ms = onTime;
+}
+
+void LightFilter::LoadState() noexcept
+{
+    if (!m_stateStore)
+        return;
+
+    m_stateStore->LoadState(GetId(),
+        [&](std::string_view key, std::string_view value)
+        {
+            if (key == "OnTimer")
+                m_savedOnTimerRunning = value == "Running";
+        });
+
+    // Resumes on the first tick, as the settings and connections are not known yet
+    m_resumeOnTimer = m_savedOnTimerRunning;
+}
+
+void LightFilter::SaveStateWhenSettled() noexcept
+{
+    const bool onTimerRunning = m_onTimeLeftIn100Ms > 0;
+    if (!m_stateStore || onTimerRunning == m_savedOnTimerRunning)
+    {
+        m_unsavedForIn100Ms = 0;
+        return;
+    }
+
+    if (++m_unsavedForIn100Ms < SaveDelayIn100Ms)
+        return;
+
+    m_unsavedForIn100Ms = 0;
+    m_savedOnTimerRunning = onTimerRunning;
+
+    // Not the time that is left: that would have to be saved all the time
+    m_stateStore->SaveState(GetId(),
+        [&](IniWriter& iniWriter)
+        {
+            iniWriter.WriteKeyValue("OnTimer", onTimerRunning ? "Running" : "Stopped");
+        });
 }

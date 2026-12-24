@@ -3,6 +3,7 @@
 #include <IPinObserver.h>
 
 #include "Filter.h"
+#include "IFilterStateStore.h"
 
 #include <cstdint>
 #include <memory>
@@ -15,7 +16,10 @@ public:
     static constexpr int MaximumDimPercentage = 100;
     static constexpr int DimStepPercentage = 2;
 
-    DimmerFilter(std::string_view id = {}) noexcept;
+    // A state is saved once it has not changed for this long, so dimming saves the final brightness and not every step
+    static constexpr uint8_t SaveDelayIn100Ms = 5 * 10;
+
+    DimmerFilter(std::string_view id = {}, IFilterStateStore* stateStore = nullptr) noexcept;
 
     uint8_t GetLastOnPercentage() noexcept;
     void SetState(DimmerControlValue state) noexcept;
@@ -29,6 +33,14 @@ public:
 private:
     enum class DimmingDirection { Up, Down };
 
+    struct State
+    {
+        uint8_t LastOnPercentage = MaximumDimPercentage;
+        bool OnTimerRunning = false;
+
+        bool operator==(const State&) const noexcept = default;
+    };
+
     static constexpr uint8_t LongPressThresholdInHundredMs = 3;
 
     const std::shared_ptr<Pin>& ToggleInputPin() const noexcept { return m_inputPins[0]; }
@@ -37,18 +49,28 @@ private:
     const std::shared_ptr<Pin>& ControlOutputPin() const noexcept { return m_outputPins[0]; }
     const std::shared_ptr<Pin>& FeedbackOutputPin() const noexcept { return m_outputPins[1]; }
 
-    uint8_t m_lastOnPercentage = 100;
+    IFilterStateStore* const m_stateStore;
+    uint8_t m_lastOnPercentage = MaximumDimPercentage;
     bool m_isPressed = false;
     bool m_isLongPress = false;
     uint8_t m_pressDurationInHundredMs = 0;
     DimmingDirection m_dimmingDirection = DimmingDirection::Down;
     uint32_t m_onTimeLeftIn100Ms = 0; // 0 when the timer is not running
+    bool m_resumeOnTimer = false;
+    State m_savedState;
+    State m_previousState;
+    uint8_t m_unchangedForIn100Ms = 0;
 
     void Every100Ms() noexcept override;
     void OnPinStateChanged(const Pin& pin) noexcept override;
 
     void OnPulseOnOnInput() noexcept;
+    void SwitchOnWithTimer() noexcept;
     void CountDownOnTimer() noexcept;
+    void ResumeOnTimer() noexcept;
+    void LoadState() noexcept;
+    void SaveStateWhenSettled() noexcept;
+    void HandleLongPress() noexcept;
     void SetOutputs(DimmerControlValue state) noexcept;
     void OnButtonPressed() noexcept;
     void OnButtonReleased() noexcept;

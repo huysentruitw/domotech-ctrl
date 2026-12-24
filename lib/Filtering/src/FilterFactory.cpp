@@ -13,9 +13,9 @@ std::unique_ptr<Filter> FilterFactory::TryCreateFilter(FilterType type, std::str
 {
     switch (type)
     {
-        case FilterType::Switch: return std::make_unique<SwitchFilter>(id);
-        case FilterType::Light: return std::make_unique<LightFilter>(id);
-        case FilterType::Dimmer: return std::make_unique<DimmerFilter>(id);
+        case FilterType::Switch: return std::make_unique<SwitchFilter>(id, stateStore);
+        case FilterType::Light: return std::make_unique<LightFilter>(id, stateStore);
+        case FilterType::Dimmer: return std::make_unique<DimmerFilter>(id, stateStore);
         case FilterType::Shutter: return std::make_unique<ShutterFilter>(id);
         case FilterType::Climate: return std::make_unique<ClimateFilter>(id, stateStore);
         case FilterType::DigitalPassthrough: return std::make_unique<DigitalPassthroughFilter>(id);

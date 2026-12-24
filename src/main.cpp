@@ -15,6 +15,7 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_rom_sys.h"
+#include "esp_task_wdt.h"
 #include "nvs_flash.h"
 
 #define POSIX_TIMEZONE "CET-1CEST,M3.5.0/2,M10.5.0/3" // Belgium
@@ -40,8 +41,13 @@ void ProcessTask(void *arg)
     const TickType_t tickPeriod = pdMS_TO_TICKS(100);
     TickType_t lastTick = xTaskGetTickCount();
 
+    // Restarts the controller when this loop hangs (see sdkconfig.defaults)
+    ESP_ERROR_CHECK(esp_task_wdt_add(NULL));
+
     while (true)
     {
+        esp_task_wdt_reset();
+
         manager.ProcessNext();
 
         while (xTaskGetTickCount() - lastTick >= tickPeriod)

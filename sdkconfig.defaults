@@ -28,6 +28,11 @@ CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
 CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF=y
 
+# Restart when the control loop (ProcessTask) hangs. It waits while the bus is scanned for modules: normally about
+# 8 seconds, and almost 30 when every address starts an answer without finishing it, so the timeout has to be longer
+CONFIG_ESP_TASK_WDT_PANIC=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=30
+
 CONFIG_COMPILER_OPTIMIZATION_SIZE=y
 CONFIG_LIBC_NEWLIB=y
 CONFIG_COMPILER_DISABLE_DEFAULT_ERRORS=y

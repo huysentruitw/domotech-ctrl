@@ -1,5 +1,6 @@
 #include <unity.h>
 #include <Filters/ClimateFilter.h>
+#include <Filters/LightFilter.h>
 #include <Manager.h>
 
 #include "../../Mocks/MockStorage.h"
@@ -477,6 +478,47 @@ void Start_RestoresTheClimateState()
     TEST_ASSERT_EQUAL(ClimateMode::Off, RegisteredClimate(room.Id)->GetMode());
 }
 
+std::shared_ptr<LightFilter> RegisteredLight(std::string_view id)
+{
+    return std::static_pointer_cast<LightFilter>(RegisteredFilter(id));
+}
+
+void RunningTimer_SurvivesAnUpdateAndARestart()
+{
+    // Arrange: a light without feedback, with its timer running
+    constexpr char Connections[] = "I2=A3:O2,O0=A5:I2";
+    const auto isOn = [](std::string_view id) -> bool
+    {
+        return RegisteredLight(id)->GetControlOutputPin().lock()->GetStateAs<DigitalValue>();
+    };
+    const auto hall = manager->CreateFilter("Hall", "Light", Connections, "OnDuration:60");
+    TEST_ASSERT_EQUAL(CreateFilterStatus::NoError, hall.Status);
+    RegisteredLight(hall.Id)->GetOnInputPin().lock()->SetState(DigitalValue(true));
+    RegisteredLight(hall.Id)->GetOnInputPin().lock()->SetState(DigitalValue(false));
+    for (auto i = 0; i < LightFilter::SaveDelayIn100Ms; i++)
+        manager->Every100Ms();
+    TEST_ASSERT_TRUE(StateExists(hall.Id));
+
+    // Act & Assert: the replacement continues
+    TEST_ASSERT_EQUAL(UpdateFilterStatus::NoError, manager->UpdateFilter(hall.Id, "Corridor", "", Connections).Status);
+    manager->Every100Ms();
+    TEST_ASSERT_TRUE(isOn(hall.Id));
+
+    // Act & Assert: so does the filter after a restart, until the time is over
+    manager.reset();
+    Manager restarted(*storage, *bridge);
+    restarted.Start();
+    restarted.Every100Ms();
+    TEST_ASSERT_TRUE(isOn(hall.Id));
+    for (auto i = 0; i < 600; i++)
+        restarted.Every100Ms();
+    TEST_ASSERT_FALSE(isOn(hall.Id));
+
+    // Act & Assert: nothing stays behind
+    TEST_ASSERT_EQUAL(RemoveFilterStatus::NoError, restarted.RemoveFilter(hall.Id));
+    TEST_ASSERT_FALSE(StateExists(hall.Id));
+}
+
 void Start_ClimateFilterBeforeOthers_RestoresItsState()
 {
     // Arrange
@@ -539,6 +581,7 @@ int main(int argc, char** argv)
     UNITY_BEGIN();
 
     RUN_TEST(Start_RestoresTheClimateState);
+    RUN_TEST(RunningTimer_SurvivesAnUpdateAndARestart);
     RUN_TEST(Start_ClimateFilterBeforeOthers_RestoresItsState);
     RUN_TEST(UpdateFilter_KeepsTheClimateState);
     RUN_TEST(RemoveFilter_RemovesTheClimateState);

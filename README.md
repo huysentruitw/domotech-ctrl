@@ -189,6 +189,7 @@ Device settings are persisted in NVS (Non-Volatile Storage) and on the device's 
 - A hash of the API password, once one is set
 - Module configurations (addresses, types, pins)
 - Filter definitions and connections
+- What a filter has to remember: the last brightness of a dimmer, a timer that is running, and the mode and preset of a climate filter
 - Bus parameters
 
 After initial setup, the device will automatically connect to the configured WiFi network and Home Assistant MQTT broker on startup.

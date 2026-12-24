@@ -7,7 +7,9 @@ LightFilter::LightFilter(std::string_view id) noexcept
 {
     m_inputPins = {
         PinFactory::CreateInputPin<DigitalValue>("Toggle", this),
-        PinFactory::CreateInputPin<DigitalValue>("Feedback", this)
+        PinFactory::CreateInputPin<DigitalValue>("Feedback", this),
+        PinFactory::CreateInputPin<DigitalValue>("On", this),
+        PinFactory::CreateInputPin<DigitalValue>("Off", this)
     };
 
     m_outputPins = {
@@ -40,5 +42,15 @@ void LightFilter::OnPinStateChanged(const Pin& pin) noexcept
         const auto state = pin.GetStateAs<DigitalValue>();
         FeedbackOutputPin()->SetState(state);
         ControlOutputPin()->SetState(state);
+    }
+    else if (pin == OnInputPin())
+    {
+        if (pin.GetStateAs<DigitalValue>() == DigitalValue(true))
+            SetState(DigitalValue(true));
+    }
+    else if (pin == OffInputPin())
+    {
+        if (pin.GetStateAs<DigitalValue>() == DigitalValue(true))
+            SetState(DigitalValue(false));
     }
 }

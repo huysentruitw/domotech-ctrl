@@ -48,6 +48,7 @@ export function settingLabel(name: string): string {
 export function settingHint(name: string): string {
   switch (name) {
     case 'OnDuration': return 'Switches off this long after the last pulse on On. 0 leaves it on.';
+    case 'OnLevel': return 'Brightness after a pulse on On. 0 uses the last level set by hand.';
     default: return '';
   }
 }
@@ -55,6 +56,7 @@ export function settingHint(name: string): string {
 export function unitLabel(unit: string): string {
   switch (unit) {
     case 'Celsius': return '°C';
+    case 'Percent': return '%';
     case 'Seconds': return 's';
     default: return unit;
   }

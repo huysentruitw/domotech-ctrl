@@ -48,6 +48,8 @@ export function settingLabel(name: string): string {
 export function settingHint(name: string): string {
   switch (name) {
     case 'OnDuration': return 'Switches off this long after the last pulse on On. 0 leaves it on.';
+    case 'OpenTime': return 'Time to open all the way. 0 when not known: the motor then gets power for 2 minutes.';
+    case 'CloseTime': return 'Time to close all the way. With both times set, Home Assistant can also set a position.';
     case 'OnLevel': return 'Brightness after a pulse on On. 0 uses the last level set by hand.';
     default: return '';
   }

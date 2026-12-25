@@ -80,8 +80,11 @@ bool ClimateDevice::BuildStateMessages(StateMessageList& list) const noexcept
         && add("temp", "%.1f", filter->GetTargetTemperature())
         && add("action", "%s", action);
 
+    // Home Assistant keeps showing the last temperature until it gets "None"
     if (const auto current = filter->GetCurrentTemperature())
         added = added && add("temp/current", "%.1f", *current);
+    else
+        added = added && add("temp/current", "%s", "None");
 
     return added;
 }

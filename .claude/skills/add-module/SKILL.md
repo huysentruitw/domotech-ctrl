@@ -33,4 +33,6 @@ Start from `TeleruptorModule` for a module with outputs and feedback, or `InputM
   `RespondedWithTypeAndData` is false. Force it until the first full answer, to learn the state after a start.
 - Send commands from `OnPinStateChanged` through `UpdateOutput(pin)` and override `SendOutput`. Return whether the module
   confirmed the command: if not, it is sent again after the next successful poll. A module can have at most 16 input pins.
+- When a module stops answering, its pins keep their last value. Override `OnStoppedAnswering` when acting on an old value
+  does harm, as `PushButtonTemperatureModule` does for its temperature, and force the next exchange to learn it again.
 - The bus is slow (9600 baud, 16 ms timeout) and every module shares it. Keep the number of exchanges per poll low.

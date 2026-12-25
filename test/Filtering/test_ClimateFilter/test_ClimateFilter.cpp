@@ -233,6 +233,40 @@ void ClimateFilter_SensorDisconnected_ClosesTheValve()
     TEST_ASSERT_FALSE(room.ValveOpen());
 }
 
+void ClimateFilter_TemperatureBecomesUnknown_ClosesTheValveUntilTheNextReading()
+{
+    // Arrange
+    Room room;
+    room.ConnectSensor(18.0f);
+    TEST_ASSERT_TRUE(room.ValveOpen());
+    room.WaitForSwitchInterval();
+
+    // Act & Assert
+    room.sensor->SetState(TemperatureValue());
+    TEST_ASSERT_FALSE(room.filter->GetCurrentTemperature().has_value());
+    TEST_ASSERT_FALSE(room.ValveOpen());
+
+    room.WaitForSwitchInterval();
+    TEST_ASSERT_FALSE(room.ValveOpen());
+
+    room.Measure(18.0f);
+    TEST_ASSERT_TRUE(room.ValveOpen());
+}
+
+void ClimateFilter_FirstReadingOfZeroDegrees_OpensTheValve()
+{
+    // Arrange
+    Room room;
+    Pin::Connect(room.filter->GetPin(PinDirection::Input, 0), room.sensor);
+    TEST_ASSERT_FALSE(room.ValveOpen());
+
+    // Act
+    room.Measure(0.0f);
+
+    // Assert
+    TEST_ASSERT_TRUE(room.ValveOpen());
+}
+
 void ClimateFilter_Settings_SetThePresetTemperatures()
 {
     // Arrange
@@ -339,6 +373,8 @@ int main()
     RUN_TEST(ClimateFilter_TargetOverride_LastsUntilTheNextPreset);
     RUN_TEST(ClimateFilter_TargetOverride_IsRoundedAndClamped);
     RUN_TEST(ClimateFilter_SensorDisconnected_ClosesTheValve);
+    RUN_TEST(ClimateFilter_TemperatureBecomesUnknown_ClosesTheValveUntilTheNextReading);
+    RUN_TEST(ClimateFilter_FirstReadingOfZeroDegrees_OpensTheValve);
     RUN_TEST(ClimateFilter_Settings_SetThePresetTemperatures);
     RUN_TEST(ClimateFilter_Settings_InvalidValues_ChangeNothing);
     RUN_TEST(ClimateFilter_Settings_EmptyKeepsTheCurrentValues);

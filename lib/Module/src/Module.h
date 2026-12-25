@@ -43,6 +43,9 @@ protected:
     // Returns whether the module confirmed the command; for modules with outputs to override
     virtual bool SendOutput(uint8_t index, const Pin& pin) const noexcept { return true; }
 
+    // Called when the module stops answering; for modules with values that must not be trusted from then on
+    virtual void OnStoppedAnswering() noexcept {}
+
 private:
     const Bus& m_bus;
     const uint8_t m_address;

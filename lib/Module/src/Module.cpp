@@ -26,7 +26,11 @@ void Module::Tick(uint16_t tick) noexcept
     }
     else
     {
+        const bool wasAnswering = IsAnswering();
         m_priority = (uint8_t)std::min<uint16_t>(m_priority << 1, LowestPriority);
+
+        if (wasAnswering && !IsAnswering())
+            OnStoppedAnswering();
     }
 }
 

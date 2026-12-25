@@ -2,8 +2,6 @@
 
 #include "WebServer.h"
 
-#include <HealthReporter.h>
-
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -26,7 +24,7 @@ namespace
         std::string_view firmwareVersion;
         Manager& manager;
         const Wifi& wifi;
-        const HomeAssistantBridge& homeAssistantBridge;
+        HomeAssistantBridge& homeAssistantBridge;
     };
 
     std::optional<int8_t> TryGetRssi(const Wifi& wifi) noexcept
@@ -46,7 +44,6 @@ namespace
     void Run(void* arg)
     {
         const std::unique_ptr<Context> context(static_cast<Context*>(arg));
-        HealthReporter reporter(context->homeAssistantBridge.GetMqttClient());
 
         ControllerHealth health = {};
         health.FirmwareVersion = context->firmwareVersion;
@@ -61,18 +58,14 @@ namespace
                 health.StartedAt = TryGetStartTime();
 
             health.SilentModules = context->manager.DescribeModulesNotAnswering();
-
-            if (context->homeAssistantBridge.GetMqttStatus().GetState() == MqttState::Connected)
-                reporter.PublishChanges(health, context->manager.GetFilterAvailability());
-            else
-                reporter.PublishEverythingNextTime();
+            context->homeAssistantBridge.ReportHealth(health, context->manager.GetFilterAvailability());
 
             vTaskDelay(pdMS_TO_TICKS(SecondsBetweenReports * 1000));
         }
     }
 }
 
-void HealthTask::Start(std::string_view firmwareVersion, Manager& manager, const Wifi& wifi, const HomeAssistantBridge& homeAssistantBridge) noexcept
+void HealthTask::Start(std::string_view firmwareVersion, Manager& manager, const Wifi& wifi, HomeAssistantBridge& homeAssistantBridge) noexcept
 {
     auto context = std::unique_ptr<Context>(new Context { firmwareVersion, manager, wifi, homeAssistantBridge });
     if (xTaskCreate(Run, TAG, 6144, context.get(), 1, nullptr) == pdPASS)

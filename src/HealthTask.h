@@ -11,5 +11,5 @@ class HealthTask final
 public:
     HealthTask() = delete;
 
-    static void Start(std::string_view firmwareVersion, Manager& manager, const Wifi& wifi, const HomeAssistantBridge& homeAssistantBridge) noexcept;
+    static void Start(std::string_view firmwareVersion, Manager& manager, const Wifi& wifi, HomeAssistantBridge& homeAssistantBridge) noexcept;
 };

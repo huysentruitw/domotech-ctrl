@@ -63,7 +63,7 @@ namespace
             health.SilentModules = context->manager.DescribeModulesNotAnswering();
 
             if (context->homeAssistantBridge.GetMqttStatus().GetState() == MqttState::Connected)
-                reporter.PublishChanges(health);
+                reporter.PublishChanges(health, context->manager.GetFilterAvailability());
             else
                 reporter.PublishEverythingNextTime();
 

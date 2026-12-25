@@ -227,6 +227,9 @@ Filters connect module pins together and expose them to Home Assistant:
 
 ## Health in Home Assistant
 
+When a module stops answering on the bus, the entities whose light, motor or valve it switches, or whose value it measures,
+become unavailable until it answers again.
+
 The controller itself is the device **Domotech Controller** in Home Assistant, with these sensors:
 
 | Sensor | Shows |

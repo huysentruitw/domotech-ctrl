@@ -1,8 +1,29 @@
 #include <unity.h>
 #include <memory>
 
+#include <Filters/ClimateFilter.h>
 #include <Modules/PushButtonTemperatureModule.h>
 #include "../../Mocks/MockBus.h"
+
+namespace
+{
+    constexpr uint8_t NumberOfButtons = 6;
+    constexpr ScanResponse NoButtonsPressed = { .Success = true, .RespondedWithTypeAndData = true, .Data = 0 };
+    constexpr ScanResponse NothingChanged = { .Success = true };
+    constexpr ScanResponse NoAnswer = { .Success = false };
+
+    constexpr ScanResponse Measured(uint16_t halfDegrees)
+    {
+        return { .Success = true, .RespondedWithTypeAndData = true, .Data = halfDegrees };
+    }
+
+    // Every exchange fails, as the mock has no responses queued
+    void StopAnswering(Module& module)
+    {
+        for (uint16_t tick = 0; tick < 1024; tick++)
+            module.Tick(tick);
+    }
+}
 
 void setUp(void)
 {
@@ -207,6 +228,95 @@ void PushButtonTemperatureModule_Process_TemperatureRequested()
     TEST_ASSERT_EQUAL((float)TemperatureValue(5.0f), (float)tempPin->GetStateAs<TemperatureValue>());
 }
 
+void PushButtonTemperatureModule_StopsAnswering_ClosesTheValveOfAThermostat()
+{
+    // Arrange
+    MockBus bus;
+    PushButtonTemperatureModule module(bus, 0x20, NumberOfButtons);
+    ClimateFilter thermostat;
+    Pin::Connect(thermostat.GetPin(PinDirection::Input, 0), module.GetPin(PinDirection::Output, NumberOfButtons));
+
+    bus.QueueResponse(NoButtonsPressed);
+    bus.QueueResponse(Measured(36)); // 18 degrees
+    module.Process();
+    TEST_ASSERT_TRUE(thermostat.IsHeating());
+
+    // Act
+    StopAnswering(module);
+    for (int i = 0; i < ClimateFilter::MinimumSwitchIntervalIn100Ms; i++)
+        thermostat.Every100Ms();
+
+    // Assert
+    TEST_ASSERT_FALSE(thermostat.IsHeating());
+    TEST_ASSERT_FALSE(thermostat.GetCurrentTemperature().has_value());
+}
+
+void PushButtonTemperatureModule_AnswersAgain_ReportsAnUnchangedTemperature()
+{
+    // Arrange
+    MockBus bus;
+    PushButtonTemperatureModule module(bus, 0x20, NumberOfButtons);
+    const auto temperaturePin = module.GetPin(PinDirection::Output, NumberOfButtons).lock();
+
+    bus.QueueResponse(NoButtonsPressed);
+    bus.QueueResponse(Measured(36));
+    module.Process();
+    StopAnswering(module);
+    TEST_ASSERT_FALSE(temperaturePin->GetStateAs<TemperatureValue>().IsKnown());
+
+    // Act
+    bus.QueueResponse(NoButtonsPressed);
+    bus.QueueResponse(Measured(36));
+    module.Process();
+
+    // Assert
+    TEST_ASSERT_TRUE(bus.LastForceDataExchange);
+    TEST_ASSERT_TRUE(temperaturePin->GetStateAs<TemperatureValue>().IsKnown());
+    TEST_ASSERT_EQUAL_FLOAT(18.0f, (float)temperaturePin->GetStateAs<TemperatureValue>());
+}
+
+void PushButtonTemperatureModule_FirstTemperatureRequestFails_AsksAgain()
+{
+    // Arrange
+    MockBus bus;
+    PushButtonTemperatureModule module(bus, 0x20, NumberOfButtons);
+    const auto temperaturePin = module.GetPin(PinDirection::Output, NumberOfButtons).lock();
+
+    bus.QueueResponse(NoButtonsPressed);
+    bus.QueueResponse(NoAnswer);
+    module.Process();
+    TEST_ASSERT_FALSE(temperaturePin->GetStateAs<TemperatureValue>().IsKnown());
+
+    // Act
+    bus.QueueResponse(NoButtonsPressed);
+    bus.QueueResponse(Measured(36));
+    module.Process();
+
+    // Assert
+    TEST_ASSERT_EQUAL_FLOAT(18.0f, (float)temperaturePin->GetStateAs<TemperatureValue>());
+}
+
+void PushButtonTemperatureModule_MissesASinglePoll_KeepsTheTemperature()
+{
+    // Arrange
+    MockBus bus;
+    PushButtonTemperatureModule module(bus, 0x20, NumberOfButtons);
+    const auto temperaturePin = module.GetPin(PinDirection::Output, NumberOfButtons).lock();
+
+    bus.QueueResponse(NoButtonsPressed);
+    bus.QueueResponse(Measured(36));
+    bus.QueueResponse(NoAnswer);
+    bus.QueueResponse(NothingChanged);
+
+    // Act
+    for (uint16_t tick = 0; !bus.ResponseQueue.empty(); tick++)
+        module.Tick(tick);
+
+    // Assert
+    TEST_ASSERT_TRUE(module.IsAnswering());
+    TEST_ASSERT_TRUE(temperaturePin->GetStateAs<TemperatureValue>().IsKnown());
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -217,6 +327,10 @@ int main()
     RUN_TEST(PushButtonTemperatureModule_Process_ButtonsReleased);
     RUN_TEST(PushButtonTemperatureModule_Process_FailedPoll);
     RUN_TEST(PushButtonTemperatureModule_Process_TemperatureRequested);
-    
+    RUN_TEST(PushButtonTemperatureModule_StopsAnswering_ClosesTheValveOfAThermostat);
+    RUN_TEST(PushButtonTemperatureModule_AnswersAgain_ReportsAnUnchangedTemperature);
+    RUN_TEST(PushButtonTemperatureModule_FirstTemperatureRequestFails_AsksAgain);
+    RUN_TEST(PushButtonTemperatureModule_MissesASinglePoll_KeepsTheTemperature);
+
     return UNITY_END();
 }

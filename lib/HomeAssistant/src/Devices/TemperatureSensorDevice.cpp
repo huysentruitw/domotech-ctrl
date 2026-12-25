@@ -46,15 +46,16 @@ bool TemperatureSensorDevice::BuildStateMessages(StateMessageList& list) const n
     if (!filter)
         return false;
 
-    const auto temperature = filter->GetTemperature();
-    if (!temperature)
-        return false;
-
     std::string_view id = GetId();
 
     StateMessage message{};
     snprintf(message.Topic, sizeof(message.Topic), "domo/dev/%.*s/state", (int)id.length(), id.data());
-    snprintf(message.Payload, sizeof(message.Payload), "%.1f", *temperature);
+
+    if (const auto temperature = filter->GetTemperature())
+        snprintf(message.Payload, sizeof(message.Payload), "%.1f", *temperature);
+    else
+        snprintf(message.Payload, sizeof(message.Payload), "None");
+
     message.Retain = true;
     return list.Add(message);
 }

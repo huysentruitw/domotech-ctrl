@@ -44,12 +44,16 @@ ProcessResponse PushButtonTemperatureModule::Process() noexcept
         if (!m_stateInSync || (!m_hasPressedButtons && !forceDataExchange))
         {
             // Request temperature when no buttons are pressed and exchange was initiated by module
-            auto temperature = TryRequestTemperature();
+            auto temperature = TryRequestTemperature(!m_stateInSync);
             if (temperature != std::nullopt)
+            {
                 TemperaturePin()->SetState(temperature.value());
+
+                // Only in sync with a reading: the module reports a temperature by itself only when it changes
+                m_stateInSync = true;
+            }
         }
 
-        m_stateInSync = true;
         return { .Success = true, .BoostPriority = m_hasPressedButtons };
     }
 
@@ -63,9 +67,15 @@ ProcessResponse PushButtonTemperatureModule::Process() noexcept
     return { .Success = true };
 }
 
-std::optional<TemperatureValue> PushButtonTemperatureModule::TryRequestTemperature() noexcept
+void PushButtonTemperatureModule::OnStoppedAnswering() noexcept
 {
-    auto response = Exchange(0x1000, false); // CMD0 - Request status (HSB set to indicate temperature status)
+    m_stateInSync = false;
+    TemperaturePin()->SetState(TemperatureValue());
+}
+
+std::optional<TemperatureValue> PushButtonTemperatureModule::TryRequestTemperature(const bool forceDataExchange) noexcept
+{
+    auto response = Exchange(0x1000, forceDataExchange); // CMD0 - Request status (HSB set to indicate temperature status)
     if (!response.Success || !response.RespondedWithTypeAndData)
         return std::nullopt;
 

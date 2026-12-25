@@ -23,9 +23,9 @@ std::weak_ptr<Pin> TemperatureSensorFilter::GetStateChangedPin() const noexcept
 
 void TemperatureSensorFilter::OnPinStateChanged(const Pin& pin) noexcept
 {
-    // Only a change is a reading: a module that hasn't read its sensor yet still holds the default 0.0
-    m_temperature = pin.IsConnected()
-        ? std::optional<float>(static_cast<float>(pin.GetStateAs<TemperatureValue>()))
+    const auto temperature = pin.GetStateAs<TemperatureValue>();
+    m_temperature = temperature.IsKnown()
+        ? std::optional<float>(static_cast<float>(temperature))
         : std::nullopt;
 
     m_stateChangedPin->SetState(DigitalValue(!m_stateChangedPin->GetStateAs<DigitalValue>()));

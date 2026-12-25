@@ -82,6 +82,8 @@ bool ClimateDevice::BuildStateMessages(StateMessageList& list) const noexcept
 
     if (const auto current = filter->GetCurrentTemperature())
         added = added && add("temp/current", "%.1f", *current);
+    else
+        added = added && add("temp/current", "%s", "None");
 
     return added;
 }

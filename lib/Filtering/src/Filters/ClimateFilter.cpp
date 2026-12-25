@@ -123,8 +123,9 @@ void ClimateFilter::OnPinStateChanged(const Pin& pin) noexcept
 {
     if (pin == TemperatureInputPin())
     {
-        m_currentTemperature = pin.IsConnected()
-            ? std::optional<float>(static_cast<float>(pin.GetStateAs<TemperatureValue>()))
+        const auto temperature = pin.GetStateAs<TemperatureValue>();
+        m_currentTemperature = temperature.IsKnown()
+            ? std::optional<float>(static_cast<float>(temperature))
             : std::nullopt;
 
         NotifyStateChanged();

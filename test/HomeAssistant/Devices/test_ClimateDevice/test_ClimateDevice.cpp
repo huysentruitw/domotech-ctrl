@@ -98,7 +98,8 @@ void ClimateDevice_BuildStateMessages_DescribesTheThermostat()
     TEST_ASSERT_TRUE(device.BuildStateMessages(list));
 
     // Assert
-    TEST_ASSERT_EQUAL(4, list.Count());
+    TEST_ASSERT_EQUAL(5, list.Count());
+    TEST_ASSERT_EQUAL_STRING("None", FindState(list, "domo/dev/room/temp/current").c_str());
     TEST_ASSERT_EQUAL_STRING("heat", FindState(list, "domo/dev/room/mode").c_str());
     TEST_ASSERT_EQUAL_STRING("day", FindState(list, "domo/dev/room/preset").c_str());
     TEST_ASSERT_EQUAL_STRING("21.0", FindState(list, "domo/dev/room/temp").c_str());

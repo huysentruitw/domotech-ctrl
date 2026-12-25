@@ -16,6 +16,9 @@ public:
 
     ProcessResponse Process() noexcept override;
 
+protected:
+    void OnStoppedAnswering() noexcept override;
+
 private:
     const uint8_t m_numberOfButtons;
     bool m_stateInSync = false;
@@ -23,6 +26,6 @@ private:
 
     const std::shared_ptr<Pin>& TemperaturePin() const noexcept { return m_outputPins[m_numberOfButtons]; }
 
-    std::optional<TemperatureValue> TryRequestTemperature() noexcept;
+    std::optional<TemperatureValue> TryRequestTemperature(bool forceDataExchange) noexcept;
     DigitalValue MapButtonState(const uint8_t buttonIndex, const uint16_t data) const noexcept;
 };

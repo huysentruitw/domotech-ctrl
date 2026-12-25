@@ -78,7 +78,7 @@ void TemperatureSensorDevice_BuildDiscoveryPayload_TooSmallBuffer_Fails()
     TEST_ASSERT_FALSE(device.BuildDiscoveryPayload(buffer, sizeof(buffer)));
 }
 
-void TemperatureSensorDevice_BuildStateMessages_NoReading_PublishesNothing()
+void TemperatureSensorDevice_BuildStateMessages_NoReading_PublishesNone()
 {
     // Arrange
     auto filter = std::make_shared<TemperatureSensorFilter>("test");
@@ -90,11 +90,12 @@ void TemperatureSensorDevice_BuildStateMessages_NoReading_PublishesNothing()
     bool result = device.BuildStateMessages(list);
 
     // Assert
-    TEST_ASSERT_FALSE(result);
-    TEST_ASSERT_EQUAL(0, list.Count());
+    TEST_ASSERT_TRUE(result);
+    TEST_ASSERT_EQUAL(1, list.Count());
+    TEST_ASSERT_EQUAL_STRING("None", list[0].Payload);
 }
 
-void TemperatureSensorDevice_BuildStateMessages_ModuleNotReadYet_PublishesNothing()
+void TemperatureSensorDevice_BuildStateMessages_ModuleNotReadYet_PublishesNone()
 {
     // Arrange
     auto filter = std::make_shared<TemperatureSensorFilter>("test");
@@ -108,8 +109,9 @@ void TemperatureSensorDevice_BuildStateMessages_ModuleNotReadYet_PublishesNothin
     bool result = device.BuildStateMessages(list);
 
     // Assert
-    TEST_ASSERT_FALSE(result);
-    TEST_ASSERT_EQUAL(0, list.Count());
+    TEST_ASSERT_TRUE(result);
+    TEST_ASSERT_EQUAL(1, list.Count());
+    TEST_ASSERT_EQUAL_STRING("None", list[0].Payload);
 }
 
 void TemperatureSensorDevice_BuildStateMessages_PublishesTheTemperature()
@@ -175,8 +177,8 @@ int main(void)
     RUN_TEST(TemperatureSensorDevice_BuildDiscoveryTopic_ReturnsValidTopic);
     RUN_TEST(TemperatureSensorDevice_BuildDiscoveryPayload_DescribesATemperatureMeasurement);
     RUN_TEST(TemperatureSensorDevice_BuildDiscoveryPayload_TooSmallBuffer_Fails);
-    RUN_TEST(TemperatureSensorDevice_BuildStateMessages_NoReading_PublishesNothing);
-    RUN_TEST(TemperatureSensorDevice_BuildStateMessages_ModuleNotReadYet_PublishesNothing);
+    RUN_TEST(TemperatureSensorDevice_BuildStateMessages_NoReading_PublishesNone);
+    RUN_TEST(TemperatureSensorDevice_BuildStateMessages_ModuleNotReadYet_PublishesNone);
     RUN_TEST(TemperatureSensorDevice_BuildStateMessages_PublishesTheTemperature);
     RUN_TEST(TemperatureSensorDevice_TemperatureChanges_QueuePublishState);
     RUN_TEST(TemperatureSensorDevice_ProcessCommand_IsIgnored);

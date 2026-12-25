@@ -101,6 +101,20 @@ void TemperatureSensorFilter_Disconnected_HasNoTemperature()
     TEST_ASSERT_FALSE(filter.GetTemperature().has_value());
 }
 
+void TemperatureSensorFilter_TemperatureBecomesUnknown_HasNoTemperature()
+{
+    // Arrange
+    TemperatureSensorFilter filter;
+    auto sensor = PinFactory::CreateOutputPin<TemperatureValue>(TemperatureValue(19.5f));
+    Pin::Connect(filter.GetPin(PinDirection::Input, 0), sensor);
+
+    // Act
+    sensor->SetState(TemperatureValue());
+
+    // Assert
+    TEST_ASSERT_FALSE(filter.GetTemperature().has_value());
+}
+
 void TemperatureSensorFilter_TemperatureChange_TogglesTheStateChangedPin()
 {
     // Arrange
@@ -127,6 +141,7 @@ int main()
     RUN_TEST(TemperatureSensorFilter_ConnectedBeforeFirstReading_HasNoTemperature);
     RUN_TEST(TemperatureSensorFilter_FirstReadingAfterConnecting_ReportsTheTemperature);
     RUN_TEST(TemperatureSensorFilter_Disconnected_HasNoTemperature);
+    RUN_TEST(TemperatureSensorFilter_TemperatureBecomesUnknown_HasNoTemperature);
     RUN_TEST(TemperatureSensorFilter_TemperatureChange_TogglesTheStateChangedPin);
 
     return UNITY_END();

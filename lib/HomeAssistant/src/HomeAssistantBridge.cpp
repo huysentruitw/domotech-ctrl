@@ -31,6 +31,7 @@ void HomeAssistantBridge::Init(const char* uri, const char* username, const char
     m_eventBus = std::make_shared<EventBus>();
     m_mqttClient = std::make_shared<MqttClient>(uri, username, password, *m_eventBus, m_mqttStatus);
     m_processor = std::make_shared<Processor>(*m_mqttClient, *m_eventBus, graph);
+    m_healthReporter = std::make_unique<HealthReporter>(*m_mqttClient);
 
     m_eventBus->Start(m_processor);
 }
@@ -38,6 +39,14 @@ void HomeAssistantBridge::Init(const char* uri, const char* username, const char
 void HomeAssistantBridge::Connect() noexcept
 {
     m_mqttClient->Connect();
+}
+
+void HomeAssistantBridge::ReportHealth(const ControllerHealth& health) noexcept
+{
+    if (m_mqttStatus.GetState() == MqttState::Connected)
+        m_healthReporter->PublishChanges(health);
+    else
+        m_healthReporter->PublishEverythingNextTime();
 }
 
 bool HomeAssistantBridge::RegisterAsDevice(std::weak_ptr<Filter> filter) noexcept

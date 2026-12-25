@@ -23,7 +23,8 @@ bool BinarySensorDevice::BuildDiscoveryPayload(char* buffer, size_t bufferLength
         "\"unique_id\": \"%.*s\","
         "\"name\": null,"
         "\"device\": %.*s,"
-        "\"availability_topic\": \"%s\","
+        "\"availability\": [{\"topic\": \"%s\"},{\"topic\": \"domo/dev/%.*s/availability\"}],"
+        "\"availability_mode\": \"all\","
         "\"state_topic\": \"domo/dev/%.*s/state\","
         "\"payload_on\": \"ON\","
         "\"payload_off\": \"OFF\","
@@ -32,7 +33,7 @@ bool BinarySensorDevice::BuildDiscoveryPayload(char* buffer, size_t bufferLength
         "}",
         (int)id.length(), id.data(),
         (int)device.length(), device.data(),
-        Availability::Topic,
+        Availability::Topic, (int)id.length(), id.data(),
         (int)id.length(), id.data());
 
     return required >= 0 && static_cast<size_t>(required) < bufferLength;        

@@ -23,7 +23,8 @@ bool DimmableLightDevice::BuildDiscoveryPayload(char* buffer, size_t bufferLengt
         "\"unique_id\": \"%.*s\","
         "\"name\": null,"
         "\"device\": %.*s,"
-        "\"availability_topic\": \"%s\","
+        "\"availability\": [{\"topic\": \"%s\"},{\"topic\": \"domo/dev/%.*s/availability\"}],"
+        "\"availability_mode\": \"all\","
         "\"state_topic\": \"domo/dev/%.*s/state\","
         "\"command_topic\": \"domo/dev/%.*s/switch\","
         "\"brightness_scale\": 100,"
@@ -36,7 +37,7 @@ bool DimmableLightDevice::BuildDiscoveryPayload(char* buffer, size_t bufferLengt
         "}",
         (int)id.length(), id.data(),
         (int)device.length(), device.data(),
-        Availability::Topic,
+        Availability::Topic, (int)id.length(), id.data(),
         (int)id.length(), id.data(),
         (int)id.length(), id.data(),
         (int)id.length(), id.data(),

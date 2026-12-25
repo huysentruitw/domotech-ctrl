@@ -17,13 +17,13 @@ struct ControllerHealth
     std::string LastRestart;
 };
 
-// Publishes the health of the controller to Home Assistant
+// Publishes the health of the controller, and which filters are available, to Home Assistant
 class HealthReporter final
 {
 public:
     explicit HealthReporter(const IMqttClient& mqttClient) noexcept;
 
-    void PublishChanges(const ControllerHealth& health) noexcept;
+    void PublishChanges(const ControllerHealth& health, const std::map<std::string, bool>& availabilityByFilterId) noexcept;
     void PublishEverythingNextTime() noexcept;
 
 private:
@@ -33,5 +33,5 @@ private:
     PayloadByTopic m_published;
     bool m_publishEverything = true;
 
-    static PayloadByTopic BuildMessages(const ControllerHealth& health) noexcept;
+    static PayloadByTopic BuildMessages(const ControllerHealth& health, const std::map<std::string, bool>& availabilityByFilterId) noexcept;
 };

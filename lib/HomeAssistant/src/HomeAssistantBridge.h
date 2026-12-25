@@ -10,7 +10,9 @@
 #include <IBridge.h>
 #include <IGraphAccess.h>
 
+#include <map>
 #include <memory>
+#include <string>
 
 class HomeAssistantBridge final : public IBridge
 {
@@ -21,7 +23,7 @@ public:
     bool RegisterAsDevice(std::weak_ptr<Filter> filter) noexcept override;
     bool UnregisterAsDevice(std::weak_ptr<Filter> filter) noexcept override;
 
-    void ReportHealth(const ControllerHealth& health) noexcept;
+    void ReportHealth(const ControllerHealth& health, const std::map<std::string, bool>& availabilityByFilterId) noexcept;
 
     // The connection to the MQTT broker; "not started" before Connect
     const MqttStatus& GetMqttStatus() const noexcept { return m_mqttStatus; }

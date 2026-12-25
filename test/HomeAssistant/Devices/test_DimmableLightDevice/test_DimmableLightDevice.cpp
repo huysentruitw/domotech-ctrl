@@ -4,6 +4,7 @@
 
 #include <Devices/DimmableLightDevice.h>
 #include <Filters/DimmerFilter.h>
+#include <PinFactory.h>
 #include "../../Mocks/MockEventBus.h"
 
 static MockEventBus mockEventBus;
@@ -150,6 +151,23 @@ void DimmableLightDevice_BuildDiscoveryPayload_DoesNotRetainCommands()
     TEST_ASSERT_NOT_NULL(strstr(buffer, "\"retain\": false"));
 }
 
+void DimmableLightDevice_IsAvailable_FollowsTheModuleItControls()
+{
+    // Arrange
+    auto filter = std::make_shared<DimmerFilter>("test");
+    auto eventBus = std::make_shared<MockEventBus>();
+    DimmableLightDevice device("my-dimmer", filter, eventBus);
+    auto dimmer = PinFactory::CreateInputPin<DimmerControlValue>();
+    Pin::Connect(dimmer, filter->GetControlOutputPin());
+    TEST_ASSERT_TRUE(device.IsAvailable());
+
+    // Act
+    dimmer->SetReachable(false);
+
+    // Assert
+    TEST_ASSERT_FALSE(device.IsAvailable());
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -162,6 +180,7 @@ int main(void)
     RUN_TEST(DimmableLightDevice_SubscribeToStateChanges_Succeeds);
     RUN_TEST(DimmableLightDevice_ProcessCommand_HandlesBrightnessCommand);
     RUN_TEST(DimmableLightDevice_BuildDiscoveryPayload_DoesNotRetainCommands);
+    RUN_TEST(DimmableLightDevice_IsAvailable_FollowsTheModuleItControls);
 
     return UNITY_END();
 }

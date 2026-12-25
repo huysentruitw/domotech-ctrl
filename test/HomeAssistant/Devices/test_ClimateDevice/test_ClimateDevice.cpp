@@ -59,7 +59,7 @@ void ClimateDevice_BuildDiscoveryPayload_HasPresetsAndFitsALongId()
     auto filter = std::make_shared<ClimateFilter>("test");
     auto eventBus = std::make_shared<MockEventBus>();
     ClimateDevice device("living_room_ground_floor_south", filter, eventBus);
-    char buffer[1024];
+    char buffer[IDevice::MaxDiscoveryPayloadSize];
 
     // Act
     bool result = device.BuildDiscoveryPayload(buffer, sizeof(buffer));
@@ -177,6 +177,41 @@ void ClimateDevice_StateChanges_QueuePublishState()
     TEST_ASSERT_EQUAL(BridgeEvent::Type::PublishState, eventBus->GetLastEvent().GetType());
 }
 
+void ClimateDevice_IsAvailable_FollowsTheModuleOfTheValve()
+{
+    // Arrange
+    auto filter = std::make_shared<ClimateFilter>("test");
+    auto eventBus = std::make_shared<MockEventBus>();
+    ClimateDevice device("room", filter, eventBus);
+    auto sensor = PinFactory::CreateOutputPin<TemperatureValue>();
+    auto valve = PinFactory::CreateInputPin<DigitalValue>();
+    Pin::Connect(filter->GetPin(PinDirection::Input, 0), sensor);
+    Pin::Connect(valve, filter->GetValveOutputPin());
+
+    // Act & Assert: without a temperature, the thermostat itself shows that it is unknown
+    sensor->SetReachable(false);
+    TEST_ASSERT_TRUE(device.IsAvailable());
+
+    valve->SetReachable(false);
+    TEST_ASSERT_FALSE(device.IsAvailable());
+}
+
+void ClimateDevice_BuildDiscoveryPayload_FitsTheLongestName()
+{
+    // Arrange
+    auto filter = std::make_shared<ClimateFilter>("living_room_ground_floor_south");
+    filter->SetName(std::string(64, '"')); // Escaped, so it takes twice the room
+    auto eventBus = std::make_shared<MockEventBus>();
+    ClimateDevice device("living_room_ground_floor_south", filter, eventBus);
+    char buffer[IDevice::MaxDiscoveryPayloadSize];
+
+    // Act
+    const bool result = device.BuildDiscoveryPayload(buffer, sizeof(buffer));
+
+    // Assert
+    TEST_ASSERT_TRUE(result);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -189,6 +224,8 @@ int main(void)
     RUN_TEST(ClimateDevice_BuildStateMessages_Off_HasNoPreset);
     RUN_TEST(ClimateDevice_ProcessCommand_ControlsTheFilter);
     RUN_TEST(ClimateDevice_StateChanges_QueuePublishState);
+    RUN_TEST(ClimateDevice_IsAvailable_FollowsTheModuleOfTheValve);
+    RUN_TEST(ClimateDevice_BuildDiscoveryPayload_FitsTheLongestName);
 
     return UNITY_END();
 }

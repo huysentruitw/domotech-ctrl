@@ -35,6 +35,11 @@ BridgeEvent BridgeEvent::PublishState(std::string_view deviceId) noexcept
     return Create(Type::PublishState, deviceId, {});
 }
 
+BridgeEvent BridgeEvent::PublishHealth() noexcept
+{
+    return Create(Type::PublishHealth, {}, {});
+}
+
 BridgeEvent BridgeEvent::Shutdown() noexcept
 {
     return Create(Type::Shutdown, {}, {});

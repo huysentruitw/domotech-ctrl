@@ -23,7 +23,7 @@ bool DimmableLightDevice::BuildDiscoveryPayload(char* buffer, size_t bufferLengt
         "\"unique_id\": \"%.*s\","
         "\"name\": null,"
         "\"device\": %.*s,"
-        "\"availability_topic\": \"%s\","
+        "%s,"
         "\"state_topic\": \"domo/dev/%.*s/state\","
         "\"command_topic\": \"domo/dev/%.*s/switch\","
         "\"brightness_scale\": 100,"
@@ -36,7 +36,7 @@ bool DimmableLightDevice::BuildDiscoveryPayload(char* buffer, size_t bufferLengt
         "}",
         (int)id.length(), id.data(),
         (int)device.length(), device.data(),
-        Availability::Topic,
+        GetJsonAvailability(),
         (int)id.length(), id.data(),
         (int)id.length(), id.data(),
         (int)id.length(), id.data(),
@@ -75,6 +75,12 @@ bool DimmableLightDevice::BuildStateMessages(StateMessageList& list) const noexc
     }
 
     return true;
+}
+
+bool DimmableLightDevice::IsAvailable() const noexcept
+{
+    const auto filter = TryGetFilter();
+    return filter && IsReachable(filter->GetControlOutputPin());
 }
 
 void DimmableLightDevice::SubscribeToStateChanges() noexcept

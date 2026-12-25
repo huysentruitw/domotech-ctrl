@@ -9,6 +9,7 @@
 
 #include "KeyVault.h"
 #include "OtaFirmwareWriter.h"
+#include "RestartReason.h"
 
 #include "esp_heap_caps.h"
 #include "esp_http_server.h"
@@ -560,23 +561,6 @@ esp_err_t get_file_handler(httpd_req_t *req)
     httpd_resp_send_chunk(req, nullptr, 0);
 
     return ok ? ESP_OK : ESP_FAIL;
-}
-
-const char* DescribeLastRestart() noexcept
-{
-    switch (esp_reset_reason())
-    {
-        case ESP_RST_POWERON: return "power on";
-        case ESP_RST_SW: return "requested (restart or firmware update)";
-        case ESP_RST_PANIC: return "crash";
-        case ESP_RST_TASK_WDT: return "watchdog, the control loop or another task hung";
-        case ESP_RST_INT_WDT:
-        case ESP_RST_WDT: return "watchdog, the processor hung";
-        case ESP_RST_BROWNOUT: return "supply voltage too low";
-        case ESP_RST_USB:
-        case ESP_RST_JTAG: return "USB or debugger";
-        default: return "unknown";
-    }
 }
 
 esp_err_t diagnostics_handler(httpd_req_t *req)

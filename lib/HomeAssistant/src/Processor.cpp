@@ -1,8 +1,10 @@
 #include "Processor.h"
 #include "Availability.h"
+#include "HealthMessages.h"
 
 #include <LockGuard.h>
 
+#include <vector>
 
 #ifndef NATIVE_BUILD
     #include "esp_log.h"
@@ -19,11 +21,12 @@ namespace
     constexpr const char* HomeAssistantStatusTopic = "homeassistant/status";
 }
 
-Processor::Processor(IMqttClient& client, IEventBus& eventBus, IGraphAccess& graph) noexcept
+Processor::Processor(IMqttClient& client, IEventBus& eventBus, IGraphAccess& graph, IHealthSource& healthSource) noexcept
     : m_syncRoot()
     , m_mqttClient(client)
     , m_eventBus(eventBus)
     , m_graph(graph)
+    , m_healthSource(healthSource)
 {
 }
 
@@ -71,6 +74,9 @@ void Processor::Process(const BridgeEvent& event) noexcept
         case BridgeEvent::Type::PublishState:
             OnPublishState(event);
             break;
+        case BridgeEvent::Type::PublishHealth:
+            OnPublishHealth();
+            break;
         case BridgeEvent::Type::Shutdown:
             OnShutdown();
             break;
@@ -85,6 +91,7 @@ void Processor::OnMqttConnected() noexcept
     m_mqttClient.Subscribe(HomeAssistantStatusTopic);
     m_mqttClient.Publish(Availability::Topic, Availability::Online, true);
 
+    PublishController();
     RepublishAllDiscovery();
 }
 
@@ -111,7 +118,10 @@ void Processor::OnMqttData(const BridgeEvent& event) noexcept
     if (topic == HomeAssistantStatusTopic)
     {
         if (payload == "online")
+        {
+            PublishController();
             RepublishAllDiscovery();
+        }
         return;
     }
 
@@ -211,23 +221,91 @@ void Processor::OnPublishState(const BridgeEvent& event) noexcept
     PublishStates(states);
 }
 
+void Processor::OnPublishHealth() noexcept
+{
+    ESP_LOGD(TAG, "OnPublishHealth");
+
+    PublishChangedAvailability();
+    m_mqttClient.Publish(HealthMessages::StateTopic, HealthMessages::BuildState(m_healthSource.GetHealth()).c_str(), true);
+}
+
 void Processor::OnShutdown() noexcept
 {
     ESP_LOGI(TAG, "OnShutdown");
 }
 
+void Processor::PublishController() noexcept
+{
+    const auto health = m_healthSource.GetHealth();
+    for (const auto& message : HealthMessages::BuildDiscovery(health))
+        m_mqttClient.Publish(message.Topic.c_str(), message.Payload.c_str(), false);
+
+    m_mqttClient.Publish(HealthMessages::StateTopic, HealthMessages::BuildState(health).c_str(), true);
+}
+
+void Processor::PublishChangedAvailability() noexcept
+{
+    struct Entry
+    {
+        std::shared_ptr<IDevice> device;
+        bool isAvailable;
+    };
+
+    // Copied first: the graph lock must not be taken while holding m_syncRoot
+    std::vector<Entry> entries;
+    {
+        LockGuard guard(m_syncRoot);
+        for (const auto& [_, entry] : m_devices)
+        {
+            if (entry.publishedAvailability)
+                entries.push_back({ entry.device, *entry.publishedAvailability });
+        }
+    }
+
+    m_graph.RunWithGraphLocked([&]
+    {
+        std::erase_if(entries, [](Entry& entry)
+        {
+            const bool wasAvailable = entry.isAvailable;
+            entry.isAvailable = entry.device->IsAvailable();
+            return entry.isAvailable == wasAvailable;
+        });
+    });
+
+    for (const auto& entry : entries)
+        PublishAvailability(*entry.device, entry.isAvailable);
+}
+
+void Processor::PublishAvailability(const IDevice& device, bool isAvailable) noexcept
+{
+    const std::string_view id = device.GetId();
+    {
+        LockGuard guard(m_syncRoot);
+        const auto it = m_devices.find(id);
+        if (it == m_devices.end() || it->second.device.get() != &device)
+            return; // Replaced or removed meanwhile
+
+        it->second.publishedAvailability = isAvailable;
+    }
+
+    m_mqttClient.Publish(Availability::BuildDeviceTopic(id).c_str(), isAvailable ? Availability::Online : Availability::Offline, true);
+}
+
 void Processor::PublishDevice(IDevice& device, bool subscribe) noexcept
 {
     StateMessageList states;
+    bool isAvailable = true;
     m_graph.RunWithGraphLocked([&]
     {
         if (subscribe)
             device.SubscribeToStateChanges();
 
         device.BuildStateMessages(states);
+        isAvailable = device.IsAvailable();
     });
 
     PublishDeviceDiscovery(device);
+    PublishAvailability(device, isAvailable);
     PublishStates(states);
 }
 
@@ -237,14 +315,14 @@ void Processor::PublishDeviceDiscovery(const IDevice& device) noexcept
     ESP_LOGI(TAG, "PublishDeviceDiscovery (Id: %.*s)", (int)id.length(), id.data());
 
     char topic[64];
-    char payload[1024];
-    if (!device.BuildDiscoveryTopic(topic, sizeof(topic)) || !device.BuildDiscoveryPayload(payload, sizeof(payload)))
+    std::vector<char> payload(IDevice::MaxDiscoveryPayloadSize); // Too large for the stack of this task
+    if (!device.BuildDiscoveryTopic(topic, sizeof(topic)) || !device.BuildDiscoveryPayload(payload.data(), payload.size()))
     {
         ESP_LOGW(TAG, "Discovery of %.*s does not fit, not published", (int)id.length(), id.data());
         return;
     }
 
-    m_mqttClient.Publish(topic, payload, false);
+    m_mqttClient.Publish(topic, payload.data(), false);
 }
 
 void Processor::PublishStates(const StateMessageList& states) noexcept
@@ -261,6 +339,7 @@ void Processor::PublishDeviceRemoval(const IDevice& device) noexcept
     char topic[64];
     device.BuildDiscoveryTopic(topic, sizeof(topic));
     m_mqttClient.Publish(topic, "", true);
+    m_mqttClient.Publish(Availability::BuildDeviceTopic(id).c_str(), "", true);
 }
 
 std::shared_ptr<IDevice> Processor::TryGetDeviceById(std::string_view id) const noexcept

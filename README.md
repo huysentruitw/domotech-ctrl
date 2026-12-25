@@ -225,6 +225,20 @@ Filters connect module pins together and expose them to Home Assistant:
 - **HeatingSource**: Runs a boiler and circulation pump while any of up to six inputs asks for heat, with a start delay for the boiler and an overrun for the pump; not exposed to Home Assistant
 - **TemperatureSensor**: Reads a module's temperature, exposed as a temperature sensor
 
+## Health in Home Assistant
+
+The controller shows up in Home Assistant as a device of its own, **Domotech Controller**, with these sensors:
+
+- **Silent modules**: how many modules do not answer on the bus; the attribute `modules` lists them, for example `A11`.
+  Use it in an automation to get a notification.
+- **Wi-Fi signal**: updated every minute
+- **Running since**: when the controller last restarted; unknown until it got the time from the internet
+- **Reason of last restart**: for example a power cut, a crash or the watchdog
+
+When a module stops answering, the entities that need it become unavailable until it answers again. Those are the
+entities whose light, motor or valve it switches, or whose value it measures. A light stays available when only its wall
+button does not answer, and a thermostat without its temperature shows that as unknown.
+
 ## License
 
 This project is licensed under the MIT License - see the LICENSE file for details.

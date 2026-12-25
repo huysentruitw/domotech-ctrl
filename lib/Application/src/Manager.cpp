@@ -65,10 +65,18 @@ void Manager::ProcessNext() noexcept
         m_scanLed.Toggle();
 
     LockGuard guard(m_syncRoot);
+    bool healthChanged = false;
     for (const auto& module : m_modules)
+    {
+        const bool wasAnswering = module->IsAnswering();
         module->Tick(m_tick);
+        healthChanged |= module->IsAnswering() != wasAnswering;
+    }
 
     m_tick++;
+
+    if (healthChanged)
+        m_bridge.OnModuleHealthChanged();
 }
 
 void Manager::Every100Ms() noexcept
@@ -125,6 +133,12 @@ std::string Manager::DescribeModulesNotAnswering() noexcept
     return m_modules.DescribeNotAnswering();
 }
 
+std::vector<std::string> Manager::GetModulesNotAnswering() noexcept
+{
+    LockGuard guard(m_syncRoot);
+    return m_modules.GetNotAnswering();
+}
+
 UpdateModuleStatus Manager::UpdateModulePinNames(uint8_t address, const std::vector<PinNameUpdate>& updates) noexcept
 {
     LockGuard guard(m_syncRoot);
@@ -144,7 +158,9 @@ bool Manager::ForgetModule(uint8_t address) noexcept
         m_filterStates.RemoveState(filter->GetId());
     }
 
-    return m_modules.Remove(address);
+    const bool stored = m_modules.Remove(address);
+    m_bridge.OnModuleHealthChanged();
+    return stored;
 }
 
 void Manager::ForgetEverything() noexcept
@@ -159,6 +175,7 @@ void Manager::ForgetEverything() noexcept
 
     m_filters.Clear();
     m_modules.Clear();
+    m_bridge.OnModuleHealthChanged();
 }
 
 CreateFilterResult Manager::CreateFilter(std::string_view name, std::string_view typeName, std::string_view connections, std::string_view settings) noexcept

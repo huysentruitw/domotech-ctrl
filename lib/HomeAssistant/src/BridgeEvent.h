@@ -15,6 +15,7 @@ public:
         UnregisterDevice,
         PublishNextDiscovery,
         PublishState,
+        PublishHealth,
         Shutdown,
     };
 
@@ -26,6 +27,7 @@ public:
     static BridgeEvent UnregisterDevice(std::string_view deviceId) noexcept;
     static BridgeEvent PublishNextDiscovery() noexcept;
     static BridgeEvent PublishState(std::string_view deviceId) noexcept;
+    static BridgeEvent PublishHealth() noexcept;
     static BridgeEvent Shutdown() noexcept;
 
     Type GetType() const noexcept;

@@ -23,7 +23,7 @@ bool SwitchDevice::BuildDiscoveryPayload(char* buffer, size_t bufferLength) cons
         "\"unique_id\": \"%.*s\","
         "\"name\": null,"
         "\"device\": %.*s,"
-        "\"availability_topic\": \"%s\","
+        "%s,"
         "\"state_topic\": \"domo/dev/%.*s/state\","
         "\"command_topic\": \"domo/dev/%.*s/switch\","
         "\"payload_on\": \"ON\","
@@ -33,7 +33,7 @@ bool SwitchDevice::BuildDiscoveryPayload(char* buffer, size_t bufferLength) cons
         "}",
         (int)id.length(), id.data(),
         (int)device.length(), device.data(),
-        Availability::Topic,
+        GetJsonAvailability(),
         (int)id.length(), id.data(),
         (int)id.length(), id.data());
 
@@ -52,6 +52,12 @@ bool SwitchDevice::BuildStateMessages(StateMessageList& list) const noexcept
     snprintf(message.Payload, sizeof(message.Payload), m_tap->GetStateAs<DigitalValue>() ? "ON" : "OFF");
     message.Retain = true;
     return list.Add(message);
+}
+
+bool SwitchDevice::IsAvailable() const noexcept
+{
+    const auto filter = TryGetFilter();
+    return filter && IsReachable(filter->GetControlOutputPin());
 }
 
 void SwitchDevice::SubscribeToStateChanges() noexcept

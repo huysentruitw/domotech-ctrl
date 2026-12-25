@@ -4,6 +4,7 @@
 
 #include <Devices/CoverDevice.h>
 #include <Filters/ShutterFilter.h>
+#include <PinFactory.h>
 #include "../../Mocks/MockEventBus.h"
 
 static MockEventBus mockEventBus;
@@ -226,6 +227,28 @@ void CoverDevice_ProcessCommand_SetsThePosition()
     TEST_ASSERT_EQUAL(40, filter->GetPosition().value());
 }
 
+void CoverDevice_IsAvailable_NeedsBothDirections()
+{
+    // Arrange
+    auto filter = std::make_shared<ShutterFilter>("test");
+    auto eventBus = std::make_shared<MockEventBus>();
+    CoverDevice device("my-cover", filter, eventBus);
+    auto open = PinFactory::CreateInputPin<DigitalValue>();
+    auto close = PinFactory::CreateInputPin<DigitalValue>();
+    Pin::Connect(open, filter->GetOpenOutputPin());
+    Pin::Connect(close, filter->GetCloseOutputPin());
+    device.SubscribeToStateChanges();
+    TEST_ASSERT_TRUE(device.IsAvailable());
+
+    // Act & Assert
+    close->SetReachable(false);
+    TEST_ASSERT_FALSE(device.IsAvailable());
+
+    close->SetReachable(true);
+    open->SetReachable(false);
+    TEST_ASSERT_FALSE(device.IsAvailable());
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -241,6 +264,7 @@ int main(void)
     RUN_TEST(CoverDevice_WithTimes_DiscoveryHasPositionAndFitsALongId);
     RUN_TEST(CoverDevice_BuildStateMessages_PublishesThePositionFirst);
     RUN_TEST(CoverDevice_ProcessCommand_SetsThePosition);
+    RUN_TEST(CoverDevice_IsAvailable_NeedsBothDirections);
 
     return UNITY_END();
 }

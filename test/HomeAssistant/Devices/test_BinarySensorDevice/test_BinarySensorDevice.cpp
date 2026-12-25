@@ -4,6 +4,7 @@
 
 #include <Devices/BinarySensorDevice.h>
 #include <Filters/DigitalPassthroughFilter.h>
+#include <PinFactory.h>
 #include "../../Mocks/MockEventBus.h"
 
 static MockEventBus mockEventBus;
@@ -111,6 +112,25 @@ void BinarySensorDevice_ProcessCommand_NoOp()
     TEST_ASSERT_TRUE(true);
 }
 
+void BinarySensorDevice_IsAvailable_FollowsTheModuleItReads()
+{
+    // Arrange
+    auto filter = std::make_shared<DigitalPassthroughFilter>("test");
+    auto eventBus = std::make_shared<MockEventBus>();
+    BinarySensorDevice device("my-sensor", filter, eventBus);
+    auto input = PinFactory::CreateOutputPin<DigitalValue>();
+    auto lamp = PinFactory::CreateInputPin<DigitalValue>();
+    Pin::Connect(filter->GetInputPin(), input);
+    Pin::Connect(lamp, filter->GetOutputPin());
+
+    // Act & Assert
+    lamp->SetReachable(false);
+    TEST_ASSERT_TRUE(device.IsAvailable());
+
+    input->SetReachable(false);
+    TEST_ASSERT_FALSE(device.IsAvailable());
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -121,6 +141,7 @@ int main(void)
     RUN_TEST(BinarySensorDevice_BuildStateMessages_ReturnsStateMessage);
     RUN_TEST(BinarySensorDevice_SubscribeToStateChanges_Succeeds);
     RUN_TEST(BinarySensorDevice_ProcessCommand_NoOp);
+    RUN_TEST(BinarySensorDevice_IsAvailable_FollowsTheModuleItReads);
 
     return UNITY_END();
 }

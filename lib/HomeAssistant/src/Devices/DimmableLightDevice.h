@@ -17,6 +17,8 @@ public:
     bool BuildDiscoveryPayload(char* buffer, size_t bufferLength) const noexcept override;
     bool BuildStateMessages(StateMessageList& list) const noexcept override;
 
+    bool IsAvailable() const noexcept override;
+
     void SubscribeToStateChanges() noexcept override;
     void ProcessCommand(std::string_view subtopic, std::string_view command) const noexcept override;
 

@@ -19,18 +19,25 @@
 
 #ifndef NATIVE_BUILD
     #include "esp_log.h"
+    #include "esp_timer.h"
 #else
     #define ESP_LOGI(...) {}
 #endif
 
 #define TAG "HA_BRIDGE"
 
-void HomeAssistantBridge::Init(const char* uri, const char* username, const char* password, IGraphAccess& graph) noexcept
+namespace
+{
+    // For the Wi-Fi signal; a module that stops answering is published at once
+    constexpr uint64_t PublishHealthPeriodMicroseconds = 60 * 1000 * 1000;
+}
+
+void HomeAssistantBridge::Init(const char* uri, const char* username, const char* password, IGraphAccess& graph, IHealthSource& healthSource) noexcept
 {
     ESP_LOGI(TAG, "Init");
     m_eventBus = std::make_shared<EventBus>();
     m_mqttClient = std::make_shared<MqttClient>(uri, username, password, *m_eventBus, m_mqttStatus);
-    m_processor = std::make_shared<Processor>(*m_mqttClient, *m_eventBus, graph);
+    m_processor = std::make_shared<Processor>(*m_mqttClient, *m_eventBus, graph, healthSource);
 
     m_eventBus->Start(m_processor);
 }
@@ -38,6 +45,32 @@ void HomeAssistantBridge::Init(const char* uri, const char* username, const char
 void HomeAssistantBridge::Connect() noexcept
 {
     m_mqttClient->Connect();
+    StartPublishingHealth();
+}
+
+void HomeAssistantBridge::StartPublishingHealth() noexcept
+{
+#ifndef NATIVE_BUILD
+    esp_timer_create_args_t args = {};
+    args.callback = [](void* bridge) { static_cast<HomeAssistantBridge*>(bridge)->OnModuleHealthChanged(); };
+    args.arg = this;
+    args.name = "HA_HEALTH";
+
+    esp_timer_handle_t timer = nullptr;
+    if (esp_timer_create(&args, &timer) != ESP_OK || esp_timer_start_periodic(timer, PublishHealthPeriodMicroseconds) != ESP_OK)
+        ESP_LOGE(TAG, "Failed to start the health timer");
+#endif
+}
+
+void HomeAssistantBridge::OnModuleHealthChanged() noexcept
+{
+    // Everything is published again after connecting, so do not pile up messages while there is no connection
+    if (m_mqttStatus.GetState() != MqttState::Connected)
+        return;
+
+    const auto event = BridgeEvent::PublishHealth();
+    if (!m_eventBus->IsQueued(event))
+        m_eventBus->EnqueueEvent(event);
 }
 
 bool HomeAssistantBridge::RegisterAsDevice(std::weak_ptr<Filter> filter) noexcept

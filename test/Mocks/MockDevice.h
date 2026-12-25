@@ -53,6 +53,11 @@ public:
         return out.Add(msg);
     }
 
+    bool IsAvailable() const noexcept override
+    {
+        return Available;
+    }
+
     void SubscribeToStateChanges() noexcept override
     {
         m_subscribeToStateChangesCount++;
@@ -66,6 +71,8 @@ public:
     }
 
     // Helper methods for testing
+    bool Available = true;
+
     int GetSubscribeToStateChangesCount() const noexcept
     {
         return m_subscribeToStateChangesCount;

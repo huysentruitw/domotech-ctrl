@@ -4,6 +4,7 @@
 
 #include <Devices/SwitchDevice.h>
 #include <Filters/SwitchFilter.h>
+#include <PinFactory.h>
 #include "../../Mocks/MockEventBus.h"
 
 static MockEventBus mockEventBus;
@@ -117,7 +118,7 @@ void SwitchDevice_BuildDiscoveryPayload_ContainsAvailabilityTopic()
 
     // Assert
     TEST_ASSERT_TRUE(result);
-    TEST_ASSERT(strstr(buffer, "\"availability_topic\": \"domo/status\",") != NULL);
+    TEST_ASSERT(strstr(buffer, "\"availability\": [{\"topic\": \"domo/status\"},{\"topic\": \"domo/dev/my-switch/availability\"}],\"availability_mode\": \"all\",") != NULL);
 }
 
 // Test: BuildStateMessages can be called
@@ -202,6 +203,23 @@ void SwitchDevice_BuildDiscoveryPayload_DoesNotRetainCommands()
     TEST_ASSERT_NOT_NULL(strstr(buffer, "\"retain\": false"));
 }
 
+void SwitchDevice_IsAvailable_FollowsTheModuleItControls()
+{
+    // Arrange
+    auto filter = std::make_shared<SwitchFilter>("test");
+    auto eventBus = std::make_shared<MockEventBus>();
+    SwitchDevice device("my-switch", filter, eventBus);
+    auto relay = PinFactory::CreateInputPin<DigitalValue>();
+    Pin::Connect(relay, filter->GetControlOutputPin());
+    TEST_ASSERT_TRUE(device.IsAvailable());
+
+    // Act
+    relay->SetReachable(false);
+
+    // Assert
+    TEST_ASSERT_FALSE(device.IsAvailable());
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -218,6 +236,7 @@ int main(void)
 
     RUN_TEST(SwitchDevice_StateChange_EnqueuesPublishStateWithId);
     RUN_TEST(SwitchDevice_BuildDiscoveryPayload_DoesNotRetainCommands);
+    RUN_TEST(SwitchDevice_IsAvailable_FollowsTheModuleItControls);
 
     return UNITY_END();
 }

@@ -294,6 +294,28 @@ void RelaisModule_LostCommands_AreAllSentAgain()
     TEST_ASSERT_TRUE(bus.ResponseQueue.empty());
 }
 
+void RelaisModule_StopsAnswering_PinsAreUnreachableUntilItAnswersAgain()
+{
+    // Arrange
+    MockBus bus;
+    RelaisModule module(bus, 0x20, 8);
+    const auto input = module.GetPin(PinDirection::Input, 0).lock();
+    const auto output = module.GetPin(PinDirection::Output, 7).lock();
+    TEST_ASSERT_TRUE(input->IsReachable());
+
+    // Act & Assert: every exchange fails, as the mock has no responses queued
+    for (uint16_t tick = 0; tick < 1024; tick++)
+        module.Tick(tick);
+    TEST_ASSERT_FALSE(input->IsReachable());
+    TEST_ASSERT_FALSE(output->IsReachable());
+
+    bus.QueueResponse({ .Success = true });
+    for (uint16_t tick = 0; !bus.ResponseQueue.empty(); tick++)
+        module.Tick(tick);
+    TEST_ASSERT_TRUE(input->IsReachable());
+    TEST_ASSERT_TRUE(output->IsReachable());
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -310,5 +332,7 @@ int main()
     RUN_TEST(RelaisModule_LostCommand_IsNotSentWhileTheModuleIsAbsent);
     RUN_TEST(RelaisModule_LostCommands_AreAllSentAgain);
     
+    RUN_TEST(RelaisModule_StopsAnswering_PinsAreUnreachableUntilItAnswersAgain);
+
     return UNITY_END();
 }

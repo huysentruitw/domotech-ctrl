@@ -69,7 +69,6 @@ ProcessResponse PushButtonTemperatureModule::Process() noexcept
 
 void PushButtonTemperatureModule::OnStoppedAnswering() noexcept
 {
-    // A thermostat that keeps using the last temperature may never stop heating
     m_stateInSync = false;
     TemperaturePin()->SetState(TemperatureValue());
 }

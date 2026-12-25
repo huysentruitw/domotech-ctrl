@@ -51,7 +51,6 @@ bool TemperatureSensorDevice::BuildStateMessages(StateMessageList& list) const n
     StateMessage message{};
     snprintf(message.Topic, sizeof(message.Topic), "domo/dev/%.*s/state", (int)id.length(), id.data());
 
-    // Home Assistant keeps showing the last temperature until it gets "None"
     if (const auto temperature = filter->GetTemperature())
         snprintf(message.Payload, sizeof(message.Payload), "%.1f", *temperature);
     else

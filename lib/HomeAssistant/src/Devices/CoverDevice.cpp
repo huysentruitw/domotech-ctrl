@@ -39,7 +39,7 @@ bool CoverDevice::BuildDiscoveryPayload(char* buffer, size_t bufferLength) const
         "\"unique_id\": \"%.*s\","
         "\"name\": null,"
         "\"device\": %.*s,"
-        "%s,"
+        "\"availability_topic\": \"%s\","
         "\"state_topic\": \"domo/dev/%.*s/state\","
         "\"command_topic\": \"domo/dev/%.*s/action\","
         "\"payload_open\": \"OPEN\","
@@ -54,7 +54,7 @@ bool CoverDevice::BuildDiscoveryPayload(char* buffer, size_t bufferLength) const
         "}",
         (int)id.length(), id.data(),
         (int)device.length(), device.data(),
-        GetJsonAvailability(),
+        Availability::Topic,
         (int)id.length(), id.data(),
         (int)id.length(), id.data(),
         position,
@@ -91,12 +91,6 @@ bool CoverDevice::BuildStateMessages(StateMessageList& list) const noexcept
     snprintf(message.Topic, sizeof(message.Topic), "domo/dev/%.*s/state", (int)id.size(), id.data());
     snprintf(message.Payload, sizeof(message.Payload), "%s", payload);
     return list.Add(message);
-}
-
-bool CoverDevice::IsAvailable() const noexcept
-{
-    const auto filter = TryGetFilter();
-    return filter && IsReachable(filter->GetOpenOutputPin()) && IsReachable(filter->GetCloseOutputPin());
 }
 
 void CoverDevice::SubscribeToStateChanges() noexcept

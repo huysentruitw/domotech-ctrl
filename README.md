@@ -227,17 +227,14 @@ Filters connect module pins together and expose them to Home Assistant:
 
 ## Health in Home Assistant
 
-The controller shows up in Home Assistant as a device of its own, **Domotech Controller**, with these sensors:
+The controller itself is the device **Domotech Controller** in Home Assistant, with these sensors:
 
-- **Silent modules**: how many modules do not answer on the bus; the attribute `modules` lists them, for example `A11`.
-  Use it in an automation to get a notification.
-- **Wi-Fi signal**: updated every minute
-- **Running since**: when the controller last restarted; unknown until it got the time from the internet
-- **Reason of last restart**: for example a power cut, a crash or the watchdog
-
-When a module stops answering, the entities that need it become unavailable until it answers again. Those are the
-entities whose light, motor or valve it switches, or whose value it measures. A light stays available when only its wall
-button does not answer, and a thermostat without its temperature shows that as unknown.
+| Sensor | Shows |
+|---|---|
+| Silent modules | The modules that do not answer, for example `A11, A13`, or `none` |
+| Wi-Fi signal | The signal strength, updated every minute |
+| Running since | When the controller started; unknown until it got the time from the internet |
+| Reason of last restart | For example a power cut, a crash or the watchdog |
 
 ## License
 

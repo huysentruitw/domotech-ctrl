@@ -55,10 +55,6 @@ public:
 
     std::vector<std::weak_ptr<Pin>> GetConnectedPins() const noexcept;
 
-    // False on the pins of a module that does not answer: their state is old, and what they are set to does not arrive
-    bool IsReachable() const noexcept { return m_isReachable; }
-    void SetReachable(bool isReachable) noexcept { m_isReachable = isReachable; }
-
     bool operator==(const std::shared_ptr<Pin>& other) const noexcept
     {
         return this == other.get();
@@ -69,7 +65,6 @@ private:
     const PinState m_defaultState;
     PinState m_state;
     IPinObserver* m_observer = nullptr;
-    bool m_isReachable = true;
 
     std::string m_name; // Owned: module pin names are given by the user, not literals
 

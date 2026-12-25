@@ -25,7 +25,7 @@ bool TemperatureSensorDevice::BuildDiscoveryPayload(char* buffer, size_t bufferL
         "\"unique_id\": \"%.*s\","
         "\"name\": null,"
         "\"device\": %.*s,"
-        "%s,"
+        "\"availability_topic\": \"%s\","
         "\"state_topic\": \"domo/dev/%.*s/state\","
         "\"device_class\": \"temperature\","
         "\"unit_of_measurement\": \"°C\","
@@ -34,7 +34,7 @@ bool TemperatureSensorDevice::BuildDiscoveryPayload(char* buffer, size_t bufferL
         "}",
         (int)id.length(), id.data(),
         (int)device.length(), device.data(),
-        GetJsonAvailability(),
+        Availability::Topic,
         (int)id.length(), id.data());
 
     return required >= 0 && static_cast<size_t>(required) < bufferLength;
@@ -58,12 +58,6 @@ bool TemperatureSensorDevice::BuildStateMessages(StateMessageList& list) const n
 
     message.Retain = true;
     return list.Add(message);
-}
-
-bool TemperatureSensorDevice::IsAvailable() const noexcept
-{
-    const auto filter = TryGetFilter();
-    return filter && IsReachable(filter->GetTemperatureInputPin());
 }
 
 void TemperatureSensorDevice::SubscribeToStateChanges() noexcept

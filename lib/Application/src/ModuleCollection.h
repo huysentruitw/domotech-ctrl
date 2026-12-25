@@ -12,7 +12,6 @@
 
 #include <functional>
 #include <memory>
-#include <string>
 #include <string_view>
 #include <vector>
 
@@ -30,8 +29,6 @@ public:
 
     size_t Count() const noexcept;
     std::shared_ptr<Module> TryGetModuleByAddress(uint8_t address) const noexcept;
-
-    std::vector<std::string> GetNotAnswering() const noexcept;
 
     // E.g. "A11, A13", or "none" when all modules answer
     std::string DescribeNotAnswering() const noexcept;

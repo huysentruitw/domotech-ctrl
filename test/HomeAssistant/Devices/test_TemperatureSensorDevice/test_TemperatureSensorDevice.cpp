@@ -59,7 +59,7 @@ void TemperatureSensorDevice_BuildDiscoveryPayload_DescribesATemperatureMeasurem
     TEST_ASSERT_NOT_NULL(strstr(buffer, "\"unique_id\": \"living_room_ground_floor_south\""));
     TEST_ASSERT_NOT_NULL(strstr(buffer, "\"name\": null"));
     TEST_ASSERT_NOT_NULL(strstr(buffer, "\"device\": {\"identifiers\": [\"domotech_living_room_ground_floor_south\"], \"name\": \"Living room\""));
-    TEST_ASSERT_NOT_NULL(strstr(buffer, "\"availability\": [{\"topic\": \"domo/status\"},{\"topic\": \"domo/dev/living_room_ground_floor_south/availability\"}],\"availability_mode\": \"all\""));
+    TEST_ASSERT_NOT_NULL(strstr(buffer, "\"availability_topic\": \"domo/status\""));
     TEST_ASSERT_NOT_NULL(strstr(buffer, "\"state_topic\": \"domo/dev/living_room_ground_floor_south/state\""));
     TEST_ASSERT_NOT_NULL(strstr(buffer, "\"device_class\": \"temperature\""));
     TEST_ASSERT_NOT_NULL(strstr(buffer, "\"unit_of_measurement\": \"°C\""));
@@ -169,23 +169,6 @@ void TemperatureSensorDevice_ProcessCommand_IsIgnored()
     TEST_ASSERT_EQUAL(0, eventBus->GetEventCount());
 }
 
-void TemperatureSensorDevice_IsAvailable_FollowsTheModuleItReads()
-{
-    // Arrange
-    auto filter = std::make_shared<TemperatureSensorFilter>("test");
-    auto eventBus = std::make_shared<MockEventBus>();
-    TemperatureSensorDevice device("room", filter, eventBus);
-    auto sensor = PinFactory::CreateOutputPin<TemperatureValue>();
-    Pin::Connect(filter->GetTemperatureInputPin(), sensor);
-    TEST_ASSERT_TRUE(device.IsAvailable());
-
-    // Act
-    sensor->SetReachable(false);
-
-    // Assert
-    TEST_ASSERT_FALSE(device.IsAvailable());
-}
-
 int main(void)
 {
     UNITY_BEGIN();
@@ -199,7 +182,6 @@ int main(void)
     RUN_TEST(TemperatureSensorDevice_BuildStateMessages_PublishesTheTemperature);
     RUN_TEST(TemperatureSensorDevice_TemperatureChanges_QueuePublishState);
     RUN_TEST(TemperatureSensorDevice_ProcessCommand_IsIgnored);
-    RUN_TEST(TemperatureSensorDevice_IsAvailable_FollowsTheModuleItReads);
 
     return UNITY_END();
 }

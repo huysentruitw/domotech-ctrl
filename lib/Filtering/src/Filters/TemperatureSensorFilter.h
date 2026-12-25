@@ -15,7 +15,6 @@ public:
     std::optional<float> GetTemperature() const noexcept;
 
     std::weak_ptr<Pin> GetStateChangedPin() const noexcept;
-    std::weak_ptr<Pin> GetTemperatureInputPin() const noexcept { return m_inputPins[0]; }
 
 private:
     const std::shared_ptr<Pin> m_stateChangedPin;

@@ -58,5 +58,4 @@ private:
     uint16_t m_unconfirmedOutputs = 0; // One bit per input pin; no module has more than 16
 
     void ResendUnconfirmedOutputs() noexcept;
-    void SetPinsReachable(bool isReachable) noexcept;
 };

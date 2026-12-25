@@ -17,26 +17,20 @@ void Module::Tick(uint16_t tick) noexcept
     if ((tick + m_address) % m_priority != 0)
         return;
 
-    const bool wasAnswering = IsAnswering();
     auto response = Process();
 
     if (response.Success)
     {
         m_priority = response.BoostPriority ? 1 : m_defaultPriority;
-        if (!wasAnswering)
-            SetPinsReachable(true);
-
         ResendUnconfirmedOutputs();
     }
     else
     {
+        const bool wasAnswering = IsAnswering();
         m_priority = (uint8_t)std::min<uint16_t>(m_priority << 1, LowestPriority);
 
         if (wasAnswering && !IsAnswering())
-        {
-            SetPinsReachable(false);
             OnStoppedAnswering();
-        }
     }
 }
 
@@ -70,15 +64,6 @@ void Module::ResendUnconfirmedOutputs() noexcept
             return; // Try again after the next poll
 
         m_unconfirmedOutputs &= ~mask;
-    }
-}
-
-void Module::SetPinsReachable(bool isReachable) noexcept
-{
-    for (const auto* pins : { &m_inputPins, &m_outputPins })
-    {
-        for (const auto& pin : *pins)
-            pin->SetReachable(isReachable);
     }
 }
 

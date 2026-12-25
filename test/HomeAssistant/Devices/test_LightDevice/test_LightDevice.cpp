@@ -4,7 +4,6 @@
 
 #include <Devices/LightDevice.h>
 #include <Filters/LightFilter.h>
-#include <PinFactory.h>
 #include "../../Mocks/MockEventBus.h"
 
 static MockEventBus mockEventBus;
@@ -129,33 +128,6 @@ void LightDevice_BuildDiscoveryPayload_DoesNotRetainCommands()
     TEST_ASSERT_NOT_NULL(strstr(buffer, "\"retain\": false"));
 }
 
-void LightDevice_IsAvailable_DependsOnlyOnTheModuleItControls()
-{
-    // Arrange
-    auto filter = std::make_shared<LightFilter>("test");
-    auto eventBus = std::make_shared<MockEventBus>();
-    LightDevice device("my-light", filter, eventBus);
-    auto button = PinFactory::CreateOutputPin<DigitalValue>();
-    auto buttonLed = PinFactory::CreateInputPin<DigitalValue>();
-    auto relay = PinFactory::CreateInputPin<DigitalValue>();
-    Pin::Connect(filter->GetToggleInputPin(), button);
-    Pin::Connect(buttonLed, filter->GetFeedbackOutputPin());
-    Pin::Connect(relay, filter->GetControlOutputPin());
-    device.SubscribeToStateChanges();
-    TEST_ASSERT_TRUE(device.IsAvailable());
-
-    // Act & Assert: a silent wall button does not take the light away from Home Assistant
-    button->SetReachable(false);
-    buttonLed->SetReachable(false);
-    TEST_ASSERT_TRUE(device.IsAvailable());
-
-    relay->SetReachable(false);
-    TEST_ASSERT_FALSE(device.IsAvailable());
-
-    relay->SetReachable(true);
-    TEST_ASSERT_TRUE(device.IsAvailable());
-}
-
 int main(void)
 {
     UNITY_BEGIN();
@@ -167,7 +139,6 @@ int main(void)
     RUN_TEST(LightDevice_SubscribeToStateChanges_Succeeds);
     RUN_TEST(LightDevice_ProcessCommand_HandlesSetCommand);
     RUN_TEST(LightDevice_BuildDiscoveryPayload_DoesNotRetainCommands);
-    RUN_TEST(LightDevice_IsAvailable_DependsOnlyOnTheModuleItControls);
 
     return UNITY_END();
 }

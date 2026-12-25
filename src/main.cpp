@@ -5,7 +5,7 @@
 #include <Wifi.h>
 
 #include "FirmwareRollback.h"
-#include "HealthSource.h"
+#include "HealthTask.h"
 #include "KeyVault.h"
 #include "KeyVaultPasswordHashStore.h"
 #include "SetupWebServer.h"
@@ -32,7 +32,6 @@ LittleFsStorage storage;
 Wifi wifi;
 HomeAssistantBridge homeAssistantBridge;
 Manager manager(storage, homeAssistantBridge);
-HealthSource healthSource(FIRMWARE_VERSION, manager, wifi);
 SystemClock systemClock(POSIX_TIMEZONE);
 Sha256PasswordHasher passwordHasher;
 KeyVaultPasswordHashStore passwordHashStore;
@@ -120,7 +119,7 @@ extern "C" void app_main()
     wifi.StartStation(secrets.WifiSsid, secrets.WifiPass);
 
     // The modules and filters must not wait for Wi-Fi: after a power cut the router may take minutes, or stay away
-    homeAssistantBridge.Init(secrets.HaMqttUri, secrets.HaMqttUser, secrets.HaMqttPass, manager, healthSource);
+    homeAssistantBridge.Init(secrets.HaMqttUri, secrets.HaMqttUser, secrets.HaMqttPass, manager);
     manager.Start();
 
     xTaskCreate(
@@ -141,6 +140,7 @@ extern "C" void app_main()
 
     systemClock.Init();
     homeAssistantBridge.Connect();
+    HealthTask::Start(FIRMWARE_VERSION, manager, wifi, homeAssistantBridge);
 
     const bool webServerStarted = WebServer::Start(
         FIRMWARE_VERSION,

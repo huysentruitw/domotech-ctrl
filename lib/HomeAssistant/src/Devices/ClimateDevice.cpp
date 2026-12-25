@@ -29,7 +29,7 @@ bool ClimateDevice::BuildDiscoveryPayload(char* buffer, size_t bufferLength) con
         "\"unique_id\": \"%.*s\","
         "\"name\": null,"
         "\"device\": %.*s,"
-        "%s,"
+        "\"availability_topic\": \"%s\","
         "\"modes\": [\"off\",\"heat\"],"
         "\"mode_state_topic\": \"domo/dev/%.*s/mode\","
         "\"mode_command_topic\": \"domo/dev/%.*s/mode/set\","
@@ -48,7 +48,7 @@ bool ClimateDevice::BuildDiscoveryPayload(char* buffer, size_t bufferLength) con
         "\"optimistic\": false,"
         "\"retain\": false"
         "}",
-        length, id, (int)device.length(), device.data(), GetJsonAvailability(), length, id, length, id, length, id,
+        length, id, (int)device.length(), device.data(), Availability::Topic, length, id, length, id, length, id,
         length, id, length, id, length, id, length, id, length, id,
         ClimateFilter::MinTemperature, ClimateFilter::MaxTemperature);
 
@@ -86,12 +86,6 @@ bool ClimateDevice::BuildStateMessages(StateMessageList& list) const noexcept
         added = added && add("temp/current", "%s", "None");
 
     return added;
-}
-
-bool ClimateDevice::IsAvailable() const noexcept
-{
-    const auto filter = TryGetFilter();
-    return filter && IsReachable(filter->GetValveOutputPin());
 }
 
 void ClimateDevice::SubscribeToStateChanges() noexcept

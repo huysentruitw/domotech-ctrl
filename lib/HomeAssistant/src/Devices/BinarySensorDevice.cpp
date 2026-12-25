@@ -23,7 +23,7 @@ bool BinarySensorDevice::BuildDiscoveryPayload(char* buffer, size_t bufferLength
         "\"unique_id\": \"%.*s\","
         "\"name\": null,"
         "\"device\": %.*s,"
-        "%s,"
+        "\"availability_topic\": \"%s\","
         "\"state_topic\": \"domo/dev/%.*s/state\","
         "\"payload_on\": \"ON\","
         "\"payload_off\": \"OFF\","
@@ -32,7 +32,7 @@ bool BinarySensorDevice::BuildDiscoveryPayload(char* buffer, size_t bufferLength
         "}",
         (int)id.length(), id.data(),
         (int)device.length(), device.data(),
-        GetJsonAvailability(),
+        Availability::Topic,
         (int)id.length(), id.data());
 
     return required >= 0 && static_cast<size_t>(required) < bufferLength;        
@@ -50,12 +50,6 @@ bool BinarySensorDevice::BuildStateMessages(StateMessageList& list) const noexce
     snprintf(message.Payload, sizeof(message.Payload), m_tap->GetStateAs<DigitalValue>() ? "ON" : "OFF");
     message.Retain = true;
     return list.Add(message);
-}
-
-bool BinarySensorDevice::IsAvailable() const noexcept
-{
-    const auto filter = TryGetFilter();
-    return filter && IsReachable(filter->GetInputPin());
 }
 
 void BinarySensorDevice::SubscribeToStateChanges() noexcept

@@ -47,7 +47,6 @@ public:
     void SetTargetTemperature(float temperature) noexcept;
 
     std::weak_ptr<Pin> GetStateChangedPin() const noexcept;
-    std::weak_ptr<Pin> GetValveOutputPin() const noexcept { return ValveOutputPin(); }
 
 private:
     IFilterStateStore* const m_stateStore;

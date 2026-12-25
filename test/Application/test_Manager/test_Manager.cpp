@@ -18,7 +18,6 @@ namespace
         std::vector<std::string> Registered;
         std::vector<std::string> Unregistered;
         std::vector<std::weak_ptr<Filter>> Filters;
-        int ModuleHealthChanges = 0;
 
         bool RegisterAsDevice(std::weak_ptr<Filter> filter) noexcept override
         {
@@ -32,8 +31,6 @@ namespace
             Unregistered.emplace_back(filter.lock()->GetId());
             return true;
         }
-
-        void OnModuleHealthChanged() noexcept override { ModuleHealthChanges++; }
     };
 
     constexpr char Modules[] =
@@ -598,34 +595,6 @@ void ForgetModule_RemovesTheClimateState()
     TEST_ASSERT_FALSE(StateExists(room.Id));
 }
 
-void ProcessNext_ModulesDoNotAnswer_TellsTheBridgeOnce()
-{
-    // Act: nothing answers on the bus of a native build
-    for (int i = 0; i < 1024; i++)
-        manager->ProcessNext();
-
-    // Assert: each of the two modules went silent once
-    TEST_ASSERT_TRUE(bridge->ModuleHealthChanges >= 1 && bridge->ModuleHealthChanges <= 2);
-    TEST_ASSERT_EQUAL(2, manager->GetModulesNotAnswering().size());
-    TEST_ASSERT_EQUAL_STRING("A3", manager->GetModulesNotAnswering()[0].c_str());
-    TEST_ASSERT_EQUAL_STRING("A3, A5", manager->DescribeModulesNotAnswering().c_str());
-}
-
-void ForgetModule_NotAnswering_TellsTheBridge()
-{
-    // Arrange
-    for (int i = 0; i < 1024; i++)
-        manager->ProcessNext();
-    const int changesBefore = bridge->ModuleHealthChanges;
-
-    // Act
-    manager->ForgetModule(3);
-
-    // Assert
-    TEST_ASSERT_EQUAL(changesBefore + 1, bridge->ModuleHealthChanges);
-    TEST_ASSERT_EQUAL(1, manager->GetModulesNotAnswering().size());
-}
-
 int main(int argc, char** argv)
 {
     UNITY_BEGIN();
@@ -672,8 +641,6 @@ int main(int argc, char** argv)
     RUN_TEST(RemoveFilter_Unknown_ReturnsUnknownFilter);
     RUN_TEST(RemoveFilter_Twice_SecondIsUnknown);
     RUN_TEST(RemoveFilter_Last_RemovesFile);
-    RUN_TEST(ProcessNext_ModulesDoNotAnswer_TellsTheBridgeOnce);
-    RUN_TEST(ForgetModule_NotAnswering_TellsTheBridge);
 
     return UNITY_END();
 }

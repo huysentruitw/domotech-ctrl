@@ -134,23 +134,14 @@ std::shared_ptr<Module> ModuleCollection::TryGetModuleByAddress(uint8_t address)
     return nullptr;
 }
 
-std::vector<std::string> ModuleCollection::GetNotAnswering() const noexcept
-{
-    std::vector<std::string> ids;
-    for (const auto& module : m_modules)
-    {
-        if (!module->IsAnswering())
-            ids.push_back(module->GetId());
-    }
-
-    return ids;
-}
-
 std::string ModuleCollection::DescribeNotAnswering() const noexcept
 {
     std::string ids;
-    for (const auto& id : GetNotAnswering())
-        ids.append(ids.empty() ? "" : ", ").append(id);
+    for (const auto& module : m_modules)
+    {
+        if (!module->IsAnswering())
+            ids.append(ids.empty() ? "" : ", ").append(module->GetId());
+    }
 
     return ids.empty() ? "none" : ids;
 }

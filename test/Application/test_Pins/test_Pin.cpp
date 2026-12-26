@@ -538,6 +538,30 @@ void DigitalInput_OtherValueType_ConnectFails()
     TEST_ASSERT_FALSE(inputPin->IsConnected());
 }
 
+void OutputPin_Resend_NotifiesTheInputsOnce()
+{
+    // Arrange
+    class CountingObserver final : public IPinObserver
+    {
+    public:
+        int Calls = 0;
+        void OnPinStateChanged(const Pin&) noexcept override { Calls++; }
+    } observer;
+    auto inputPin = PinFactory::CreateInputPin<DigitalValue>(&observer);
+    auto outputPin = PinFactory::CreateOutputPin<DigitalValue>();
+    auto otherOutputPin = PinFactory::CreateOutputPin<DigitalValue>(DigitalValue(true));
+    Pin::Connect(inputPin, outputPin);
+    Pin::Connect(inputPin, otherOutputPin);
+    observer.Calls = 0;
+
+    // Act
+    outputPin->Resend();
+
+    // Assert: The highest value still counts
+    TEST_ASSERT_EQUAL(1, observer.Calls);
+    TEST_ASSERT_TRUE(inputPin->GetStateAs<DigitalValue>());
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -550,6 +574,7 @@ int main()
     RUN_TEST(InputPin_StateChange_TriggersCallback);
     RUN_TEST(OutputPin_InitialState);
     RUN_TEST(OutputPin_StateChange);
+    RUN_TEST(OutputPin_Resend_NotifiesTheInputsOnce);
     RUN_TEST(PinConnection_PropagatesInitialState);
     RUN_TEST(PinConnection_PropagatesStateChanges);
     RUN_TEST(PinConnection_OneOutputToMultipleInputs_AllInputsReceiveState);

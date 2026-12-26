@@ -2,7 +2,9 @@
 #include <memory>
 
 #include <Filters/SwitchFilter.h>
+#include <Modules/RelaisModule.h>
 #include <PinFactory.h>
+#include "../../Mocks/MockBus.h"
 
 void setUp(void)
 {
@@ -237,6 +239,24 @@ void SwitchFilter_GetPin_OutOfRange_ReturnsEmpty()
     TEST_ASSERT_TRUE(filter.GetPin(PinDirection::Output, 2).expired());
 }
 
+// Without feedback, the controller does not know that a relay is still on after a restart
+void SwitchFilter_OffInput_AlreadyOff_IsSentAgain()
+{
+    // Arrange
+    MockBus bus;
+    RelaisModule module(bus, 0x10, 8);
+    SwitchFilter filter;
+    TEST_ASSERT_TRUE(Pin::Connect(module.GetPin(PinDirection::Input, 0), filter.GetControlOutputPin()));
+    bus.QueueResponse({ .Success = true });
+
+    // Act
+    filter.GetOffInputPin().lock()->SetState(DigitalValue(true));
+
+    // Assert
+    TEST_ASSERT_TRUE(bus.ExchangeCalled);
+    TEST_ASSERT_EQUAL(0x02, bus.LastExchangeData);
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -251,6 +271,7 @@ int main()
 
     RUN_TEST(SwitchFilter_GetPin_ReturnsPinByDirectionAndIndex);
     RUN_TEST(SwitchFilter_GetPin_OutOfRange_ReturnsEmpty);
+    RUN_TEST(SwitchFilter_OffInput_AlreadyOff_IsSentAgain);
     
     return UNITY_END();
 }

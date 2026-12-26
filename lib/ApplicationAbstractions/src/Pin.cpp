@@ -53,6 +53,12 @@ bool Pin::SetState(const PinState& newState) noexcept
     return true;
 }
 
+void Pin::Resend() noexcept
+{
+    if (m_direction == PinDirection::Output)
+        NotifyConnectedInputPins(true);
+}
+
 bool Pin::Connect(std::weak_ptr<Pin> inputPin, std::weak_ptr<Pin> outputPin) noexcept
 {
     const auto inputPinPtr = inputPin.lock();
@@ -120,14 +126,17 @@ std::vector<std::weak_ptr<Pin>> Pin::GetConnectedPins() const noexcept
     return connectedPins;
 }
 
-void Pin::NotifyConnectedInputPins() noexcept
+void Pin::NotifyConnectedInputPins(bool alsoWhenUnchanged) noexcept
 {
     // Index based: an observer may connect or destroy pins while we notify, which would invalidate iterators into m_connectedPins
     for (size_t i = 0; i < m_connectedPins.size();)
     {
         if (auto input = m_connectedPins[i].lock())
         {
-            input->SetState(input->GetStateFromOutputs());
+            const bool changed = input->SetState(input->GetStateFromOutputs());
+            if (!changed && alsoWhenUnchanged && input->m_observer)
+                input->m_observer->OnPinStateChanged(*input);
+
             ++i;
         }
         else

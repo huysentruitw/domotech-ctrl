@@ -49,6 +49,10 @@ public:
 
     bool SetState(const PinState& newState) noexcept;
 
+    // For an output: lets the connected inputs act on their state again although it did not change, because a module can
+    // be in another state than the pin says
+    void Resend() noexcept;
+
     static bool Connect(std::weak_ptr<Pin> inputPin, std::weak_ptr<Pin> outputPin) noexcept;
     static bool Disconnect(std::weak_ptr<Pin> inputPin, std::weak_ptr<Pin> outputPin) noexcept;
     bool IsConnected() const noexcept;
@@ -70,7 +74,7 @@ private:
 
     std::vector<std::weak_ptr<Pin>> m_connectedPins;
 
-    void NotifyConnectedInputPins() noexcept;
+    void NotifyConnectedInputPins(bool alsoWhenUnchanged = false) noexcept;
     void RemoveConnectedPin(const std::shared_ptr<Pin>& pinToRemove) noexcept;
     bool IsConnectedTo(const std::shared_ptr<Pin>& other) const noexcept;
     PinState GetStateFromOutputs() const noexcept;

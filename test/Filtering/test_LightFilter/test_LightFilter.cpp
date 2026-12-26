@@ -2,8 +2,10 @@
 #include <memory>
 
 #include <Filters/LightFilter.h>
+#include <Modules/RelaisModule.h>
 #include <PinFactory.h>
 #include "../../Mocks/MockFilterStateStore.h"
+#include "../../Mocks/MockBus.h"
 
 namespace
 {
@@ -506,6 +508,24 @@ void LightFilter_State_RunningTimer_DurationRemoved_StaysOff()
     TEST_ASSERT_EQUAL_STRING("[State]\nOnTimer=Stopped\n", store.States["hall"].c_str());
 }
 
+// Without feedback, the controller does not know that a relay is still on after a restart
+void LightFilter_OffInput_AlreadyOff_IsSentAgain()
+{
+    // Arrange
+    MockBus bus;
+    RelaisModule module(bus, 0x10, 8);
+    LightFilter filter;
+    TEST_ASSERT_TRUE(Pin::Connect(module.GetPin(PinDirection::Input, 0), filter.GetControlOutputPin()));
+    bus.QueueResponse({ .Success = true });
+
+    // Act
+    filter.GetOffInputPin().lock()->SetState(DigitalValue(true));
+
+    // Assert
+    TEST_ASSERT_TRUE(bus.ExchangeCalled);
+    TEST_ASSERT_EQUAL(0x02, bus.LastExchangeData);
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -532,6 +552,7 @@ int main()
     RUN_TEST(LightFilter_State_RunningTimer_WithFeedback_FollowsTheModule);
     RUN_TEST(LightFilter_State_RunningTimer_SwitchedByHandFirst_DoesNotResume);
     RUN_TEST(LightFilter_State_RunningTimer_DurationRemoved_StaysOff);
+    RUN_TEST(LightFilter_OffInput_AlreadyOff_IsSentAgain);
 
     return UNITY_END();
 }

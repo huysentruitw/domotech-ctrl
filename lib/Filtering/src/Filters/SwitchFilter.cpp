@@ -20,7 +20,9 @@ SwitchFilter::SwitchFilter(std::string_view id) noexcept
 
 void SwitchFilter::SetState(DigitalValue state) noexcept
 {
-    ControlOutputPin()->SetState(state);
+    // Also when it did not change: without feedback, the module can be in another state than the pin says
+    if (!ControlOutputPin()->SetState(state))
+        ControlOutputPin()->Resend();
 
     // If no feedback input is connected, use optimistic value
     if (!FeedbackInputPin()->IsConnected())

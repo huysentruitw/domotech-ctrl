@@ -15,6 +15,7 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_rom_sys.h"
+#include "esp_system.h"
 #include "esp_task_wdt.h"
 #include "nvs_flash.h"
 
@@ -65,6 +66,12 @@ void OnAllocationFailed(size_t size, uint32_t caps, const char* functionName)
     esp_rom_printf("Allocation of %u bytes failed in %s (caps 0x%x, free %u, largest block %u)\n",
         (unsigned)size, functionName ? functionName : "?", (unsigned)caps,
         (unsigned)heap_caps_get_free_size(caps), (unsigned)heap_caps_get_largest_free_block(caps));
+}
+
+StartReason GetStartReason()
+{
+    const auto reason = esp_reset_reason();
+    return reason == ESP_RST_POWERON || reason == ESP_RST_BROWNOUT ? StartReason::PowerOn : StartReason::Restart;
 }
 
 void RunSetupMode()
@@ -119,7 +126,7 @@ extern "C" void app_main()
 
     // The modules and filters must not wait for Wi-Fi: after a power cut the router may take minutes, or stay away
     homeAssistantBridge.Init(secrets.HaMqttUri, secrets.HaMqttUser, secrets.HaMqttPass, manager);
-    manager.Start();
+    manager.Start(GetStartReason());
 
     xTaskCreate(
         ProcessTask,    // Task function

@@ -23,6 +23,12 @@
 #include <string_view>
 #include <vector>
 
+enum class StartReason
+{
+    PowerOn, // Also when the supply voltage was too low: the modules can have lost their state
+    Restart, // The modules kept their state
+};
+
 using ChunkSinkFn = FunctionRef<bool(std::string_view chunk)>;
 
 class Manager final : public IGraphAccess
@@ -30,7 +36,7 @@ class Manager final : public IGraphAccess
 public:
     Manager(IStorage& storage, IBridge& bridge) noexcept;
 
-    void Start() noexcept;
+    void Start(StartReason reason) noexcept;
     void ProcessNext() noexcept;
     void Every100Ms() noexcept;
 

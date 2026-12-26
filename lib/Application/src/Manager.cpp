@@ -25,7 +25,7 @@ Manager::Manager(IStorage& storage, IBridge& bridge) noexcept
 {
 }
 
-void Manager::Start() noexcept
+void Manager::Start(StartReason reason) noexcept
 {
     LockGuard guard(m_syncRoot);
 
@@ -48,6 +48,12 @@ void Manager::Start() noexcept
 
             return filter;
         });
+
+    if (reason == StartReason::PowerOn)
+    {
+        for (const auto& filter : m_filters)
+            filter->OnPowerLost();
+    }
 
     for (auto& filter : m_filters)
         m_bridge.RegisterAsDevice(filter);

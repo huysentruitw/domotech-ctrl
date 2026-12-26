@@ -37,6 +37,7 @@ private:
     {
         uint8_t LastOnPercentage = MaximumDimPercentage;
         bool OnTimerRunning = false;
+        uint8_t CurrentPercentage = 0;
 
         bool operator==(const State&) const noexcept = default;
     };
@@ -56,18 +57,20 @@ private:
     uint8_t m_pressDurationInHundredMs = 0;
     DimmingDirection m_dimmingDirection = DimmingDirection::Down;
     uint32_t m_onTimeLeftIn100Ms = 0; // 0 when the timer is not running
-    bool m_resumeOnTimer = false;
+    bool m_restorePending = true; // Until the module is told the state after a start
+    State m_stateToRestore;
     State m_savedState;
     State m_previousState;
     uint8_t m_unchangedForIn100Ms = 0;
 
     void Every100Ms() noexcept override;
+    void OnPowerLost() noexcept override;
     void OnPinStateChanged(const Pin& pin) noexcept override;
 
     void OnPulseOnOnInput() noexcept;
     void SwitchOnWithTimer() noexcept;
     void CountDownOnTimer() noexcept;
-    void ResumeOnTimer() noexcept;
+    void RestoreState() noexcept;
     void LoadState() noexcept;
     void SaveStateWhenSettled() noexcept;
     void HandleLongPress() noexcept;

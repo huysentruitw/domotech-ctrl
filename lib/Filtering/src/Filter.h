@@ -26,6 +26,9 @@ public:
 
     virtual void Every100Ms() noexcept { }
 
+    // Called after loading, before the first Every100Ms, when the power was off: what was on must then not come back on
+    virtual void OnPowerLost() noexcept { }
+
     std::span<const SettingDescriptor> GetSettingDescriptors() const noexcept;
 
     bool TryApplySettings(std::string_view settings) noexcept;

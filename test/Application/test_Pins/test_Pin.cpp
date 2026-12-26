@@ -538,6 +538,21 @@ void DigitalInput_OtherValueType_ConnectFails()
     TEST_ASSERT_FALSE(inputPin->IsConnected());
 }
 
+void DigitalInput_CreatedOn_IsOffAfterDisconnecting()
+{
+    // Arrange
+    auto inputPin = PinFactory::CreateInputPin<DigitalValue>(nullptr, DigitalValue(true));
+    auto outputPin = PinFactory::CreateOutputPin<DigitalValue>(DigitalValue(true));
+    TEST_ASSERT_TRUE(inputPin->GetStateAs<DigitalValue>());
+    Pin::Connect(inputPin, outputPin);
+
+    // Act
+    Pin::Disconnect(inputPin, outputPin);
+
+    // Assert: the initial state only counts until the first change
+    TEST_ASSERT_FALSE(inputPin->GetStateAs<DigitalValue>());
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -571,6 +586,7 @@ int main()
     RUN_TEST(DigitalInput_Destroyed_DisconnectsEveryOutput);
     RUN_TEST(DigitalInput_SameOutputTwice_ConnectFails);
     RUN_TEST(DigitalInput_OtherValueType_ConnectFails);
+    RUN_TEST(DigitalInput_CreatedOn_IsOffAfterDisconnecting);
 
     return UNITY_END();
 }

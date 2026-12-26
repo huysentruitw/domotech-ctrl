@@ -1,5 +1,6 @@
 #include <unity.h>
 #include <Filters/ClimateFilter.h>
+#include <Filters/DimmerFilter.h>
 #include <Filters/LightFilter.h>
 #include <Manager.h>
 
@@ -703,11 +704,29 @@ void UpdateFilter_OneButtonLess_FreesOnlyThatButton()
     TEST_ASSERT_EQUAL(1, light->GetToggleInputPin().lock()->GetConnectedPins().size());
 }
 
+void Start_DimmerThatWasOn_IsOnAgain()
+{
+    // Arrange
+    manager.reset();
+    storage->WriteFile("Modules.ini", "[Module]\nType=Dimmer\nAddress=4\nInitialData=0000\n");
+    storage->WriteFile("Filter.ini", "[Filter]\nId=0000000d\nName=Living\nType=Dimmer\nConnections=O0=A4:I0\n");
+    storage->WriteFile("State_0000000d.ini", "[State]\nLevel=60\nOnTimer=Stopped\nCurrent=60\n");
+
+    // Act
+    Manager restarted(*storage, *bridge);
+    restarted.Start();
+
+    // Assert
+    const auto dimmer = std::static_pointer_cast<DimmerFilter>(RegisteredFilter("0000000d"));
+    TEST_ASSERT_EQUAL(60, dimmer->GetControlOutputPin().lock()->GetStateAs<DimmerControlValue>().GetPercentage());
+}
+
 int main(int argc, char** argv)
 {
     UNITY_BEGIN();
 
     RUN_TEST(Start_RestoresTheClimateState);
+    RUN_TEST(Start_DimmerThatWasOn_IsOnAgain);
     RUN_TEST(RunningTimer_SurvivesAnUpdateAndARestart);
     RUN_TEST(Start_ClimateFilterBeforeOthers_RestoresItsState);
     RUN_TEST(UpdateFilter_KeepsTheClimateState);

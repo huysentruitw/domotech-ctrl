@@ -22,6 +22,15 @@ void Module::Tick(uint16_t tick) noexcept
     if (response.Success)
     {
         m_priority = response.BoostPriority ? 1 : m_defaultPriority;
+
+        // The outputs kept their state while the controller restarted, so send what they have to be now. Filters with
+        // feedback just got it from this first poll, and so keep on what is on
+        if (!m_hasAnswered)
+        {
+            m_hasAnswered = true;
+            MarkConnectedOutputsUnconfirmed();
+        }
+
         ResendUnconfirmedOutputs();
     }
     else
@@ -50,6 +59,16 @@ void Module::UpdateOutput(const Pin& pin) noexcept
         m_unconfirmedOutputs &= ~mask;
     else
         m_unconfirmedOutputs |= mask;
+}
+
+void Module::MarkConnectedOutputsUnconfirmed() noexcept
+{
+    // Only connected ones: an output that no filter uses is not ours to switch
+    for (uint8_t i = 0; i < m_inputPins.size(); ++i)
+    {
+        if (m_inputPins[i]->IsConnected())
+            m_unconfirmedOutputs |= 1 << i;
+    }
 }
 
 void Module::ResendUnconfirmedOutputs() noexcept

@@ -21,6 +21,7 @@ public:
 private:
     uint32_t m_demandDurationIn100Ms = 0;
     uint32_t m_overrunLeftIn100Ms = 0;
+    bool m_startOverrun = true;
 
     void OnPinStateChanged(const Pin& pin) noexcept override;
     void Update(bool timePassed) noexcept;

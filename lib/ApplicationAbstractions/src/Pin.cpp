@@ -1,9 +1,8 @@
 #include "Pin.h"
 
-Pin::Pin(const PinDirection direction, const PinState defaultState, IPinObserver* observer) noexcept
+Pin::Pin(const PinDirection direction, const PinState initialState, IPinObserver* observer) noexcept
     : m_direction(direction)
-    , m_defaultState(defaultState)
-    , m_state(defaultState)
+    , m_state(initialState)
     , m_observer(observer)
 {
 }
@@ -155,5 +154,9 @@ PinState Pin::GetStateFromOutputs() const noexcept
             highest = output;
     }
 
-    return highest ? highest->m_state : m_defaultState;
+    if (highest)
+        return highest->m_state;
+
+    // Not connected: the default of the value type
+    return std::visit([]<typename TState>(const TState&) { return PinState(TState{}); }, m_state);
 }

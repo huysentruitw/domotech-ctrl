@@ -63,5 +63,8 @@ private:
 
     uint16_t m_unconfirmedOutputs = 0; // One bit per input pin; no module has more than 16
 
+    bool m_hasAnswered = false;
+
+    void MarkConnectedOutputsUnconfirmed() noexcept;
     void ResendUnconfirmedOutputs() noexcept;
 };

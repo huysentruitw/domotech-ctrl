@@ -71,6 +71,7 @@ private:
     void Run(ShutterCommand direction) noexcept;
     void SwitchOnWhenAllowed() noexcept;
     void SwitchOff(ShutterCommand direction) noexcept;
+    void OnFeedback(ShutterCommand direction, bool isOn) noexcept;
     void StartReversePause(ShutterCommand direction) noexcept;
     void RunTowardsTarget() noexcept;
     void TrackMovement() noexcept;

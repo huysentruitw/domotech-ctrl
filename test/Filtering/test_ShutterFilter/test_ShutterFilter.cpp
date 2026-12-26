@@ -2,6 +2,11 @@
 #include <memory>
 
 #include <Filters/ShutterFilter.h>
+#include <Modules/RelaisModule.h>
+
+#include <algorithm>
+
+#include "../../Mocks/MockBus.h"
 
 void setUp(void)
 {
@@ -537,6 +542,85 @@ void ShutterFilter_SetPosition_ButtonTakesOver()
     TEST_ASSERT_EQUAL(100, filter.GetPosition().value());
 }
 
+// The relays keep their state while the controller restarts, so the motor can still run
+struct ShutterAfterRestart
+{
+    MockBus Bus;
+    RelaisModule Module { Bus, 0x10, 8 };
+    ShutterFilter Filter;
+
+    ShutterAfterRestart(bool withFeedback, uint16_t relays)
+    {
+        Bus.SucceedsWhenQueueIsEmpty = true;
+        Bus.QueueResponse({ .Success = true, .RespondedWithTypeAndData = true, .Data = relays });
+
+        Pin::Connect(Module.GetPin(PinDirection::Input, 0), Filter.GetOpenOutputPin());
+        Pin::Connect(Module.GetPin(PinDirection::Input, 1), Filter.GetCloseOutputPin());
+        if (withFeedback)
+        {
+            Pin::Connect(Filter.GetOpenFeedbackInputPin(), Module.GetPin(PinDirection::Output, 0));
+            Pin::Connect(Filter.GetCloseFeedbackInputPin(), Module.GetPin(PinDirection::Output, 1));
+        }
+    }
+
+    // The relay with this index
+    bool WasSwitched(int index, bool on) const
+    {
+        return std::count(Bus.SentData.begin(), Bus.SentData.end(), (on ? 0x01 : 0x02) | (index << 4)) > 0;
+    }
+};
+
+void ShutterFilter_Restart_WithoutFeedback_ReleasesBothOutputs()
+{
+    // Arrange
+    ShutterAfterRestart shutter(false, 0x0001);
+
+    // Act
+    shutter.Module.Tick(0);
+
+    // Assert
+    TEST_ASSERT_TRUE(shutter.WasSwitched(0, false));
+    TEST_ASSERT_TRUE(shutter.WasSwitched(1, false));
+    TEST_ASSERT_FALSE(shutter.WasSwitched(0, true) || shutter.WasSwitched(1, true));
+}
+
+void ShutterFilter_Restart_WithFeedback_GoesOnUntilTheEnd()
+{
+    for (const int relay : { 0, 1 })
+    {
+        // Arrange
+        ShutterAfterRestart shutter(true, 1 << relay);
+        TEST_ASSERT_TRUE(shutter.Filter.TryApplySettings("OpenTime:10,CloseTime:10"));
+
+        // Act
+        shutter.Module.Tick(0);
+
+        // Assert
+        TEST_ASSERT_EQUAL(relay == 0, IsOpening(shutter.Filter));
+        TEST_ASSERT_EQUAL(relay == 1, IsClosing(shutter.Filter));
+        TEST_ASSERT_FALSE(shutter.WasSwitched(relay, false));
+        TEST_ASSERT_FALSE(shutter.WasSwitched(1 - relay, true));
+
+        Wait(shutter.Filter, 111); // 10 s, plus 10 %
+        TEST_ASSERT_TRUE(shutter.WasSwitched(relay, false));
+        TEST_ASSERT_EQUAL(relay == 0 ? 100 : 0, shutter.Filter.GetPosition().value());
+    }
+}
+
+void ShutterFilter_LateFeedbackAfterStop_DoesNotStartItAgain()
+{
+    // Arrange
+    ShutterFilter filter;
+    filter.Open();
+    filter.Stop();
+
+    // Act: the relay reports late that it was on
+    filter.GetOpenFeedbackInputPin().lock()->SetState(DigitalValue(true));
+
+    // Assert
+    TEST_ASSERT_FALSE(IsOpening(filter));
+}
+
 int main(int argc, char** argv)
 {
     UNITY_BEGIN();
@@ -564,6 +648,9 @@ int main(int argc, char** argv)
     RUN_TEST(ShutterFilter_SetPosition_WithoutAKnownPosition_FirstGoesToTheNearestEnd);
     RUN_TEST(ShutterFilter_SetPosition_AllTheWay_RunsTheFullTime);
     RUN_TEST(ShutterFilter_SetPosition_ButtonTakesOver);
+    RUN_TEST(ShutterFilter_Restart_WithoutFeedback_ReleasesBothOutputs);
+    RUN_TEST(ShutterFilter_Restart_WithFeedback_GoesOnUntilTheEnd);
+    RUN_TEST(ShutterFilter_LateFeedbackAfterStop_DoesNotStartItAgain);
 
     return UNITY_END();
 }

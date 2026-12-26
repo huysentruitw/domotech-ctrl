@@ -1,9 +1,12 @@
 #include <unity.h>
+#include <algorithm>
 #include <memory>
 
 #include <Filters/LightFilter.h>
+#include <Modules/RelaisModule.h>
 #include <PinFactory.h>
 #include "../../Mocks/MockFilterStateStore.h"
+#include "../../Mocks/MockBus.h"
 
 namespace
 {
@@ -506,6 +509,46 @@ void LightFilter_State_RunningTimer_DurationRemoved_StaysOff()
     TEST_ASSERT_EQUAL_STRING("[State]\nOnTimer=Stopped\n", store.States["hall"].c_str());
 }
 
+// The relay keeps its state while the controller restarts
+void LightFilter_Restart_WithFeedback_StaysOn()
+{
+    // Arrange
+    MockBus bus;
+    bus.SucceedsWhenQueueIsEmpty = true;
+    RelaisModule module(bus, 0x10, 8);
+    LightFilter filter;
+    TEST_ASSERT_TRUE(Pin::Connect(module.GetPin(PinDirection::Input, 0), filter.GetControlOutputPin()));
+    TEST_ASSERT_TRUE(Pin::Connect(filter.GetFeedbackInputPin(), module.GetPin(PinDirection::Output, 0)));
+    bus.QueueResponse({ .Success = true, .RespondedWithTypeAndData = true, .Data = 0x0001 }); // Relay 0 is on
+
+    // Act
+    for (auto i = 0; i < 5; i++)
+        module.Tick(0);
+
+    // Assert
+    TEST_ASSERT_TRUE(filter.GetFeedbackOutputPin().lock()->GetStateAs<DigitalValue>());
+    TEST_ASSERT_EQUAL(0, std::count(bus.SentData.begin(), bus.SentData.end(), 0x02));
+}
+
+void LightFilter_Restart_WithoutFeedback_SwitchesOff()
+{
+    // Arrange
+    MockBus bus;
+    bus.SucceedsWhenQueueIsEmpty = true;
+    RelaisModule module(bus, 0x10, 8);
+    LightFilter filter;
+    TEST_ASSERT_TRUE(Pin::Connect(module.GetPin(PinDirection::Input, 0), filter.GetControlOutputPin()));
+    bus.QueueResponse({ .Success = true, .RespondedWithTypeAndData = true, .Data = 0x0001 }); // Relay 0 is on
+
+    // Act
+    for (auto i = 0; i < 5; i++)
+        module.Tick(0);
+
+    // Assert: The filter counts as off, so the relay must be too
+    TEST_ASSERT_FALSE(filter.GetFeedbackOutputPin().lock()->GetStateAs<DigitalValue>());
+    TEST_ASSERT_EQUAL(1, std::count(bus.SentData.begin(), bus.SentData.end(), 0x02));
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -532,6 +575,8 @@ int main()
     RUN_TEST(LightFilter_State_RunningTimer_WithFeedback_FollowsTheModule);
     RUN_TEST(LightFilter_State_RunningTimer_SwitchedByHandFirst_DoesNotResume);
     RUN_TEST(LightFilter_State_RunningTimer_DurationRemoved_StaysOff);
+    RUN_TEST(LightFilter_Restart_WithFeedback_StaysOn);
+    RUN_TEST(LightFilter_Restart_WithoutFeedback_SwitchesOff);
 
     return UNITY_END();
 }

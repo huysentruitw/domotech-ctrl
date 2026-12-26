@@ -24,6 +24,7 @@ public:
         LastExchangeData = data;
         LastForceDataExchange = forceDataExchange;
         LastExchangeRetries = retries;
+        SentData.push_back(data);
         
         return GetNextResponse();
     }
@@ -41,6 +42,7 @@ public:
         LastExchangeData = 0;
         LastForceDataExchange = false;
         LastExchangeRetries = 0;
+        SentData.clear();
     }
 
 private:
@@ -53,7 +55,7 @@ private:
     ScanResponse GetNextResponse() const noexcept
     {
         if (ResponseQueue.empty())
-            return { .Success = false };
+            return { .Success = SucceedsWhenQueueIsEmpty };
         
         ScanResponse response = ResponseQueue.front();
         ResponseQueue.pop();
@@ -68,4 +70,6 @@ public:
     mutable bool LastForceDataExchange = false;
     mutable uint8_t LastExchangeRetries = 0;
     mutable std::queue<ScanResponse> ResponseQueue;
+    mutable std::vector<uint16_t> SentData; // Of every exchange, polls included
+    bool SucceedsWhenQueueIsEmpty = false;
 };

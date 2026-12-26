@@ -32,7 +32,7 @@ constexpr const char* PinStateTypes[] = {
 class Pin final
 {
 public:
-    Pin(const PinDirection direction, const PinState defaultState, IPinObserver* observer = nullptr) noexcept;
+    Pin(const PinDirection direction, const PinState initialState, IPinObserver* observer = nullptr) noexcept;
 
     ~Pin() noexcept;
 
@@ -62,7 +62,6 @@ public:
 
 private:
     const PinDirection m_direction;
-    const PinState m_defaultState;
     PinState m_state;
     IPinObserver* m_observer = nullptr;
 

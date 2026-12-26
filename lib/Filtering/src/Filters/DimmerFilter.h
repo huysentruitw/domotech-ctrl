@@ -37,6 +37,7 @@ private:
     {
         uint8_t LastOnPercentage = MaximumDimPercentage;
         bool OnTimerRunning = false;
+        uint8_t CurrentPercentage = 0;
 
         bool operator==(const State&) const noexcept = default;
     };

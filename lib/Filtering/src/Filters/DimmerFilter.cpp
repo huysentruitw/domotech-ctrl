@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <optional>
 #include <string>
 
 namespace
@@ -18,25 +19,41 @@ namespace
 
     constexpr size_t OnDurationSetting = 0;
     constexpr size_t OnLevelSetting = 1;
+
+    // Of a dimmer that is on, so 0 is not valid
+    std::optional<uint8_t> TryParsePercentage(std::string_view text) noexcept
+    {
+        int percentage = 0;
+        const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), percentage);
+        if (error != std::errc() || end != text.data() + text.size()
+            || percentage < DimmerFilter::MinimumDimPercentage || percentage > DimmerFilter::MaximumDimPercentage)
+        {
+            return std::nullopt;
+        }
+
+        return static_cast<uint8_t>(percentage);
+    }
 }
 
 DimmerFilter::DimmerFilter(std::string_view id, IFilterStateStore* stateStore) noexcept
     : Filter(FilterType::Dimmer, id)
     , m_stateStore(stateStore)
 {
+    LoadState();
+
     m_inputPins = {
         PinFactory::CreateInputPin<DigitalValue>("Toggle", this),
         PinFactory::CreateInputPin<DigitalValue>("On", this),
         PinFactory::CreateInputPin<DigitalValue>("Off", this)
     };
 
+    // Start with the level from before the restart: the module cannot tell what it is
     m_outputPins = {
-        PinFactory::CreateOutputPin<DimmerControlValue>("Control"),
-        PinFactory::CreateOutputPin<DigitalValue>("Feedback")
+        PinFactory::CreateOutputPin("Control", DimmerControlValue(m_savedState.CurrentPercentage, 2)),
+        PinFactory::CreateOutputPin("Feedback", DigitalValue(m_savedState.CurrentPercentage > 0))
     };
 
     DefineSettings(Settings);
-    LoadState();
 }
 
 uint8_t DimmerFilter::GetLastOnPercentage() noexcept
@@ -148,19 +165,11 @@ void DimmerFilter::LoadState() noexcept
         [&](std::string_view key, std::string_view value)
         {
             if (key == "Level")
-            {
-                int percentage = 0;
-                const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), percentage);
-                if (error == std::errc() && end == value.data() + value.size()
-                    && percentage >= MinimumDimPercentage && percentage <= MaximumDimPercentage)
-                {
-                    m_savedState.LastOnPercentage = static_cast<uint8_t>(percentage);
-                }
-            }
+                m_savedState.LastOnPercentage = TryParsePercentage(value).value_or(m_savedState.LastOnPercentage);
+            else if (key == "Current")
+                m_savedState.CurrentPercentage = TryParsePercentage(value).value_or(0);
             else if (key == "OnTimer")
-            {
                 m_savedState.OnTimerRunning = value == "Running";
-            }
         });
 
     m_lastOnPercentage = m_savedState.LastOnPercentage;
@@ -172,7 +181,13 @@ void DimmerFilter::LoadState() noexcept
 
 void DimmerFilter::SaveStateWhenSettled() noexcept
 {
-    const State state { .LastOnPercentage = m_lastOnPercentage, .OnTimerRunning = m_onTimeLeftIn100Ms > 0 };
+    const State state
+    {
+        .LastOnPercentage = m_lastOnPercentage,
+        .OnTimerRunning = m_onTimeLeftIn100Ms > 0,
+        .CurrentPercentage = static_cast<uint8_t>(GetCurrentPercentage()),
+    };
+
     if (state != m_previousState)
     {
         m_previousState = state;
@@ -191,6 +206,7 @@ void DimmerFilter::SaveStateWhenSettled() noexcept
         {
             iniWriter.WriteKeyValue("Level", std::to_string(state.LastOnPercentage));
             iniWriter.WriteKeyValue("OnTimer", state.OnTimerRunning ? "Running" : "Stopped");
+            iniWriter.WriteKeyValue("Current", std::to_string(state.CurrentPercentage));
         });
 }
 

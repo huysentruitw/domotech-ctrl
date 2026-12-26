@@ -195,8 +195,10 @@ Device settings are persisted in NVS (Non-Volatile Storage) and on the device's 
 - A hash of the API password, once one is set
 - Module configurations (addresses, types, names, pins)
 - Filter definitions and connections
-- What a filter has to remember: the last brightness of a dimmer, a timer that is running, and the mode and preset of a climate filter
+- What a filter has to remember: the last brightness of a dimmer and whether it is on, a timer that is running, and the mode and preset of a climate filter
 - Bus parameters
+
+After a firmware update, another restart or a power cut, lights, switches and shutters go on with what their feedback reports. Without feedback connected, they go off. Dimmers have no feedback and go back to the level they had. A heating source switches off its boiler and lets the pump run on.
 
 After initial setup, the device will automatically connect to the configured WiFi network and Home Assistant MQTT broker on startup.
 

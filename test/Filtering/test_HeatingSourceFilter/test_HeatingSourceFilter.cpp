@@ -1,8 +1,12 @@
 #include <unity.h>
 
 #include <Filters/HeatingSourceFilter.h>
+#include <Modules/RelaisModule.h>
 #include <PinFactory.h>
 
+#include "../../Mocks/MockBus.h"
+
+#include <algorithm>
 #include <memory>
 #include <vector>
 
@@ -15,7 +19,7 @@ namespace
         std::shared_ptr<Pin> boiler = PinFactory::CreateInputPin<DigitalValue>();
         std::shared_ptr<Pin> pump = PinFactory::CreateInputPin<DigitalValue>();
 
-        Installation()
+        explicit Installation(bool justStarted = false)
         {
             for (size_t i = 0; i < 4; i++)
             {
@@ -25,6 +29,9 @@ namespace
 
             Pin::Connect(boiler, filter->GetPin(PinDirection::Output, 0));
             Pin::Connect(pump, filter->GetPin(PinDirection::Output, 1));
+
+            if (!justStarted)
+                WaitSeconds(300); // The pump runs on after a start
         }
 
         void Valve(size_t index, bool open) { valves[index]->SetState(DigitalValue(open)); }
@@ -187,6 +194,32 @@ void HeatingSourceFilter_Settings_AreWholeSecondsWithinLimits()
     TEST_ASSERT_EQUAL_STRING("StartDelay:120,PumpOverrun:300", heating.filter->FormatSettings().c_str());
 }
 
+void HeatingSourceFilter_Restart_StopsTheBoilerAndRunsThePumpOn()
+{
+    // Arrange: the boiler can still be on, or hot
+    MockBus bus;
+    bus.SucceedsWhenQueueIsEmpty = true;
+    RelaisModule module(bus, 0x10, 8);
+    Installation heating(true);
+    Pin::Connect(module.GetPin(PinDirection::Input, 0), heating.filter->GetPin(PinDirection::Output, 0));
+    Pin::Connect(module.GetPin(PinDirection::Input, 1), heating.filter->GetPin(PinDirection::Output, 1));
+    const auto countSent = [&](uint16_t command) { return std::count(bus.SentData.begin(), bus.SentData.end(), command); };
+
+    // Act
+    module.Tick(0);
+    heating.WaitSeconds(299);
+
+    // Assert
+    TEST_ASSERT_EQUAL(1, countSent(0x02)); // Boiler off
+    TEST_ASSERT_EQUAL(0, countSent(0x01)); // Boiler on
+    TEST_ASSERT_EQUAL(0, countSent(0x12)); // Pump off
+    TEST_ASSERT_TRUE(heating.PumpOn());
+
+    heating.WaitSeconds(1);
+    TEST_ASSERT_EQUAL(1, countSent(0x12));
+    TEST_ASSERT_FALSE(heating.PumpOn());
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -199,6 +232,7 @@ int main()
     RUN_TEST(HeatingSourceFilter_DemandDuringTheOverrun_KeepsThePumpRunning);
     RUN_TEST(HeatingSourceFilter_Settings_ChangeTheTimes);
     RUN_TEST(HeatingSourceFilter_Settings_AreWholeSecondsWithinLimits);
+    RUN_TEST(HeatingSourceFilter_Restart_StopsTheBoilerAndRunsThePumpOn);
 
     return UNITY_END();
 }

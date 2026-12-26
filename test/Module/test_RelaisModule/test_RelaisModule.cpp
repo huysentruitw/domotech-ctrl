@@ -1,7 +1,9 @@
 #include <unity.h>
+#include <algorithm>
 #include <memory>
 
 #include <Modules/RelaisModule.h>
+#include <PinFactory.h>
 #include "../../Mocks/MockBus.h"
 
 void setUp(void)
@@ -294,6 +296,31 @@ void RelaisModule_LostCommands_AreAllSentAgain()
     TEST_ASSERT_TRUE(bus.ResponseQueue.empty());
 }
 
+void RelaisModule_Start_SendsOnlyTheConnectedOutputsOnce()
+{
+    for (const int failedPolls : { 0, 10 })
+    {
+        // Arrange: the relais can still be in the state from before the restart
+        MockBus bus;
+        RelaisModule module(bus, 0x20, 4);
+        const auto output = PinFactory::CreateOutputPin<DigitalValue>();
+        Pin::Connect(module.GetPin(PinDirection::Input, 2), output);
+        for (auto i = 0; i < failedPolls; i++)
+            module.Tick(0);
+        bus.SucceedsWhenQueueIsEmpty = true;
+        bus.ClearCalls();
+
+        // Act: long enough for a module that is polled less often because it did not answer
+        for (auto tick = 0; tick < 256; tick++)
+            module.Tick(tick);
+
+        // Assert
+        const auto commands = std::count_if(bus.SentData.begin(), bus.SentData.end(), [](uint16_t data) { return data != 0x06; });
+        TEST_ASSERT_EQUAL(1, commands);
+        TEST_ASSERT_EQUAL(1, std::count(bus.SentData.begin(), bus.SentData.end(), 0x22)); // CMD2 (0x02) | (index(2) << 4)
+    }
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -309,6 +336,7 @@ int main()
     RUN_TEST(RelaisModule_LostCommand_IsSentAgainWithTheLatestState);
     RUN_TEST(RelaisModule_LostCommand_IsNotSentWhileTheModuleIsAbsent);
     RUN_TEST(RelaisModule_LostCommands_AreAllSentAgain);
+    RUN_TEST(RelaisModule_Start_SendsOnlyTheConnectedOutputsOnce);
     
     return UNITY_END();
 }

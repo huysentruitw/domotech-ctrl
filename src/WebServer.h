@@ -10,6 +10,8 @@
 
 #include <string_view>
 
+const char* DescribeLastRestart() noexcept;
+
 class WebServer final
 {
 public:

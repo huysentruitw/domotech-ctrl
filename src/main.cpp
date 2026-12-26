@@ -5,6 +5,7 @@
 #include <Wifi.h>
 
 #include "FirmwareRollback.h"
+#include "HealthTask.h"
 #include "KeyVault.h"
 #include "KeyVaultPasswordHashStore.h"
 #include "SetupWebServer.h"
@@ -139,6 +140,7 @@ extern "C" void app_main()
 
     systemClock.Init();
     homeAssistantBridge.Connect();
+    HealthTask::Start(FIRMWARE_VERSION, manager, wifi, homeAssistantBridge);
 
     const bool webServerStarted = WebServer::Start(
         FIRMWARE_VERSION,

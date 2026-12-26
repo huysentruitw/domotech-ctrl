@@ -1,19 +1,5 @@
 #include "Pin.h"
 
-namespace
-{
-    // Removes the given pin, and the pins that no longer exist
-    void RemovePin(std::vector<std::weak_ptr<Pin>>& pins, const std::shared_ptr<Pin>& pinToRemove) noexcept
-    {
-        std::erase_if(pins, [&](const std::weak_ptr<Pin>& p) { return p.expired() || p.lock() == pinToRemove; });
-    }
-
-    void RemoveExpiredPins(std::vector<std::weak_ptr<Pin>>& pins) noexcept
-    {
-        RemovePin(pins, nullptr);
-    }
-}
-
 Pin::Pin(const PinDirection direction, const PinState defaultState, IPinObserver* observer) noexcept
     : m_direction(direction)
     , m_defaultState(defaultState)
@@ -27,11 +13,7 @@ Pin::~Pin()
     for (const auto& connectedPin : m_connectedPins)
     {
         if (const auto pin = connectedPin.lock())
-        {
-            RemoveExpiredPins(pin->m_connectedPins); // This pin has expired already
-            if (m_direction == PinDirection::Output)
-                pin->SetState(pin->GetStateFromOutputs());
-        }
+            pin->RemoveConnectedPin(nullptr); // This pin has expired already
     }
 }
 
@@ -110,11 +92,9 @@ bool Pin::Disconnect(std::weak_ptr<Pin> inputPin, std::weak_ptr<Pin> outputPin) 
     if (inputPinPtr->m_direction != PinDirection::Input || !inputPinPtr->IsConnectedTo(outputPinPtr))
         return false; // Not connected
 
-    // Remove the connection
-    RemovePin(inputPinPtr->m_connectedPins, outputPinPtr);
-    RemovePin(outputPinPtr->m_connectedPins, inputPinPtr);
-
-    inputPinPtr->SetState(inputPinPtr->GetStateFromOutputs());
+    // Input last: its observer must see both sides disconnected
+    outputPinPtr->RemoveConnectedPin(inputPinPtr);
+    inputPinPtr->RemoveConnectedPin(outputPinPtr);
     return true;
 }
 
@@ -157,6 +137,15 @@ void Pin::NotifyConnectedInputPins() noexcept
             m_connectedPins.erase(m_connectedPins.begin() + i);
         }
     }
+}
+
+// Also removes the pins that no longer exist
+void Pin::RemoveConnectedPin(const std::shared_ptr<Pin>& pinToRemove) noexcept
+{
+    std::erase_if(m_connectedPins, [&](const std::weak_ptr<Pin>& p) { return p.expired() || p.lock() == pinToRemove; });
+
+    if (m_direction == PinDirection::Input)
+        SetState(GetStateFromOutputs());
 }
 
 bool Pin::IsDigital() const noexcept

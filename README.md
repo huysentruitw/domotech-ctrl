@@ -227,7 +227,7 @@ Filters connect module pins together and expose them to Home Assistant:
 - **HeatingSource**: Runs a boiler and circulation pump while any of up to six inputs asks for heat, with a start delay for the boiler and an overrun for the pump; not exposed to Home Assistant
 - **TemperatureSensor**: Reads a module's temperature, exposed as a temperature sensor
 
-An input takes several wires, and the highest value counts: an on/off input is on while any of them is on, a dimmer channel follows the brightest, and a thermostat the warmest sensor. So to control a light with several buttons, wire each button to the same toggle input. A filter holds at most 8 wires in total.
+An input takes several wires, and the highest value counts: an on/off input is on while any of them is on, a dimmer channel follows the brightest, and a thermostat the warmest sensor. So to control a light with several buttons, wire each button to the same toggle input. A filter holds at most 16 wires in total.
 
 ## License
 

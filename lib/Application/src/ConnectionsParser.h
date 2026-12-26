@@ -127,6 +127,9 @@ constexpr bool ParseMapping(Mapping &out, char const *&cur, char const *end) noe
     return true;
 }
 
+// Also enforced by the configurator: MAX_MAPPINGS_PER_FILTER in configurator/src/api/model.ts
+inline constexpr std::size_t MaxConnectionsPerFilter = 16;
+
 template<std::size_t MaxMappings>
 constexpr std::optional<StaticList<Mapping, MaxMappings>> TryParseConnections(std::string_view text) noexcept
 {

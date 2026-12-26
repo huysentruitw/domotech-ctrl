@@ -310,7 +310,7 @@ std::unique_ptr<Filter> Manager::CreateAndConnectFilter(std::string_view id, std
     if (reason == StartReason::PowerOn)
         filter->OnPowerLost();
 
-    const auto mappings = TryParseConnections<8>(connections);
+    const auto mappings = TryParseConnections<MaxConnectionsPerFilter>(connections);
     if (!mappings)
         return fail(CreateFilterStatus::FailedToParseConnections);
 

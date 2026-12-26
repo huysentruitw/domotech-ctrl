@@ -124,8 +124,8 @@ describe('connect', () => {
     expect(result.ok && result.draft).toBe(draft);
   });
 
-  it('caps a filter at 8 connections', () => {
-    const full = lamp(Array.from({ length: 8 }, (_, i) => `O0=A5:I${i}`).join(','));
+  it('caps a filter at 16 connections', () => {
+    const full = lamp(Array.from({ length: 16 }, (_, i) => `O0=A5:I${i}`).join(','));
     const result = connect([full], 'lamp', m('I0=A3:O0'));
     expect(result.ok).toBe(false);
   });

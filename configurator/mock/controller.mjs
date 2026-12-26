@@ -130,7 +130,7 @@ export function createMockController({ restartMs = 2000 } = {}) {
       if (!match) return null;
       mappings.push({ local: [match[1], +match[2]], address: +match[3], remote: [match[4], +match[5]] });
     }
-    return mappings.length <= 8 ? mappings : null;
+    return mappings.length <= 16 ? mappings : null;
   }
 
   function validateFilter(filter) {

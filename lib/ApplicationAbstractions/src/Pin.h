@@ -69,10 +69,10 @@ private:
 
     std::string m_name; // Owned: module pin names are given by the user, not literals
 
-    std::vector<std::weak_ptr<Pin>> m_connectedOutputPins;
-    std::vector<std::weak_ptr<Pin>> m_connectedInputPins;
+    std::vector<std::weak_ptr<Pin>> m_connectedPins; // Outputs for an input pin, inputs for an output pin
 
     void NotifyConnectedInputPins() noexcept;
+    bool IsConnectedTo(const std::shared_ptr<Pin>& other) const noexcept;
     bool IsDigital() const noexcept;
     PinState GetStateFromOutputs() const noexcept;
 };

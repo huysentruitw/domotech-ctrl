@@ -59,6 +59,18 @@ void Pin::Resend() noexcept
         NotifyConnectedInputPins(true);
 }
 
+bool Pin::IsConfirmed() const noexcept
+{
+    if (m_direction == PinDirection::Input)
+        return m_confirmed;
+
+    return std::all_of(m_connectedPins.begin(), m_connectedPins.end(), [](const std::weak_ptr<Pin>& p)
+    {
+        const auto input = p.lock();
+        return !input || input->m_confirmed;
+    });
+}
+
 bool Pin::Connect(std::weak_ptr<Pin> inputPin, std::weak_ptr<Pin> outputPin) noexcept
 {
     const auto inputPinPtr = inputPin.lock();

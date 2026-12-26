@@ -61,6 +61,7 @@ private:
 
     ShutterCommand m_lastDirection = ShutterCommand::Stop;
     uint8_t m_reversePauseLeftIn100Ms = 0;
+    bool m_releasedAfterStart = false;
 
     std::optional<float> m_position;
     std::optional<uint8_t> m_targetPosition;
@@ -69,6 +70,7 @@ private:
     void OnPinStateChanged(const Pin& pin) noexcept override;
 
     void Run(ShutterCommand direction) noexcept;
+    void ReleaseOnceAfterStart() noexcept;
     void SwitchOnWhenAllowed() noexcept;
     void SwitchOff(ShutterCommand direction) noexcept;
     void StartReversePause(ShutterCommand direction) noexcept;

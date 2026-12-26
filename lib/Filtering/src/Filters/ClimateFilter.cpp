@@ -45,6 +45,7 @@ void ClimateFilter::Every100Ms() noexcept
         m_timeSinceSwitchIn100Ms++;
 
     Regulate();
+    SendOutputsOnceAfterStart();
 }
 
 ClimateMode ClimateFilter::GetMode() const noexcept

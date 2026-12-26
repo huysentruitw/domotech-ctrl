@@ -45,25 +45,20 @@ void Module::UpdateOutput(const Pin& pin) noexcept
     if (index < 0)
         return;
 
-    const uint16_t mask = 1 << index;
-    if (SendOutput(index, pin))
-        m_unconfirmedOutputs &= ~mask;
-    else
-        m_unconfirmedOutputs |= mask;
+    m_inputPins[index]->SetConfirmed(SendOutput(index, pin));
 }
 
 void Module::ResendUnconfirmedOutputs() noexcept
 {
-    for (uint8_t i = 0; m_unconfirmedOutputs != 0 && i < m_inputPins.size(); ++i)
+    for (uint8_t i = 0; i < m_inputPins.size(); ++i)
     {
-        const uint16_t mask = 1 << i;
-        if ((m_unconfirmedOutputs & mask) == 0)
+        if (m_inputPins[i]->IsConfirmed())
             continue;
 
         if (!SendOutput(i, *m_inputPins[i]))
             return; // Try again after the next poll
 
-        m_unconfirmedOutputs &= ~mask;
+        m_inputPins[i]->SetConfirmed(true);
     }
 }
 

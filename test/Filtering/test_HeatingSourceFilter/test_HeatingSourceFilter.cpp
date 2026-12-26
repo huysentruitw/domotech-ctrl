@@ -1,8 +1,12 @@
 #include <unity.h>
 
 #include <Filters/HeatingSourceFilter.h>
+#include <Modules/RelaisModule.h>
 #include <PinFactory.h>
 
+#include "../../Mocks/MockBus.h"
+
+#include <algorithm>
 #include <memory>
 #include <vector>
 
@@ -15,8 +19,11 @@ namespace
         std::shared_ptr<Pin> boiler = PinFactory::CreateInputPin<DigitalValue>();
         std::shared_ptr<Pin> pump = PinFactory::CreateInputPin<DigitalValue>();
 
-        Installation()
+        explicit Installation(bool powerLost = true)
         {
+            if (powerLost)
+                filter->OnPowerLost(); // Starts with a cold boiler
+
             for (size_t i = 0; i < 4; i++)
             {
                 valves.push_back(PinFactory::CreateOutputPin<DigitalValue>());
@@ -187,6 +194,58 @@ void HeatingSourceFilter_Settings_AreWholeSecondsWithinLimits()
     TEST_ASSERT_EQUAL_STRING("StartDelay:120,PumpOverrun:300", heating.filter->FormatSettings().c_str());
 }
 
+// Commands of a relay module, for the relay with this index
+static uint16_t RelayOn(int index) { return 0x01 | (index << 4); }
+static uint16_t RelayOff(int index) { return 0x02 | (index << 4); }
+
+static long CountSent(const MockBus& bus, uint16_t command)
+{
+    return std::count(bus.SentData.begin(), bus.SentData.end(), command);
+}
+
+void HeatingSourceFilter_Restart_StopsTheBoilerAndRunsThePumpOn()
+{
+    // Arrange: the boiler can still be on, or hot
+    MockBus bus;
+    bus.SucceedsWhenQueueIsEmpty = true;
+    RelaisModule module(bus, 0x10, 8);
+    Installation heating(false);
+    TEST_ASSERT_TRUE(Pin::Connect(module.GetPin(PinDirection::Input, 0), heating.filter->GetPin(PinDirection::Output, 0)));
+    TEST_ASSERT_TRUE(Pin::Connect(module.GetPin(PinDirection::Input, 1), heating.filter->GetPin(PinDirection::Output, 1)));
+
+    // Act
+    heating.WaitSeconds(299);
+
+    // Assert
+    TEST_ASSERT_EQUAL(1, CountSent(bus, RelayOff(0)));
+    TEST_ASSERT_EQUAL(0, CountSent(bus, RelayOn(0)));
+    TEST_ASSERT_EQUAL(0, CountSent(bus, RelayOff(1)));
+    TEST_ASSERT_TRUE(heating.PumpOn());
+
+    heating.WaitSeconds(1);
+    TEST_ASSERT_EQUAL(1, CountSent(bus, RelayOff(1)));
+    TEST_ASSERT_FALSE(heating.PumpOn());
+}
+
+void HeatingSourceFilter_PowerLost_SwitchesBothOff()
+{
+    // Arrange
+    MockBus bus;
+    bus.SucceedsWhenQueueIsEmpty = true;
+    RelaisModule module(bus, 0x10, 8);
+    Installation heating;
+    TEST_ASSERT_TRUE(Pin::Connect(module.GetPin(PinDirection::Input, 0), heating.filter->GetPin(PinDirection::Output, 0)));
+    TEST_ASSERT_TRUE(Pin::Connect(module.GetPin(PinDirection::Input, 1), heating.filter->GetPin(PinDirection::Output, 1)));
+
+    // Act
+    heating.WaitSeconds(10);
+
+    // Assert
+    TEST_ASSERT_EQUAL(1, CountSent(bus, RelayOff(0)));
+    TEST_ASSERT_EQUAL(1, CountSent(bus, RelayOff(1)));
+    TEST_ASSERT_FALSE(heating.PumpOn());
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -199,6 +258,8 @@ int main()
     RUN_TEST(HeatingSourceFilter_DemandDuringTheOverrun_KeepsThePumpRunning);
     RUN_TEST(HeatingSourceFilter_Settings_ChangeTheTimes);
     RUN_TEST(HeatingSourceFilter_Settings_AreWholeSecondsWithinLimits);
+    RUN_TEST(HeatingSourceFilter_Restart_StopsTheBoilerAndRunsThePumpOn);
+    RUN_TEST(HeatingSourceFilter_PowerLost_SwitchesBothOff);
 
     return UNITY_END();
 }

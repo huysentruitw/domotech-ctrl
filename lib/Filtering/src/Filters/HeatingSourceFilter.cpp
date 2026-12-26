@@ -32,7 +32,22 @@ HeatingSourceFilter::HeatingSourceFilter(std::string_view id) noexcept
 
 void HeatingSourceFilter::Every100Ms() noexcept
 {
+    // The boiler can have been on until the restart, so let the pump cool it down. Not in the constructor, as the
+    // settings are not known there yet
+    if (m_startOverrun)
+    {
+        m_startOverrun = false;
+        if (!IsBoilerOn())
+            m_overrunLeftIn100Ms = static_cast<uint32_t>(GetSetting(PumpOverrunSetting) * 10);
+    }
+
     Update(true);
+    SendOutputsOnceAfterStart();
+}
+
+void HeatingSourceFilter::OnPowerLost() noexcept
+{
+    m_startOverrun = false;
 }
 
 bool HeatingSourceFilter::IsBoilerOn() const noexcept

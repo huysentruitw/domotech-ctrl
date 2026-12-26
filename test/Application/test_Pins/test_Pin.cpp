@@ -562,6 +562,25 @@ void OutputPin_Resend_NotifiesTheInputsOnce()
     TEST_ASSERT_TRUE(inputPin->GetStateAs<DigitalValue>());
 }
 
+void OutputPin_IsConfirmed_OnlyWhenEveryInputIs()
+{
+    // Arrange
+    auto outputPin = PinFactory::CreateOutputPin<DigitalValue>();
+    auto inputPin1 = PinFactory::CreateInputPin<DigitalValue>();
+    auto inputPin2 = PinFactory::CreateInputPin<DigitalValue>();
+    TEST_ASSERT_TRUE(outputPin->IsConfirmed());
+    Pin::Connect(inputPin1, outputPin);
+    Pin::Connect(inputPin2, outputPin);
+    TEST_ASSERT_TRUE(outputPin->IsConfirmed());
+
+    // Act & Assert
+    inputPin2->SetConfirmed(false);
+    TEST_ASSERT_FALSE(outputPin->IsConfirmed());
+
+    inputPin2->SetConfirmed(true);
+    TEST_ASSERT_TRUE(outputPin->IsConfirmed());
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -596,6 +615,7 @@ int main()
     RUN_TEST(DigitalInput_Destroyed_DisconnectsEveryOutput);
     RUN_TEST(DigitalInput_SameOutputTwice_ConnectFails);
     RUN_TEST(DigitalInput_OtherValueType_ConnectFails);
+    RUN_TEST(OutputPin_IsConfirmed_OnlyWhenEveryInputIs);
 
     return UNITY_END();
 }

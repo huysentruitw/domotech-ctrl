@@ -50,7 +50,8 @@ Start from `DigitalPassthroughFilter` for a simple filter, or `LightFilter` for 
 - Time only comes from `Every100Ms()`. Count in steps of 100 ms.
 - With a feedback input connected, the feedback decides what the state is. Without it, assume the command worked.
 - A module can be in another state than the pin says, as it keeps its state while the controller restarts. Without
-  feedback, send a command also when the pin does not change (`Pin::Resend`).
+  feedback, send a command also when the pin does not change (`Pin::Resend`),
+  and tell the module the state once after a start (`SendOutputsOnceAfterStart`).
 - To save state, take an `IFilterStateStore*`, which may be null, pass it on in `FilterFactory`, and save only after the
   state has been stable for `SaveDelayIn100Ms`.
 

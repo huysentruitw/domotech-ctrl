@@ -1,10 +1,13 @@
 #include <unity.h>
 
 #include <Filters/ClimateFilter.h>
+#include <Modules/RelaisModule.h>
 #include <PinFactory.h>
 
+#include "../../Mocks/MockBus.h"
 #include "../../Mocks/MockFilterStateStore.h"
 
+#include <algorithm>
 #include <memory>
 
 namespace
@@ -359,6 +362,53 @@ void ClimateFilter_State_IsSavedOnANewModeOrPreset()
     TEST_ASSERT_EQUAL(3, store.Saves);
 }
 
+// Commands of a relay module, for the relay with this index
+static uint16_t RelayOn(int index) { return 0x01 | (index << 4); }
+static uint16_t RelayOff(int index) { return 0x02 | (index << 4); }
+
+static long CountSent(const MockBus& bus, uint16_t command)
+{
+    return std::count(bus.SentData.begin(), bus.SentData.end(), command);
+}
+
+// The valve can still be open from before the restart
+void ClimateFilter_Restart_WarmRoom_ClosesTheValveOnce()
+{
+    // Arrange
+    MockBus bus;
+    bus.SucceedsWhenQueueIsEmpty = true;
+    RelaisModule module(bus, 0x10, 8);
+    Room room;
+    TEST_ASSERT_TRUE(Pin::Connect(module.GetPin(PinDirection::Input, 0), room.filter->GetPin(PinDirection::Output, 0)));
+
+    // Act
+    room.ConnectSensor(21.0f);
+    room.Wait(100);
+
+    // Assert
+    TEST_ASSERT_EQUAL(1, CountSent(bus, RelayOff(0)));
+    TEST_ASSERT_EQUAL(0, CountSent(bus, RelayOn(0)));
+}
+
+void ClimateFilter_Restart_ColdRoom_DoesNotCloseTheValve()
+{
+    // Arrange
+    MockBus bus;
+    bus.SucceedsWhenQueueIsEmpty = true;
+    RelaisModule module(bus, 0x10, 8);
+    Room room;
+    TEST_ASSERT_TRUE(Pin::Connect(module.GetPin(PinDirection::Input, 0), room.filter->GetPin(PinDirection::Output, 0)));
+
+    // Act: the first reading takes a moment
+    room.Wait(5);
+    room.ConnectSensor(18.0f);
+    room.Wait(100);
+
+    // Assert
+    TEST_ASSERT_EQUAL(0, CountSent(bus, RelayOff(0)));
+    TEST_ASSERT_GREATER_THAN(0, CountSent(bus, RelayOn(0)));
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -381,6 +431,8 @@ int main()
     RUN_TEST(ClimateFilter_State_IsLoadedWhenCreated);
     RUN_TEST(ClimateFilter_State_IgnoresWhatItDoesNotKnow);
     RUN_TEST(ClimateFilter_State_IsSavedOnANewModeOrPreset);
+    RUN_TEST(ClimateFilter_Restart_WarmRoom_ClosesTheValveOnce);
+    RUN_TEST(ClimateFilter_Restart_ColdRoom_DoesNotCloseTheValve);
 
     return UNITY_END();
 }

@@ -38,9 +38,16 @@ protected:
     void DefineSettings(std::span<const SettingDescriptor> descriptors) noexcept;
     float GetSetting(size_t index) const noexcept;
 
+    // Call from Every100Ms. The modules keep their state while the controller restarts, so tell them once what it is now.
+    // This waits until the modules had time to report their inputs: an output that stays on must not go off in between
+    void SendOutputsOnceAfterStart() noexcept;
+
 private:
+    static constexpr uint8_t SendOutputsAfterIn100Ms = 10;
+
     const FilterType m_type;
     std::string m_name;
     std::span<const SettingDescriptor> m_settingDescriptors;
     std::vector<float> m_settingValues;
+    uint8_t m_sendOutputsIn100Ms = SendOutputsAfterIn100Ms; // 0 when sent
 };

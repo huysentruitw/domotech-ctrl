@@ -14,6 +14,7 @@ public:
     HeatingSourceFilter(std::string_view id = {}) noexcept;
 
     void Every100Ms() noexcept override;
+    void OnPowerLost() noexcept override;
 
     bool IsBoilerOn() const noexcept;
     bool IsPumpOn() const noexcept;
@@ -21,6 +22,7 @@ public:
 private:
     uint32_t m_demandDurationIn100Ms = 0;
     uint32_t m_overrunLeftIn100Ms = 0;
+    bool m_startOverrun = true;
 
     void OnPinStateChanged(const Pin& pin) noexcept override;
     void Update(bool timePassed) noexcept;

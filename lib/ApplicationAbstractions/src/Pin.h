@@ -53,6 +53,10 @@ public:
     // be in another state than the pin says
     void Resend() noexcept;
 
+    // Whether the module got the state. A module sets it on its inputs; an output asks all inputs it is connected to
+    void SetConfirmed(bool confirmed) noexcept { m_confirmed = confirmed; }
+    bool IsConfirmed() const noexcept;
+
     static bool Connect(std::weak_ptr<Pin> inputPin, std::weak_ptr<Pin> outputPin) noexcept;
     static bool Disconnect(std::weak_ptr<Pin> inputPin, std::weak_ptr<Pin> outputPin) noexcept;
     bool IsConnected() const noexcept;
@@ -69,6 +73,7 @@ private:
     const PinState m_defaultState;
     PinState m_state;
     IPinObserver* m_observer = nullptr;
+    bool m_confirmed = true;
 
     std::string m_name; // Owned: module pin names are given by the user, not literals
 

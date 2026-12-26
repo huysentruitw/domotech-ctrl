@@ -18,8 +18,9 @@ import {
   newKey,
   parseEdgeId,
   parseNodeId,
-  prunePinNames,
+  pruneNames,
   resolveConnection,
+  setModuleName,
   setPinName,
   suggestName,
   toFilterDefinition,
@@ -29,7 +30,7 @@ import {
   type Change,
   type ConnectionRequest,
   type DraftFilter,
-  type PinNameDraft,
+  type NameDraft,
 } from '../domain/draft';
 import { autoLayout, filterLayoutKey, moduleLayoutKey, type XY } from '../domain/layout';
 import { loadLayout, loadPassword, loadSetting, saveLayout, savePassword, saveSetting } from './persistence';
@@ -85,7 +86,7 @@ interface State {
   deviceFilters: FilterConfig[];
 
   draft: DraftFilter[];
-  pinNames: PinNameDraft;
+  names: NameDraft;
   nodes: AppNode[];
   selectedEdgeIds: string[];
 
@@ -117,6 +118,7 @@ interface Actions {
   removeFilter(key: string): void;
   removeMapping(key: string, mapping: Mapping): void;
   setFilterSetting(key: string, name: string, value: number): void;
+  renameModule(address: number, name: string): boolean;
   renameModulePin(address: number, pin: PinRef, name: string): boolean;
   select(nodeId: string | null): void;
 
@@ -267,8 +269,8 @@ export const useStore = create<Store>()((set, get) => {
   };
 
   const countChanges = (): number => {
-    const { deviceFilters, draft, modules, pinNames } = get();
-    return computeChanges(deviceFilters, draft).length + computeModuleChanges(modules, pinNames).length;
+    const { deviceFilters, draft, modules, names } = get();
+    return computeChanges(deviceFilters, draft).length + computeModuleChanges(modules, names).length;
   };
 
   const confirmDiscard = async (): Promise<boolean> => {
@@ -290,7 +292,7 @@ export const useStore = create<Store>()((set, get) => {
     modules: [],
     deviceFilters: [],
     draft: [],
-    pinNames: {},
+    names: {},
     nodes: [],
     selectedEdgeIds: [],
     busy: null,
@@ -305,7 +307,7 @@ export const useStore = create<Store>()((set, get) => {
       const trimmed = host.trim();
       if (!trimmed || trimmed === get().host) return;
       saveSetting('host', trimmed);
-      set({ host: trimmed, password: loadPassword(trimmed), nodes: [], draft: [], pinNames: {}, modules: [], deviceFilters: [], info: undefined, online: null, applyErrors: {} });
+      set({ host: trimmed, password: loadPassword(trimmed), nodes: [], draft: [], names: {}, modules: [], deviceFilters: [], info: undefined, online: null, applyErrors: {} });
       void get().load();
     },
 
@@ -327,7 +329,7 @@ export const useStore = create<Store>()((set, get) => {
           modules,
           deviceFilters,
           draft,
-          pinNames: keepDraft ? prunePinNames(get().pinNames, modules) : {},
+          names: keepDraft ? pruneNames(get().names, modules) : {},
           nodes: buildNodes(keepDraft ? get().nodes : [], modules, draft, filterTypes, loadLayout(device.host)),
           applyErrors: keepDraft ? get().applyErrors : {},
         });
@@ -453,13 +455,23 @@ export const useStore = create<Store>()((set, get) => {
       setDraft(disconnect(get().draft, key, mapping));
     },
 
+    renameModule(address, name) {
+      const problem = validatePinName(name);
+      if (problem) {
+        get().toast('error', `Module name: ${problem}`);
+        return false;
+      }
+      set({ names: setModuleName(get().names, get().modules, address, name) });
+      return true;
+    },
+
     renameModulePin(address, pin, name) {
       const problem = validatePinName(name);
       if (problem) {
         get().toast('error', `Pin name: ${problem}`);
         return false;
       }
-      set({ pinNames: setPinName(get().pinNames, get().modules, address, pin, name) });
+      set({ names: setPinName(get().names, get().modules, address, pin, name) });
       return true;
     },
 
@@ -470,11 +482,11 @@ export const useStore = create<Store>()((set, get) => {
     async discardChanges() {
       const { deviceFilters, nodes, modules, filterTypes, host } = get();
       const draft = draftFromDevice(deviceFilters);
-      set({ draft, pinNames: {}, applyErrors: {}, nodes: buildNodes(nodes.filter((n) => n.type === 'module'), modules, draft, filterTypes, loadLayout(host)) });
+      set({ draft, names: {}, applyErrors: {}, nodes: buildNodes(nodes.filter((n) => n.type === 'module'), modules, draft, filterTypes, loadLayout(host)) });
     },
 
     async applyChanges() {
-      const { deviceFilters, draft, modules, filterTypes, pinNames } = get();
+      const { deviceFilters, draft, modules, filterTypes, names } = get();
       if (get().busy) return;
 
       const problems = validateDraft({ draft, modules, filterTypes });
@@ -485,7 +497,7 @@ export const useStore = create<Store>()((set, get) => {
 
       // Removals free pins for updates and creations
       const order: Record<Change['kind'], number> = { module: 0, remove: 1, update: 2, create: 3 };
-      let pending: Change[] = [...computeModuleChanges(modules, pinNames), ...computeChanges(deviceFilters, draft)].sort((a, b) => order[a.kind] - order[b.kind]);
+      let pending: Change[] = [...computeModuleChanges(modules, names), ...computeChanges(deviceFilters, draft)].sort((a, b) => order[a.kind] - order[b.kind]);
       if (pending.length === 0) return;
 
       const device = client();
@@ -496,7 +508,7 @@ export const useStore = create<Store>()((set, get) => {
 
       const describe = (change: Change): string => {
         switch (change.kind) {
-          case 'module': return `Naming pins of A${change.address}`;
+          case 'module': return `Naming ${change.rename ? '' : 'pins of '}A${change.address}`;
           case 'remove': return `Removing ${change.original.name}`;
           case 'create': return `Creating ${change.filter.name}`;
           case 'update': return `Updating ${change.filter.name}`;
@@ -506,7 +518,7 @@ export const useStore = create<Store>()((set, get) => {
       const run = async (change: Change): Promise<void> => {
         switch (change.kind) {
           case 'module':
-            await device.updateModulePinNames(change.address, change.renames.map((r) => ({ pin: r.pin, name: r.to })));
+            await device.updateModule(change.address, { name: change.rename?.to, pins: change.renames.map((r) => ({ pin: r.pin, name: r.to })) });
             break;
           case 'remove':
             await device.removeFilter(change.original.id);
@@ -574,7 +586,7 @@ export const useStore = create<Store>()((set, get) => {
       const confirmed = await get().ask({
         title: 'Restore this backup?',
         body:
-          `Its ${filterCount} filter${filterCount === 1 ? '' : 's'} and pin names replace what is on the canvas, as unapplied changes: nothing reaches the controller until you Apply.` +
+          `Its ${filterCount} filter${filterCount === 1 ? '' : 's'}, module names and pin names replace what is on the canvas, as unapplied changes: nothing reaches the controller until you Apply.` +
           (unapplied > 0 ? ` Your ${unapplied} unapplied change${unapplied === 1 ? ' is' : 's are'} dropped.` : ''),
         details: restored.warnings,
         confirmLabel: 'Restore',
@@ -583,7 +595,7 @@ export const useStore = create<Store>()((set, get) => {
 
       const placed = buildNodes(nodes.filter((n) => n.type === 'module'), modules, restored.draft, filterTypes, loadLayout(host))
         .map((node) => ({ ...node, position: restored.positions[node.id] ?? node.position }));
-      set({ draft: restored.draft, pinNames: restored.pinNames, nodes: placed, selectedEdgeIds: [], applyErrors: {} });
+      set({ draft: restored.draft, names: restored.names, nodes: placed, selectedEdgeIds: [], applyErrors: {} });
 
       const changes = countChanges();
       if (changes === 0) get().toast('success', 'The controller already matches the backup');

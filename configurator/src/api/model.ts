@@ -37,6 +37,8 @@ export interface ModuleInfo {
   id: string;
   type: string;
   address: number;
+  /** Empty when the module has no name; undefined when the firmware is too old to name modules */
+  name?: string;
   inputs: PinDef[];
   outputs: PinDef[];
 }
@@ -201,7 +203,7 @@ export function parseModuleDescriptors(text: string): ModuleInfo[] {
       const address = Number(getValue(section, 'Address'));
       const type = getValue(section, 'Type');
       if (!type || !Number.isInteger(address)) return [];
-      return [{ id: getValue(section, 'Id') ?? `A${address}`, type, address, ...parsePins(section) }];
+      return [{ id: getValue(section, 'Id') ?? `A${address}`, type, address, name: getValue(section, 'Name'), ...parsePins(section) }];
     })
     .sort((a, b) => a.address - b.address);
 }
@@ -230,11 +232,15 @@ export function filterToIni(filter: FilterDefinition): IniSection {
   return { name: 'Filter', entries };
 }
 
-export function pinNamesToIni(names: Array<{ pin: PinRef; name: string }>): IniSection {
-  return {
-    name: 'Module',
-    entries: names.map(({ pin, name }) => [`${pin.direction === 'I' ? 'Input' : 'Output'}.${pin.index}`, name]),
-  };
+/** What is left out keeps its name; an empty name clears it */
+export interface ModuleNames {
+  name?: string;
+  pins: Array<{ pin: PinRef; name: string }>;
+}
+
+export function moduleNamesToIni({ name, pins }: ModuleNames): IniSection {
+  const entries: IniSection['entries'] = pins.map((p) => [`${p.pin.direction === 'I' ? 'Input' : 'Output'}.${p.pin.index}`, p.name]);
+  return { name: 'Module', entries: name === undefined ? entries : [['Name', name], ...entries] };
 }
 
 /** GET / */

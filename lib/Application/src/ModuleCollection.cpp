@@ -23,9 +23,16 @@ bool ModuleCollection::LoadFromFile(ModuleFactoryFn factory) noexcept
     std::optional<uint8_t> address;
     std::optional<uint16_t> initialData;
 
-    // Pin names can only be applied once the module exists, which is as soon as type, address and initial data are known
+    // Names can only be applied once the module exists, which is as soon as type, address and initial data are known
     Module* current = nullptr;
+    std::string pendingModuleName;
     std::vector<std::pair<PinNameKey, std::string>> pendingPinNames;
+
+    auto applyModuleName = [](Module& module, std::string_view name)
+    {
+        if (IsValidPinName(name))
+            module.SetName(name);
+    };
 
     auto applyPinName = [](Module& module, PinNameKey key, std::string_view name)
     {
@@ -39,6 +46,7 @@ bool ModuleCollection::LoadFromFile(ModuleFactoryFn factory) noexcept
         address = std::nullopt;
         initialData = std::nullopt;
         current = nullptr;
+        pendingModuleName.clear();
         pendingPinNames.clear();
     });
 
@@ -51,6 +59,14 @@ bool ModuleCollection::LoadFromFile(ModuleFactoryFn factory) noexcept
         if (key == "Type") type = GetModuleType(value);
         else if (key == "Address") address = NumberUtilities::ParseInt(value);
         else if (key == "InitialData") initialData = NumberUtilities::ParseInt(value, 16);
+        else if (key == "Name")
+        {
+            if (current)
+                applyModuleName(*current, value);
+            else
+                pendingModuleName = value;
+            return;
+        }
         else if (const auto pinNameKey = TryParsePinNameKey(key))
         {
             if (current)
@@ -65,6 +81,7 @@ bool ModuleCollection::LoadFromFile(ModuleFactoryFn factory) noexcept
             if (auto module = factory(type.value(), address.value(), initialData.value()))
             {
                 current = module.get();
+                applyModuleName(*current, pendingModuleName);
                 for (const auto& [pinNameKey, name] : pendingPinNames)
                     applyPinName(*current, pinNameKey, name);
                 modules.push_back(std::move(module));
@@ -156,6 +173,8 @@ bool ModuleCollection::SaveToFile() const noexcept
         iniWriter.WriteKeyValue("Type", GetModuleTypeName(module->GetType()));
         iniWriter.WriteKeyValue("Address", std::to_string(module->GetAddress()));
         iniWriter.WriteKeyValue("InitialData", NumberUtilities::ToHex4(module->GenerateInitialData()));
+        if (!module->GetName().empty())
+            iniWriter.WriteKeyValue("Name", module->GetName());
 
         char key[16];
         for (const auto direction : { PinDirection::Input, PinDirection::Output })
@@ -175,16 +194,19 @@ bool ModuleCollection::SaveToFile() const noexcept
     return m_storage.WriteFile(m_fileName, iniWriter.GetContent());
 }
 
-UpdateModuleStatus ModuleCollection::SetPinNames(uint8_t address, const std::vector<PinNameUpdate>& updates) noexcept
+UpdateModuleStatus ModuleCollection::SetNames(uint8_t address, std::optional<std::string_view> moduleName, const std::vector<PinNameUpdate>& pinNames) noexcept
 {
     const auto module = TryGetModuleByAddress(address);
     if (!module)
         return UpdateModuleStatus::UnknownModule;
 
     // Validate everything before changing anything
+    if (moduleName && !IsValidPinName(*moduleName))
+        return UpdateModuleStatus::InvalidModuleName;
+
     std::vector<std::shared_ptr<Pin>> pins;
-    pins.reserve(updates.size());
-    for (const auto& update : updates)
+    pins.reserve(pinNames.size());
+    for (const auto& update : pinNames)
     {
         auto pin = module->GetPin(update.Direction, update.Index).lock();
         if (!pin)
@@ -196,12 +218,16 @@ UpdateModuleStatus ModuleCollection::SetPinNames(uint8_t address, const std::vec
         pins.push_back(std::move(pin));
     }
 
+    const std::string previousModuleName(module->GetName());
+    if (moduleName)
+        module->SetName(*moduleName);
+
     std::vector<std::string> previousNames;
     previousNames.reserve(pins.size());
     for (size_t i = 0; i < pins.size(); i++)
     {
         previousNames.emplace_back(pins[i]->GetName());
-        pins[i]->SetName(updates[i].Name);
+        pins[i]->SetName(pinNames[i].Name);
     }
 
     if (SaveToFile())
@@ -210,6 +236,7 @@ UpdateModuleStatus ModuleCollection::SetPinNames(uint8_t address, const std::vec
     // In reverse, so a pin named twice in the same update gets its original name back
     for (size_t i = pins.size(); i-- > 0;)
         pins[i]->SetName(previousNames[i]);
+    module->SetName(previousModuleName);
 
     return UpdateModuleStatus::FailedToStoreModules;
 }

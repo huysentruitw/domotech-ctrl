@@ -8,4 +8,5 @@ enum class UpdateModuleStatus
     PinIndexOutOfRange = 2,
     InvalidPinName = 3,
     FailedToStoreModules = 4,
+    InvalidModuleName = 5,
 };

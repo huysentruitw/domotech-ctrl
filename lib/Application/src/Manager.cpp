@@ -125,10 +125,10 @@ std::string Manager::DescribeModulesNotAnswering() noexcept
     return m_modules.DescribeNotAnswering();
 }
 
-UpdateModuleStatus Manager::UpdateModulePinNames(uint8_t address, const std::vector<PinNameUpdate>& updates) noexcept
+UpdateModuleStatus Manager::UpdateModule(uint8_t address, std::optional<std::string_view> name, const std::vector<PinNameUpdate>& pinNames) noexcept
 {
     LockGuard guard(m_syncRoot);
-    return m_modules.SetPinNames(address, updates);
+    return m_modules.SetNames(address, name, pinNames);
 }
 
 bool Manager::ForgetModule(uint8_t address) noexcept

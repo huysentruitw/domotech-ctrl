@@ -81,7 +81,7 @@ Three tasks touch the modules and filters: `PROCESS` (polling and `Every100Ms`),
 
 | Where | What |
 |---|---|
-| `Modules.ini` (LittleFS) | Module type, address, initial data and pin names |
+| `Modules.ini` (LittleFS) | Module type, address, initial data, and the names of the module and its pins |
 | `Filter.ini` (LittleFS) | Filter id, name, type, connections and settings |
 | `State_<filter id>.ini` (LittleFS) | What a filter remembers across a restart |
 | NVS | Wi-Fi and MQTT credentials, hash of the API password |

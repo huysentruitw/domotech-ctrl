@@ -1,7 +1,7 @@
 import { Trash2, Unplug, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
-import { formatMapping, isValidSetting, pinKey, type Mapping, type SettingDef } from '../api/model';
+import { MAX_MAPPINGS_PER_FILTER, formatMapping, isValidSetting, pinKey, type Mapping, type SettingDef } from '../api/model';
 import { findPin, parseNodeId, validateName, type DraftFilter } from '../domain/draft';
 import { orderModulePins } from '../domain/layout';
 import { useStore } from '../state/store';
@@ -160,7 +160,7 @@ function FilterInspector({ filter }: { filter: DraftFilter }) {
       )}
 
       <div className="field">
-        <span className="field-label">Wires <span className="count">{filter.connections.length}/8</span></span>
+        <span className="field-label">Wires <span className="count">{filter.connections.length}/{MAX_MAPPINGS_PER_FILTER}</span></span>
         {sorted.length === 0 ? (
           <p className="hint">Drag from a pin of this filter to a module pin.</p>
         ) : (

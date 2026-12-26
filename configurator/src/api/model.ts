@@ -75,8 +75,8 @@ export interface DeviceInfo {
   raw: string;
 }
 
-// TryParseConnections<8> in the firmware
-export const MAX_MAPPINGS_PER_FILTER = 8;
+// MaxConnectionsPerFilter in the firmware
+export const MAX_MAPPINGS_PER_FILTER = 16;
 
 export const MAX_PASSWORD_LENGTH = 64;
 

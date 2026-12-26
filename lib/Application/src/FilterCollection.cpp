@@ -96,7 +96,7 @@ namespace
 
     bool IsConnectedTo(std::string_view connections, uint8_t moduleAddress) noexcept
     {
-        const auto mappings = TryParseConnections<8>(connections);
+        const auto mappings = TryParseConnections<MaxConnectionsPerFilter>(connections);
         for (size_t i = 0; mappings && i < mappings->Count(); i++)
         {
             if ((*mappings)[i].RemoteModule.Address == moduleAddress)

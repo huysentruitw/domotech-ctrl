@@ -304,7 +304,7 @@ std::unique_ptr<Filter> Manager::CreateAndConnectFilter(std::string_view id, std
     if (!filter->TryApplySettings(settings))
         return fail(CreateFilterStatus::InvalidSettings);
 
-    const auto mappings = TryParseConnections<8>(connections);
+    const auto mappings = TryParseConnections<MaxConnectionsPerFilter>(connections);
     if (!mappings)
         return fail(CreateFilterStatus::FailedToParseConnections);
 

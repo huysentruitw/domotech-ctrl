@@ -27,7 +27,7 @@ Installed controllers keep their files across updates, so:
 5. The device in `lib/HomeAssistant/src/Devices` with its tests, if Home Assistant should see the change
 6. The filter list in `README.md`, if its description changed
 
-A filter can have at most 8 connections.
+A filter can have at most 16 connections.
 
 ## Adding a type
 

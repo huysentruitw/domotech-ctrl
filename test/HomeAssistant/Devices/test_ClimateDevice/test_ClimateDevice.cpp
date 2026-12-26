@@ -2,6 +2,8 @@
 #include <cstring>
 #include <memory>
 #include <string>
+#include <string_view>
+#include <vector>
 
 #include <Devices/ClimateDevice.h>
 #include <Filters/ClimateFilter.h>
@@ -16,12 +18,12 @@ void tearDown(void)
 {
 }
 
-static std::string FindState(const StateMessageList& list, const char* topic)
+static std::string FindState(const std::vector<StateMessage>& messages, std::string_view topic)
 {
-    for (size_t i = 0; i < list.Count(); i++)
+    for (const auto& message : messages)
     {
-        if (strcmp(list[i].Topic, topic) == 0)
-            return list[i].Payload;
+        if (message.Topic == topic)
+            return message.Payload;
     }
     return "<missing>";
 }
@@ -43,47 +45,30 @@ void ClimateDevice_BuildDiscoveryTopic_ReturnsValidTopic()
     auto filter = std::make_shared<ClimateFilter>("test");
     auto eventBus = std::make_shared<MockEventBus>();
     ClimateDevice device("my-climate", filter, eventBus);
-    char buffer[64];
 
     // Act
-    bool result = device.BuildDiscoveryTopic(buffer, sizeof(buffer));
+    const auto topic = device.BuildDiscoveryTopic();
 
     // Assert
-    TEST_ASSERT_TRUE(result);
-    TEST_ASSERT_EQUAL_STRING("homeassistant/climate/my-climate/config", buffer);
+    TEST_ASSERT_EQUAL_STRING("homeassistant/climate/my-climate/config", topic.c_str());
 }
 
-void ClimateDevice_BuildDiscoveryPayload_HasPresetsAndFitsTheLongestName()
-{
-    // Arrange
-    auto filter = std::make_shared<ClimateFilter>("test");
-    filter->SetName(std::string(64, '"')); // Escaped, so each takes two bytes
-    auto eventBus = std::make_shared<MockEventBus>();
-    ClimateDevice device("0123abcd", filter, eventBus);
-    char buffer[1024];
-
-    // Act
-    bool result = device.BuildDiscoveryPayload(buffer, sizeof(buffer));
-
-    // Assert
-    TEST_ASSERT_TRUE(result);
-    TEST_ASSERT_NOT_NULL(strstr(buffer, "\"modes\": [\"off\",\"heat\"]"));
-    TEST_ASSERT_NOT_NULL(strstr(buffer, "\"preset_modes\": [\"day\",\"night\"]"));
-    TEST_ASSERT_NOT_NULL(strstr(buffer, "\"preset_mode_command_topic\": \"domo/dev/0123abcd/preset/set\""));
-    TEST_ASSERT_NOT_NULL(strstr(buffer, "\"action_topic\": \"domo/dev/0123abcd/action\""));
-    TEST_ASSERT_NOT_NULL(strstr(buffer, "\"min_temp\": 5,"));
-}
-
-void ClimateDevice_BuildDiscoveryPayload_TooSmallBuffer_Fails()
+void ClimateDevice_BuildDiscoveryPayload_HasPresets()
 {
     // Arrange
     auto filter = std::make_shared<ClimateFilter>("test");
     auto eventBus = std::make_shared<MockEventBus>();
-    ClimateDevice device("my-climate", filter, eventBus);
-    char buffer[128];
+    ClimateDevice device("living_room_ground_floor_south", filter, eventBus);
 
-    // Act & Assert
-    TEST_ASSERT_FALSE(device.BuildDiscoveryPayload(buffer, sizeof(buffer)));
+    // Act
+    const auto payload = device.BuildDiscoveryPayload();
+
+    // Assert
+    TEST_ASSERT_NOT_NULL(strstr(payload.c_str(), "\"modes\": [\"off\",\"heat\"]"));
+    TEST_ASSERT_NOT_NULL(strstr(payload.c_str(), "\"preset_modes\": [\"day\",\"night\"]"));
+    TEST_ASSERT_NOT_NULL(strstr(payload.c_str(), "\"preset_mode_command_topic\": \"domo/dev/living_room_ground_floor_south/preset/set\""));
+    TEST_ASSERT_NOT_NULL(strstr(payload.c_str(), "\"action_topic\": \"domo/dev/living_room_ground_floor_south/action\""));
+    TEST_ASSERT_NOT_NULL(strstr(payload.c_str(), "\"min_temp\": 5,"));
 }
 
 void ClimateDevice_BuildStateMessages_DescribesTheThermostat()
@@ -93,28 +78,26 @@ void ClimateDevice_BuildStateMessages_DescribesTheThermostat()
     auto eventBus = std::make_shared<MockEventBus>();
     ClimateDevice device("room", filter, eventBus);
     auto sensor = PinFactory::CreateOutputPin<TemperatureValue>();
-    StateMessageList list;
 
     // Act
-    TEST_ASSERT_TRUE(device.BuildStateMessages(list));
+    auto messages = device.BuildStateMessages();
 
     // Assert
-    TEST_ASSERT_EQUAL(5, list.Count());
-    TEST_ASSERT_EQUAL_STRING("None", FindState(list, "domo/dev/room/temp/current").c_str());
-    TEST_ASSERT_EQUAL_STRING("heat", FindState(list, "domo/dev/room/mode").c_str());
-    TEST_ASSERT_EQUAL_STRING("day", FindState(list, "domo/dev/room/preset").c_str());
-    TEST_ASSERT_EQUAL_STRING("21.0", FindState(list, "domo/dev/room/temp").c_str());
-    TEST_ASSERT_EQUAL_STRING("idle", FindState(list, "domo/dev/room/action").c_str());
+    TEST_ASSERT_EQUAL(5, messages.size());
+    TEST_ASSERT_EQUAL_STRING("None", FindState(messages, "domo/dev/room/temp/current").c_str());
+    TEST_ASSERT_EQUAL_STRING("heat", FindState(messages, "domo/dev/room/mode").c_str());
+    TEST_ASSERT_EQUAL_STRING("day", FindState(messages, "domo/dev/room/preset").c_str());
+    TEST_ASSERT_EQUAL_STRING("21.0", FindState(messages, "domo/dev/room/temp").c_str());
+    TEST_ASSERT_EQUAL_STRING("idle", FindState(messages, "domo/dev/room/action").c_str());
 
     // Act
     sensor->SetState(TemperatureValue(19.5f));
     Pin::Connect(filter->GetPin(PinDirection::Input, 0), sensor);
-    list.Clear();
-    device.BuildStateMessages(list);
+    messages = device.BuildStateMessages();
 
     // Assert
-    TEST_ASSERT_EQUAL_STRING("19.5", FindState(list, "domo/dev/room/temp/current").c_str());
-    TEST_ASSERT_EQUAL_STRING("heating", FindState(list, "domo/dev/room/action").c_str());
+    TEST_ASSERT_EQUAL_STRING("19.5", FindState(messages, "domo/dev/room/temp/current").c_str());
+    TEST_ASSERT_EQUAL_STRING("heating", FindState(messages, "domo/dev/room/action").c_str());
 }
 
 void ClimateDevice_BuildStateMessages_Off_HasNoPreset()
@@ -124,16 +107,15 @@ void ClimateDevice_BuildStateMessages_Off_HasNoPreset()
     auto eventBus = std::make_shared<MockEventBus>();
     ClimateDevice device("room", filter, eventBus);
     filter->SetMode(ClimateMode::Off);
-    StateMessageList list;
 
     // Act
-    device.BuildStateMessages(list);
+    const auto messages = device.BuildStateMessages();
 
     // Assert
-    TEST_ASSERT_EQUAL_STRING("off", FindState(list, "domo/dev/room/mode").c_str());
-    TEST_ASSERT_EQUAL_STRING("none", FindState(list, "domo/dev/room/preset").c_str());
-    TEST_ASSERT_EQUAL_STRING("7.0", FindState(list, "domo/dev/room/temp").c_str());
-    TEST_ASSERT_EQUAL_STRING("off", FindState(list, "domo/dev/room/action").c_str());
+    TEST_ASSERT_EQUAL_STRING("off", FindState(messages, "domo/dev/room/mode").c_str());
+    TEST_ASSERT_EQUAL_STRING("none", FindState(messages, "domo/dev/room/preset").c_str());
+    TEST_ASSERT_EQUAL_STRING("7.0", FindState(messages, "domo/dev/room/temp").c_str());
+    TEST_ASSERT_EQUAL_STRING("off", FindState(messages, "domo/dev/room/action").c_str());
 }
 
 void ClimateDevice_ProcessCommand_ControlsTheFilter()
@@ -184,8 +166,7 @@ int main(void)
 
     RUN_TEST(ClimateDevice_Constructor_SetsId);
     RUN_TEST(ClimateDevice_BuildDiscoveryTopic_ReturnsValidTopic);
-    RUN_TEST(ClimateDevice_BuildDiscoveryPayload_HasPresetsAndFitsTheLongestName);
-    RUN_TEST(ClimateDevice_BuildDiscoveryPayload_TooSmallBuffer_Fails);
+    RUN_TEST(ClimateDevice_BuildDiscoveryPayload_HasPresets);
     RUN_TEST(ClimateDevice_BuildStateMessages_DescribesTheThermostat);
     RUN_TEST(ClimateDevice_BuildStateMessages_Off_HasNoPreset);
     RUN_TEST(ClimateDevice_ProcessCommand_ControlsTheFilter);

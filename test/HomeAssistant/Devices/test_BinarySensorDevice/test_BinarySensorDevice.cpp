@@ -37,15 +37,13 @@ void BinarySensorDevice_BuildDiscoveryTopic_ReturnsValidTopic()
     auto filter = std::make_shared<DigitalPassthroughFilter>("test");
     auto eventBus = std::make_shared<MockEventBus>();
     BinarySensorDevice device("my-binary", filter, eventBus);
-    char buffer[64];
 
     // Act
-    bool result = device.BuildDiscoveryTopic(buffer, sizeof(buffer));
+    const auto topic = device.BuildDiscoveryTopic();
 
     // Assert
-    TEST_ASSERT_TRUE(result);
-    TEST_ASSERT(strstr(buffer, "homeassistant/binary_sensor") != NULL);
-    TEST_ASSERT(strstr(buffer, "my-binary") != NULL);
+    TEST_ASSERT(strstr(topic.c_str(), "homeassistant/binary_sensor") != NULL);
+    TEST_ASSERT(strstr(topic.c_str(), "my-binary") != NULL);
 }
 
 // Test: BuildDiscoveryPayload returns valid JSON
@@ -55,30 +53,27 @@ void BinarySensorDevice_BuildDiscoveryPayload_ReturnsValidPayload()
     auto filter = std::make_shared<DigitalPassthroughFilter>("test");
     auto eventBus = std::make_shared<MockEventBus>();
     BinarySensorDevice device("my-binary", filter, eventBus);
-    char buffer[1024];
 
     // Act
-    bool result = device.BuildDiscoveryPayload(buffer, sizeof(buffer));
+    const auto payload = device.BuildDiscoveryPayload();
 
     // Assert
-    TEST_ASSERT_TRUE(result);
-    TEST_ASSERT(strstr(buffer, "\"name\"") != NULL);
+    TEST_ASSERT(strstr(payload.c_str(), "\"name\"") != NULL);
 }
 
-// Test: BuildStateMessages returns state
-void BinarySensorDevice_BuildStateMessages_ReturnsStateMessage()
+// Test: BuildStateMessages has nothing to tell before the device follows its filter
+void BinarySensorDevice_BuildStateMessages_NotSubscribed_ReturnsNothing()
 {
     // Arrange
     auto filter = std::make_shared<DigitalPassthroughFilter>("test");
     auto eventBus = std::make_shared<MockEventBus>();
     BinarySensorDevice device("my-binary", filter, eventBus);
-    StateMessageList list;
 
     // Act
-    device.BuildStateMessages(list);
+    const auto messages = device.BuildStateMessages();
 
-    // Assert - Just verify it doesn't crash
-    TEST_ASSERT_TRUE(true);
+    // Assert
+    TEST_ASSERT_TRUE(messages.empty());
 }
 
 // Test: SubscribeToStateChanges succeeds
@@ -118,7 +113,7 @@ int main(void)
     RUN_TEST(BinarySensorDevice_Constructor_SetsId);
     RUN_TEST(BinarySensorDevice_BuildDiscoveryTopic_ReturnsValidTopic);
     RUN_TEST(BinarySensorDevice_BuildDiscoveryPayload_ReturnsValidPayload);
-    RUN_TEST(BinarySensorDevice_BuildStateMessages_ReturnsStateMessage);
+    RUN_TEST(BinarySensorDevice_BuildStateMessages_NotSubscribed_ReturnsNothing);
     RUN_TEST(BinarySensorDevice_SubscribeToStateChanges_Succeeds);
     RUN_TEST(BinarySensorDevice_ProcessCommand_NoOp);
 

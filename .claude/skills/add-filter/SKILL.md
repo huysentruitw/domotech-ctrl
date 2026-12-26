@@ -61,8 +61,9 @@ Start from `DigitalPassthroughFilter` for a simple filter, or `LightFilter` for 
   calls `EnqueuePublishState`.
 - `GetControllingOrMeasuringPins` in `lib/Application/src/FilterAvailability.cpp` decides which modules must answer for the
   entity to be available.
-- Limits: 5 state messages, 64 bytes per topic and state payload, 1024 bytes for the discovery payload (a longer one is not
-  published), 16 bytes for an incoming command (a longer one is dropped).
+- Build the discovery payload with `BuildCommonProperties` and `BuildTopicProperty` from `Device`. What a device sends has no
+  maximum length.
+- Limits for an incoming command: 64 bytes for the topic and 16 for the payload. A longer one is dropped.
 - The filter id is the `unique_id` and part of the topics. Changing either loses the entity's history in Home Assistant.
 
 Finish with the native tests and the configurator's tests.

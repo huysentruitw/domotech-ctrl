@@ -7,50 +7,31 @@ BinarySensorDevice::BinarySensorDevice(std::string_view id, const std::weak_ptr<
 {
 }
 
-bool BinarySensorDevice::BuildDiscoveryTopic(char* buffer, size_t bufferLength) const noexcept
+std::string BinarySensorDevice::BuildDiscoveryTopic() const noexcept
 {
-    std::string_view id = GetId();
-    int required = snprintf(buffer, bufferLength, "homeassistant/binary_sensor/%.*s/config", (int)id.length(), id.data());
-    return required >= 0 && static_cast<size_t>(required) < bufferLength;
+    return BuildDiscoveryTopicFor("binary_sensor");
 }
 
-bool BinarySensorDevice::BuildDiscoveryPayload(char* buffer, size_t bufferLength) const noexcept
+std::string BinarySensorDevice::BuildDiscoveryPayload() const noexcept
 {
-    std::string_view id = GetId();
-    std::string_view device = GetJsonDevice();
-    int required = snprintf(buffer, bufferLength,
-        "{"
-        "\"unique_id\": \"%.*s\","
-        "\"name\": null,"
-        "\"device\": %.*s,"
-        "\"availability\": [{\"topic\": \"%s\"},{\"topic\": \"domo/dev/%.*s/availability\"}],"
-        "\"availability_mode\": \"all\","
-        "\"state_topic\": \"domo/dev/%.*s/state\","
-        "\"payload_on\": \"ON\","
-        "\"payload_off\": \"OFF\","
-        "\"optimistic\": false,"
-        "\"retain\": true"
-        "}",
-        (int)id.length(), id.data(),
-        (int)device.length(), device.data(),
-        Availability::Topic, (int)id.length(), id.data(),
-        (int)id.length(), id.data());
-
-    return required >= 0 && static_cast<size_t>(required) < bufferLength;        
+    return "{"
+        + BuildCommonProperties()
+        + BuildTopicProperty("state_topic", "state")
+        + "\"payload_on\": \"ON\","
+          "\"payload_off\": \"OFF\","
+          "\"optimistic\": false,"
+          "\"retain\": true"
+          "}";
 }
 
-bool BinarySensorDevice::BuildStateMessages(StateMessageList& list) const noexcept
+std::vector<StateMessage> BinarySensorDevice::BuildStateMessages() const noexcept
 {
     if (!m_tap)
-        return false;
+        return {};
 
-    std::string_view id = GetId();
-
-    StateMessage message{};
-    snprintf(message.Topic, sizeof(message.Topic), "domo/dev/%.*s/state", (int)id.length(), id.data());
-    snprintf(message.Payload, sizeof(message.Payload), m_tap->GetStateAs<DigitalValue>() ? "ON" : "OFF");
-    message.Retain = true;
-    return list.Add(message);
+    return {
+        { .Topic = BuildTopic("state"), .Payload = m_tap->GetStateAs<DigitalValue>() ? "ON" : "OFF", .Retain = true },
+    };
 }
 
 void BinarySensorDevice::SubscribeToStateChanges() noexcept

@@ -9,89 +9,59 @@ CoverDevice::CoverDevice(std::string_view id, const std::weak_ptr<ShutterFilter>
 {
 }
 
-bool CoverDevice::BuildDiscoveryTopic(char* buffer, size_t bufferLength) const noexcept
+std::string CoverDevice::BuildDiscoveryTopic() const noexcept
 {
-    std::string_view id = GetId();
-    int required = snprintf(buffer, bufferLength, "homeassistant/cover/%.*s/config", (int)id.length(), id.data());
-    return required >= 0 && static_cast<size_t>(required) < bufferLength;
+    return BuildDiscoveryTopicFor("cover");
 }
 
-bool CoverDevice::BuildDiscoveryPayload(char* buffer, size_t bufferLength) const noexcept
+std::string CoverDevice::BuildDiscoveryPayload() const noexcept
 {
-    std::string_view id = GetId();
-    std::string_view device = GetJsonDevice();
-
     const auto filter = TryGetFilter();
     const bool supportsPosition = filter && filter->SupportsPosition();
 
-    char position[256] = "";
+    std::string position;
     if (supportsPosition)
-    {
-        snprintf(position, sizeof(position),
-            "\"position_topic\": \"domo/dev/%.*s/position\","
-            "\"set_position_topic\": \"domo/dev/%.*s/position/set\",",
-            (int)id.length(), id.data(),
-            (int)id.length(), id.data());
-    }
+        position = BuildTopicProperty("position_topic", "position") + BuildTopicProperty("set_position_topic", "position/set");
 
-    int required = snprintf(buffer, bufferLength,
-        "{"
-        "\"unique_id\": \"%.*s\","
-        "\"name\": null,"
-        "\"device\": %.*s,"
-        "\"availability\": [{\"topic\": \"%s\"},{\"topic\": \"domo/dev/%.*s/availability\"}],"
-        "\"availability_mode\": \"all\","
-        "\"state_topic\": \"domo/dev/%.*s/state\","
-        "\"command_topic\": \"domo/dev/%.*s/action\","
-        "\"payload_open\": \"OPEN\","
-        "\"payload_close\": \"CLOSE\","
-        "\"payload_stop\": \"STOP\","
-        "\"state_opening\": \"OPENING\","
-        "\"state_closing\": \"CLOSING\","
-        "\"state_stopped\": \"STOPPED\","
-        "%s"
-        "\"optimistic\": %s,"
-        "\"retain\": false"
-        "}",
-        (int)id.length(), id.data(),
-        (int)device.length(), device.data(),
-        Availability::Topic, (int)id.length(), id.data(),
-        (int)id.length(), id.data(),
-        (int)id.length(), id.data(),
-        position,
-        supportsPosition ? "false" : "true"); // Without a position, Home Assistant can only assume that it is open or closed
+    // Without a position, Home Assistant can only assume that it is open or closed
+    const std::string optimistic = supportsPosition ? "false" : "true";
 
-    return required >= 0 && static_cast<size_t>(required) < bufferLength;
+    return "{"
+        + BuildCommonProperties()
+        + BuildTopicProperty("state_topic", "state")
+        + BuildTopicProperty("command_topic", "action")
+        + "\"payload_open\": \"OPEN\","
+          "\"payload_close\": \"CLOSE\","
+          "\"payload_stop\": \"STOP\","
+          "\"state_opening\": \"OPENING\","
+          "\"state_closing\": \"CLOSING\","
+          "\"state_stopped\": \"STOPPED\","
+        + position
+        + "\"optimistic\": " + optimistic + ","
+          "\"retain\": false"
+          "}";
 }
 
-bool CoverDevice::BuildStateMessages(StateMessageList& list) const noexcept
+std::vector<StateMessage> CoverDevice::BuildStateMessages() const noexcept
 {
     if (!m_tapOpen || !m_tapClose)
-        return false;
+        return {};
 
-    std::string_view id = GetId();
-    const char* payload = m_tapOpen->GetStateAs<DigitalValue>()
-        ? "OPENING"
-        : m_tapClose->GetStateAs<DigitalValue>()
-            ? "CLOSING"
-            : "STOPPED";
-
-    StateMessage message{};
-    message.Retain = false;
+    std::vector<StateMessage> messages;
 
     // Before the state: on STOPPED, Home Assistant takes the last position to tell whether the shutter is open or closed
     const auto filter = TryGetFilter();
     if (const auto position = filter ? filter->GetPosition() : std::nullopt)
-    {
-        snprintf(message.Topic, sizeof(message.Topic), "domo/dev/%.*s/position", (int)id.size(), id.data());
-        snprintf(message.Payload, sizeof(message.Payload), "%u", (unsigned)*position);
-        if (!list.Add(message))
-            return false;
-    }
+        messages.push_back({ .Topic = BuildTopic("position"), .Payload = std::to_string(*position) });
 
-    snprintf(message.Topic, sizeof(message.Topic), "domo/dev/%.*s/state", (int)id.size(), id.data());
-    snprintf(message.Payload, sizeof(message.Payload), "%s", payload);
-    return list.Add(message);
+    const char* state = m_tapOpen->GetStateAs<DigitalValue>()
+        ? "OPENING"
+        : m_tapClose->GetStateAs<DigitalValue>()
+            ? "CLOSING"
+            : "STOPPED";
+    messages.push_back({ .Topic = BuildTopic("state"), .Payload = state });
+
+    return messages;
 }
 
 void CoverDevice::SubscribeToStateChanges() noexcept

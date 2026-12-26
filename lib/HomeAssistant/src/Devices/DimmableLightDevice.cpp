@@ -7,75 +7,41 @@ DimmableLightDevice::DimmableLightDevice(std::string_view id, const std::weak_pt
 {
 }
 
-bool DimmableLightDevice::BuildDiscoveryTopic(char* buffer, size_t bufferLength) const noexcept
+std::string DimmableLightDevice::BuildDiscoveryTopic() const noexcept
 {
-    std::string_view id = GetId();
-    int required = snprintf(buffer, bufferLength, "homeassistant/light/%.*s/config", (int)id.length(), id.data());
-    return required >= 0 && static_cast<size_t>(required) < bufferLength;
+    return BuildDiscoveryTopicFor("light");
 }
 
-bool DimmableLightDevice::BuildDiscoveryPayload(char* buffer, size_t bufferLength) const noexcept
+std::string DimmableLightDevice::BuildDiscoveryPayload() const noexcept
 {
-    std::string_view id = GetId();
-    std::string_view device = GetJsonDevice();
-    int required = snprintf(buffer, bufferLength,
-        "{"
-        "\"unique_id\": \"%.*s\","
-        "\"name\": null,"
-        "\"device\": %.*s,"
-        "\"availability\": [{\"topic\": \"%s\"},{\"topic\": \"domo/dev/%.*s/availability\"}],"
-        "\"availability_mode\": \"all\","
-        "\"state_topic\": \"domo/dev/%.*s/state\","
-        "\"command_topic\": \"domo/dev/%.*s/switch\","
-        "\"brightness_scale\": 100,"
-        "\"brightness_state_topic\": \"domo/dev/%.*s/brightness\","
-        "\"brightness_command_topic\": \"domo/dev/%.*s/brightness/set\","
-        "\"payload_on\": \"ON\","
-        "\"payload_off\": \"OFF\","
-        "\"optimistic\": false,"
-        "\"retain\": false"
-        "}",
-        (int)id.length(), id.data(),
-        (int)device.length(), device.data(),
-        Availability::Topic, (int)id.length(), id.data(),
-        (int)id.length(), id.data(),
-        (int)id.length(), id.data(),
-        (int)id.length(), id.data(),
-        (int)id.length(), id.data());
-
-    return required >= 0 && static_cast<size_t>(required) < bufferLength;        
+    return "{"
+        + BuildCommonProperties()
+        + BuildTopicProperty("state_topic", "state")
+        + BuildTopicProperty("command_topic", "switch")
+        + "\"brightness_scale\": 100,"
+        + BuildTopicProperty("brightness_state_topic", "brightness")
+        + BuildTopicProperty("brightness_command_topic", "brightness/set")
+        + "\"payload_on\": \"ON\","
+          "\"payload_off\": \"OFF\","
+          "\"optimistic\": false,"
+          "\"retain\": false"
+          "}";
 }
 
-bool DimmableLightDevice::BuildStateMessages(StateMessageList& list) const noexcept
+std::vector<StateMessage> DimmableLightDevice::BuildStateMessages() const noexcept
 {
     if (!m_tap)
-        return false;
+        return {};
 
-    std::string_view id = GetId();
-    const auto state = m_tap->GetStateAs<DimmerControlValue>();
+    const auto percentage = m_tap->GetStateAs<DimmerControlValue>().GetPercentage();
 
-    // Emit status
-    uint8_t percentage = state.GetPercentage();
-    {
-        StateMessage message{};
-        snprintf(message.Topic, sizeof(message.Topic), "domo/dev/%.*s/state", (int)id.size(), id.data());
-        snprintf(message.Payload, sizeof(message.Payload), percentage > 0 ? "ON" : "OFF");
-        message.Retain = true;
-        if (!list.Add(message))
-            return false;
-    }
+    std::vector<StateMessage> messages;
+    messages.push_back({ .Topic = BuildTopic("state"), .Payload = percentage > 0 ? "ON" : "OFF", .Retain = true });
 
-    // Emit brightness
     if (percentage > 0)
-    {
-        StateMessage message{};
-        snprintf(message.Topic, sizeof(message.Topic), "domo/dev/%.*s/brightness", (int)id.size(), id.data());
-        snprintf(message.Payload, sizeof(message.Payload), "%d", percentage);
-        if (!list.Add(message))
-            return false;
-    }
+        messages.push_back({ .Topic = BuildTopic("brightness"), .Payload = std::to_string(percentage) });
 
-    return true;
+    return messages;
 }
 
 void DimmableLightDevice::SubscribeToStateChanges() noexcept

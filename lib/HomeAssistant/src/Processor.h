@@ -12,6 +12,7 @@
 #include <memory>
 #include <string_view>
 #include <unordered_map>
+#include <vector>
 
 class Processor final : public IEventProcessor
 {
@@ -49,7 +50,7 @@ private:
 
     void PublishDevice(IDevice& device, bool subscribe) noexcept;
     void PublishDeviceDiscovery(const IDevice& device) noexcept;
-    void PublishStates(const StateMessageList& states) noexcept;
+    void PublishStates(const std::vector<StateMessage>& states) noexcept;
     void PublishDeviceRemoval(const IDevice& device) noexcept;
 
     std::shared_ptr<IDevice> TryGetDeviceById(std::string_view id) const noexcept;

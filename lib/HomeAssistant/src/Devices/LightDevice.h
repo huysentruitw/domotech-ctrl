@@ -7,15 +7,17 @@
 #include "Device.h"
 
 #include <memory>
+#include <string>
+#include <vector>
 
 class LightDevice final : public Device<LightFilter>, private IPinObserver
 {
 public:
     LightDevice(std::string_view id, const std::weak_ptr<LightFilter>& filter, const std::weak_ptr<IEventBus>& eventBus) noexcept;
 
-    bool BuildDiscoveryTopic(char* buffer, size_t bufferLength) const noexcept override;
-    bool BuildDiscoveryPayload(char* buffer, size_t bufferLength) const noexcept override;
-    bool BuildStateMessages(StateMessageList& list) const noexcept override;
+    std::string BuildDiscoveryTopic() const noexcept override;
+    std::string BuildDiscoveryPayload() const noexcept override;
+    std::vector<StateMessage> BuildStateMessages() const noexcept override;
 
     void SubscribeToStateChanges() noexcept override;
     void ProcessCommand(std::string_view subtopic, std::string_view command) const noexcept override;

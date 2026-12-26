@@ -1,6 +1,7 @@
 #include <unity.h>
 #include <memory>
 #include <cstring>
+#include <string>
 
 #include <Devices/SwitchDevice.h>
 #include <Filters/SwitchFilter.h>
@@ -37,31 +38,13 @@ void SwitchDevice_BuildDiscoveryTopic_ReturnsValidTopic()
     auto filter = std::make_shared<SwitchFilter>("test");
     auto eventBus = std::make_shared<MockEventBus>();
     SwitchDevice device("my-switch", filter, eventBus);
-    char buffer[64];
 
     // Act
-    bool result = device.BuildDiscoveryTopic(buffer, sizeof(buffer));
+    const auto topic = device.BuildDiscoveryTopic();
 
     // Assert
-    TEST_ASSERT_TRUE(result);
-    TEST_ASSERT(strstr(buffer, "homeassistant/switch") != NULL);
-    TEST_ASSERT(strstr(buffer, "my-switch") != NULL);
-}
-
-// Test: BuildDiscoveryTopic handles buffer overflow
-void SwitchDevice_BuildDiscoveryTopic_BufferTooSmall_ReturnsFalse()
-{
-    // Arrange
-    auto filter = std::make_shared<SwitchFilter>("test");
-    auto eventBus = std::make_shared<MockEventBus>();
-    SwitchDevice device("my-very-long-switch-name", filter, eventBus);
-    char buffer[5]; // Too small
-
-    // Act
-    bool result = device.BuildDiscoveryTopic(buffer, sizeof(buffer));
-
-    // Assert
-    TEST_ASSERT_FALSE(result);
+    TEST_ASSERT(strstr(topic.c_str(), "homeassistant/switch") != NULL);
+    TEST_ASSERT(strstr(topic.c_str(), "my-switch") != NULL);
 }
 
 // Test: BuildDiscoveryPayload returns valid JSON
@@ -71,15 +54,13 @@ void SwitchDevice_BuildDiscoveryPayload_ReturnsValidPayload()
     auto filter = std::make_shared<SwitchFilter>("test");
     auto eventBus = std::make_shared<MockEventBus>();
     SwitchDevice device("my-switch", filter, eventBus);
-    char buffer[1024];
 
     // Act
-    bool result = device.BuildDiscoveryPayload(buffer, sizeof(buffer));
+    const auto payload = device.BuildDiscoveryPayload();
 
     // Assert
-    TEST_ASSERT_TRUE(result);
-    TEST_ASSERT(strstr(buffer, "\"name\"") != NULL);
-    TEST_ASSERT(strstr(buffer, "my-switch") != NULL);
+    TEST_ASSERT(strstr(payload.c_str(), "\"name\"") != NULL);
+    TEST_ASSERT(strstr(payload.c_str(), "my-switch") != NULL);
 }
 
 // Test: BuildDiscoveryPayload makes the filter a device, named after it, with the entity as its main feature
@@ -90,17 +71,63 @@ void SwitchDevice_BuildDiscoveryPayload_DescribesTheFilterAsDevice()
     filter->SetName("Living \"room\" \\ hall");
     auto eventBus = std::make_shared<MockEventBus>();
     SwitchDevice device("3fa9c2e1", filter, eventBus);
-    char buffer[1024];
 
     // Act
-    bool result = device.BuildDiscoveryPayload(buffer, sizeof(buffer));
+    const auto payload = device.BuildDiscoveryPayload();
 
     // Assert
-    TEST_ASSERT_TRUE(result);
-    TEST_ASSERT(strstr(buffer,
+    TEST_ASSERT(strstr(payload.c_str(),
         "\"unique_id\": \"3fa9c2e1\","
         "\"name\": null,"
         "\"device\": {\"identifiers\": [\"domotech_3fa9c2e1\"], \"name\": \"Living \\\"room\\\" \\\\ hall\", \"manufacturer\": \"Domotech\", \"model\": \"Switch\"},") != NULL);
+}
+
+// Test: a message has no maximum length, so a long name or id is never cut off
+void SwitchDevice_LongNameAndId_AreNotCutOff()
+{
+    // Arrange
+    const std::string id(100, 'i');
+    const std::string name(2000, 'n');
+    auto filter = std::make_shared<SwitchFilter>("test");
+    filter->SetName(name);
+    auto eventBus = std::make_shared<MockEventBus>();
+    SwitchDevice device(id, filter, eventBus);
+    device.SubscribeToStateChanges();
+
+    // Act
+    const auto topic = device.BuildDiscoveryTopic();
+    const auto payload = device.BuildDiscoveryPayload();
+    const auto messages = device.BuildStateMessages();
+
+    // Assert
+    TEST_ASSERT_TRUE(topic == "homeassistant/switch/" + id + "/config");
+    TEST_ASSERT_TRUE(payload.find("\"name\": \"" + name + "\"") != std::string::npos);
+    TEST_ASSERT_TRUE(payload.ends_with("}"));
+    TEST_ASSERT_EQUAL(1, messages.size());
+    TEST_ASSERT_TRUE(messages[0].Topic == "domo/dev/" + id + "/state");
+}
+
+// Test: the state is published as ON or OFF, and retained
+void SwitchDevice_BuildStateMessages_PublishesTheState()
+{
+    // Arrange
+    auto filter = std::make_shared<SwitchFilter>("test");
+    auto eventBus = std::make_shared<MockEventBus>();
+    SwitchDevice device("my-switch", filter, eventBus);
+    device.SubscribeToStateChanges();
+
+    // Act
+    const auto whenOff = device.BuildStateMessages();
+    filter->SetState(DigitalValue(true));
+    const auto whenOn = device.BuildStateMessages();
+
+    // Assert
+    TEST_ASSERT_EQUAL(1, whenOff.size());
+    TEST_ASSERT_EQUAL_STRING("domo/dev/my-switch/state", whenOff[0].Topic.c_str());
+    TEST_ASSERT_EQUAL_STRING("OFF", whenOff[0].Payload.c_str());
+    TEST_ASSERT_TRUE(whenOff[0].Retain);
+    TEST_ASSERT_EQUAL(1, whenOn.size());
+    TEST_ASSERT_EQUAL_STRING("ON", whenOn[0].Payload.c_str());
 }
 
 // Test: BuildDiscoveryPayload makes the entity unavailable when the controller is offline
@@ -110,30 +137,27 @@ void SwitchDevice_BuildDiscoveryPayload_ContainsAvailabilityTopic()
     auto filter = std::make_shared<SwitchFilter>("test");
     auto eventBus = std::make_shared<MockEventBus>();
     SwitchDevice device("my-switch", filter, eventBus);
-    char buffer[1024];
 
     // Act
-    bool result = device.BuildDiscoveryPayload(buffer, sizeof(buffer));
+    const auto payload = device.BuildDiscoveryPayload();
 
     // Assert
-    TEST_ASSERT_TRUE(result);
-    TEST_ASSERT(strstr(buffer, "\"availability\": [{\"topic\": \"domo/status\"},{\"topic\": \"domo/dev/my-switch/availability\"}],\"availability_mode\": \"all\",") != NULL);
+    TEST_ASSERT(strstr(payload.c_str(), "\"availability\": [{\"topic\": \"domo/status\"},{\"topic\": \"domo/dev/my-switch/availability\"}],\"availability_mode\": \"all\",") != NULL);
 }
 
-// Test: BuildStateMessages can be called
-void SwitchDevice_BuildStateMessages_ReturnsStateMessage()
+// Test: BuildStateMessages has nothing to tell before the device follows its filter
+void SwitchDevice_BuildStateMessages_NotSubscribed_ReturnsNothing()
 {
     // Arrange
     auto filter = std::make_shared<SwitchFilter>("test");
     auto eventBus = std::make_shared<MockEventBus>();
     SwitchDevice device("my-switch", filter, eventBus);
-    StateMessageList list;
 
     // Act
-    device.BuildStateMessages(list);
+    const auto messages = device.BuildStateMessages();
 
-    // Assert - Just verify it doesn't crash
-    TEST_ASSERT_TRUE(true);
+    // Assert
+    TEST_ASSERT_TRUE(messages.empty());
 }
 
 // Test: SubscribeToStateChanges succeeds
@@ -193,13 +217,12 @@ void SwitchDevice_BuildDiscoveryPayload_DoesNotRetainCommands()
     auto filter = std::make_shared<SwitchFilter>("test");
     auto eventBus = std::make_shared<MockEventBus>();
     SwitchDevice device("my-device", filter, eventBus);
-    char buffer[1024];
 
     // Act
-    device.BuildDiscoveryPayload(buffer, sizeof(buffer));
+    const auto payload = device.BuildDiscoveryPayload();
 
     // Assert
-    TEST_ASSERT_NOT_NULL(strstr(buffer, "\"retain\": false"));
+    TEST_ASSERT_NOT_NULL(strstr(payload.c_str(), "\"retain\": false"));
 }
 
 int main(void)
@@ -208,11 +231,12 @@ int main(void)
     
     RUN_TEST(SwitchDevice_Constructor_SetsId);
     RUN_TEST(SwitchDevice_BuildDiscoveryTopic_ReturnsValidTopic);
-    RUN_TEST(SwitchDevice_BuildDiscoveryTopic_BufferTooSmall_ReturnsFalse);
     RUN_TEST(SwitchDevice_BuildDiscoveryPayload_ReturnsValidPayload);
     RUN_TEST(SwitchDevice_BuildDiscoveryPayload_DescribesTheFilterAsDevice);
+    RUN_TEST(SwitchDevice_LongNameAndId_AreNotCutOff);
     RUN_TEST(SwitchDevice_BuildDiscoveryPayload_ContainsAvailabilityTopic);
-    RUN_TEST(SwitchDevice_BuildStateMessages_ReturnsStateMessage);
+    RUN_TEST(SwitchDevice_BuildStateMessages_PublishesTheState);
+    RUN_TEST(SwitchDevice_BuildStateMessages_NotSubscribed_ReturnsNothing);
     RUN_TEST(SwitchDevice_SubscribeToStateChanges_Succeeds);
     RUN_TEST(SwitchDevice_ProcessCommand_HandlesSetCommand);
 

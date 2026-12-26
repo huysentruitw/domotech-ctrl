@@ -4,8 +4,7 @@
 
 namespace
 {
-    // The clock starts in 1970, so an earlier time than this means that it is not set
-    constexpr time_t StartOf2025 = 1735689600;
+    constexpr time_t InvalidTime = 1735689600; // Start of 2025
 }
 
 SystemClock::SystemClock(const char* posixTimeZone) noexcept
@@ -26,7 +25,7 @@ void SystemClock::Init() const noexcept
 std::optional<time_t> SystemClock::TryGetTime() const noexcept
 {
     const time_t now = time(nullptr);
-    return now >= StartOf2025 ? std::optional<time_t>(now) : std::nullopt;
+    return now >= InvalidTime ? std::optional<time_t>(now) : std::nullopt;
 }
 
 struct tm SystemClock::GetCurrentTime() const noexcept

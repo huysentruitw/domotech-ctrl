@@ -137,7 +137,8 @@ interface Actions {
   changePassword(): Promise<void>;
   updateFirmware(file: File): Promise<void>;
 
-  tidyUp(): void;
+  /** Takes the shape of the canvas, its width divided by its height */
+  tidyUp(aspect?: number): void;
   toast(kind: Toast['kind'], message: string): void;
   dismissToast(id: number): void;
   ask(request: Omit<ConfirmRequest, 'resolve'>): Promise<boolean>;
@@ -752,9 +753,9 @@ export const useStore = create<Store>()((set, get) => {
       await get().load({ keepDraft: true });
     },
 
-    tidyUp() {
+    tidyUp(aspect) {
       const { modules, draft, filterTypes, nodes } = get();
-      const layout = autoLayout(modules, draft, filterTypes);
+      const layout = autoLayout(modules, draft, filterTypes, aspect);
       set({ nodes: nodes.map((n) => ({ ...n, position: layout[n.id] ?? n.position })) });
       persistLayout();
     },

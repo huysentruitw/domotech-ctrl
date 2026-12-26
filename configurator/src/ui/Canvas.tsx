@@ -78,7 +78,7 @@ export function Canvas() {
   useEffect(() => {
     if (!nodesInitialized || nodes.length === 0 || framedHost.current === host) return;
     framedHost.current = host;
-    void fitView({ padding: 0.12 });
+    void fitView({ padding: '5%' });
   }, [nodesInitialized, nodes.length, host, fitView]);
 
   const isValidConnection = useCallback((connection: Edge | ConnectionRequest) => {
@@ -148,10 +148,18 @@ export function Canvas() {
         nodeClassName={(node) => (node.type === 'filter' ? 'minimap-filter' : 'minimap-module')}
       />
       <Panel position="top-right" className="canvas-tools">
-        <button className="tool-button" onClick={tidyUp} title="Arrange modules and filters in columns">
+        <button
+          className="tool-button"
+          onClick={(event) => {
+            const canvas = event.currentTarget.closest('.react-flow');
+            tidyUp(canvas ? canvas.clientWidth / canvas.clientHeight : undefined);
+            void fitView({ padding: '5%', duration: 300 });
+          }}
+          title="Arrange the filters around the modules they drive"
+        >
           <LayoutGrid size={15} /> Tidy up
         </button>
-        <button className="tool-button" onClick={() => fitView({ padding: 0.15, duration: 300 })} title="Fit everything in view">
+        <button className="tool-button" onClick={() => fitView({ padding: '5%', duration: 300 })} title="Fit everything in view">
           <Maximize size={15} />
         </button>
       </Panel>

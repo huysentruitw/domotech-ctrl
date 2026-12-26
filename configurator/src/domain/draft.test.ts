@@ -22,7 +22,7 @@ import {
   validatePinName,
   type DraftFilter,
 } from './draft';
-import { autoLayout, orderModulePins } from './layout';
+import { NODE_WIDTH, autoLayout, filterHeight, moduleHeight, moduleSide, orderModulePins } from './layout';
 
 const pins = (direction: 'I' | 'O', count: number, valueType = 'DigitalValue'): PinDef[] =>
   Array.from({ length: count }, (_, index) => ({ direction, index, name: '', valueType }));
@@ -359,15 +359,131 @@ describe('layout', () => {
     expect(order).toEqual(['I0', 'O0', 'I1', 'O1']);
   });
 
-  it('puts sources left, driven modules right and filters in between', () => {
+  const button = (address: number): ModuleInfo => ({ id: `A${address}`, type: 'PushButton', address, inputs: [], outputs: pins('O', 8) });
+  const relay = (address: number): ModuleInfo => ({ id: `A${address}`, type: 'Teleruptor', address, inputs: pins('I', 8), outputs: pins('O', 8) });
+  const light = (key: string, connections: string) => lamp(connections, { key });
+
+  const expectNoOverlap = (modules: ModuleInfo[], draft: DraftFilter[], aspect?: number) => {
+    const positions = autoLayout(modules, draft, TYPES, aspect);
+    const boxes = [
+      ...modules.map((module) => ({ id: `m:${module.address}`, height: moduleHeight(module) })),
+      ...draft.map((filter) => ({ id: `f:${filter.key}`, height: filterHeight(TYPES.find((t) => t.type === filter.type)) })),
+    ].map(({ id, height }) => ({ id, height, ...positions[id] }));
+
+    for (const box of boxes) expect([box.id, Number.isFinite(box.x) && Number.isFinite(box.y)]).toEqual([box.id, true]);
+    for (const [i, a] of boxes.entries()) {
+      for (const b of boxes.slice(i + 1)) {
+        const apart = a.x + NODE_WIDTH <= b.x || b.x + NODE_WIDTH <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+        expect([a.id, b.id, apart]).toEqual([a.id, b.id, true]);
+      }
+    }
+  };
+
+  it('puts a filter between the module that feeds it and the module it drives', () => {
     const positions = autoLayout(MODULES, [lamp()], TYPES);
     expect(positions['m:3'].x).toBeLessThan(positions['f:lamp'].x);
     expect(positions['f:lamp'].x).toBeLessThan(positions['m:5'].x);
-    expect(positions['m:4'].x).toBe(positions['m:5'].x);
   });
 
-  it('does not overlap nodes in a column', () => {
-    const positions = autoLayout(MODULES, [], TYPES);
-    expect(positions['m:5'].y).toBeGreaterThan(positions['m:4'].y);
+  it('gives every driven module a block with its own filters and sources', () => {
+    const modules = [button(1), button(2), relay(11), relay(12)];
+    const draft = [light('a', 'I0=A1:O0,O0=A11:I0,I1=A11:O0'), light('b', 'I0=A2:O0,O0=A12:I0,I1=A12:O0')];
+    const positions = autoLayout(modules, draft, TYPES);
+    const fromDriver = (id: string, driver: string) => positions[id].x - positions[driver].x;
+
+    expect([positions['m:11'].x, positions['m:11'].y]).not.toEqual([positions['m:12'].x, positions['m:12'].y]);
+    expect(fromDriver('f:a', 'm:11')).toBe(fromDriver('f:b', 'm:12'));
+    expect(fromDriver('m:1', 'm:11')).toBe(fromDriver('m:2', 'm:12'));
+  });
+
+  it('puts a source module with the block it feeds most', () => {
+    const modules = [button(1), relay(11), relay(12)];
+    const draft = [light('a', 'I0=A1:O0,O0=A11:I0'), light('b', 'I0=A1:O1,O0=A12:I0'), light('c', 'I0=A1:O2,O0=A12:I1')];
+    const positions = autoLayout(modules, draft, TYPES);
+    expect(positions['f:b'].x - positions['m:1'].x).toBe(420);
+    expect(positions['f:c'].x - positions['m:1'].x).toBe(420);
+  });
+
+  it('orders the filters like the pins they drive', () => {
+    const draft = [light('low', 'O0=A5:I6'), light('high', 'O0=A5:I0'), light('middle', 'O0=A5:I3')];
+    const positions = autoLayout(MODULES, draft, TYPES);
+    expect(positions['f:high'].y).toBeLessThan(positions['f:middle'].y);
+    expect(positions['f:middle'].y).toBeLessThan(positions['f:low'].y);
+  });
+
+  it('keeps a filter that drives nothing with the module it reads', () => {
+    const positions = autoLayout([button(1), relay(11)], [light('sensor', 'I0=A1:O0')], TYPES);
+    expect(positions['f:sensor'].x - positions['m:1'].x).toBe(420);
+    expect(positions['f:sensor'].y).toBeLessThan(positions['m:11'].y);
+  });
+
+  it('keeps a driven module with its filters when those have more wires to another one', () => {
+    const modules = [relay(11), relay(12)];
+    const positions = autoLayout(modules, [light('a', 'O0=A12:I0,I0=A11:O0,I1=A11:O1')], TYPES);
+    expect(positions['m:12'].x).toBe(positions['m:11'].x);
+    expect(positions['f:a'].x).toBeLessThan(positions['m:12'].x);
+    expectNoOverlap(modules, [light('a', 'O0=A12:I0,I0=A11:O0,I1=A11:O1')]);
+  });
+
+  it('puts modules and filters without wires below the rest', () => {
+    const positions = autoLayout(MODULES, [lamp(), light('unwired', '')], TYPES);
+    const bottom = positions['m:5'].y + moduleHeight(MODULES[2]);
+    expect(positions['m:4'].y).toBeGreaterThan(bottom);
+    expect(positions['f:unwired'].y).toBeGreaterThan(bottom);
+  });
+
+  it('spreads a large installation over the canvas without overlap', () => {
+    const relays = Array.from({ length: 8 }, (_, i) => relay(20 + i));
+    const buttons = Array.from({ length: 16 }, (_, i) => button(1 + i));
+    const draft = Array.from({ length: 40 }, (_, i) => light(`l${i}`, `I0=A${1 + (i % 13)}:O${i % 8},O0=A${20 + (i % 7)}:I${Math.floor(i / 7)},I1=A${20 + (i % 7)}:O${Math.floor(i / 7)}`));
+    expectNoOverlap([...relays, ...buttons], [...draft, light('unwired', '')]);
+
+    const positions = Object.values(autoLayout([...relays, ...buttons], draft, TYPES));
+    const width = Math.max(...positions.map((p) => p.x)) + NODE_WIDTH;
+    const height = Math.max(...positions.map((p) => p.y));
+    expect(width / height).toBeGreaterThan(0.7);
+    expect(width / height).toBeLessThan(3);
+  });
+
+  it('follows the shape of the canvas', () => {
+    const modules = [...Array.from({ length: 8 }, (_, i) => relay(20 + i)), button(1), button(2), button(3)];
+    const draft = Array.from({ length: 40 }, (_, i) => light(`l${i}`, `${i % 8 < 2 ? `I0=A${1 + (i % 8)}:O${i % 7},` : ''}O0=A${20 + (i % 8)}:I${Math.floor(i / 8)}`));
+    const size = (aspect: number) => {
+      expectNoOverlap(modules, draft, aspect);
+      const positions = Object.values(autoLayout(modules, draft, TYPES, aspect));
+      return { width: Math.max(...positions.map((p) => p.x)) + NODE_WIDTH, height: Math.max(...positions.map((p) => p.y)) };
+    };
+
+    expect(size(5).width).toBeGreaterThan(size(1.5).width);
+    expect(size(5).height).toBeLessThan(size(1.5).height);
+    expect(size(0.6).width).toBeLessThan(size(1.5).width);
+  });
+
+  it('puts modules without wires on the right of a wide canvas', () => {
+    const positions = autoLayout(MODULES, [lamp()], TYPES, 5);
+    expect(positions['m:4'].x).toBeGreaterThan(positions['m:5'].x + NODE_WIDTH);
+    expect(positions['m:4'].y).toBe(0);
+  });
+
+  it('keeps no space for input modules a block does not have', () => {
+    const positions = autoLayout([relay(11), relay(12)], [light('a', 'O0=A11:I0'), light('b', 'O0=A12:I0')], TYPES, 4);
+    expect(positions['f:a'].x).toBe(0);
+    expect(positions['f:b'].x - positions['m:11'].x).toBeLessThan(2 * NODE_WIDTH);
+  });
+
+  it('places modules without filters, filters without modules, and nothing at all', () => {
+    expectNoOverlap(MODULES, []);
+    expectNoOverlap([], [lamp(), light('other', '')]);
+    expect(autoLayout([], [], TYPES)).toEqual({});
+  });
+
+  it('puts module pins on the side most wires run to', () => {
+    const x: Record<string, number> = { 'm:5': 500, 'f:a': 0, 'f:b': 1000, 'f:c': 1200 };
+    const side = (draft: DraftFilter[]) => moduleSide(5, draft, (id) => x[id]);
+    const [a, b, c] = [light('a', 'O0=A5:I0'), light('b', 'O0=A5:I1'), light('c', 'O0=A5:I2')];
+    expect(side([a])).toBe('left');
+    expect(side([a, b, c])).toBe('right');
+    expect(side([a, b])).toBeUndefined();
+    expect(side([light('b', 'I0=A3:O0')])).toBeUndefined();
   });
 });

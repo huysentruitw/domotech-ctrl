@@ -3,7 +3,7 @@ import { AlertTriangle, Blinds, CircuitBoard, Flame, Gauge, Lightbulb, Power, Re
 import { useEffect, useMemo } from 'react';
 
 import { pinKey, type PinDef } from '../api/model';
-import { NODE_WIDTH, filterPinColumns, isSourceModule, orderModulePins } from '../domain/layout';
+import { NODE_WIDTH, filterPinColumns, isSourceModule, moduleSide, orderModulePins } from '../domain/layout';
 import { useStore, type FilterNode, type ModuleNode } from '../state/store';
 import { useFilterStatus, useModule, useProblems } from './hooks';
 import { filterTypeLabel, moduleTypeLabel, valueTypeClass } from './labels';
@@ -36,21 +36,19 @@ function handleClass(pin: PinDef, side: 'left' | 'right', connected: boolean): s
   return `pin-handle ${pin.direction === 'I' ? 'pin-in' : 'pin-out'} points-${pointsRight ? 'right' : 'left'} ${valueTypeClass(pin.valueType)}${connected ? ' connected' : ''}`;
 }
 
-/** Module pins face the filters */
-function useHandleSide(nodeId: string, sourceByDefault: boolean): 'left' | 'right' {
-  return useStore((s) => {
-    const self = s.nodes.find((n) => n.id === nodeId);
-    const filters = s.nodes.filter((n) => n.type === 'filter');
-    if (!self || filters.length === 0) return sourceByDefault ? 'right' : 'left';
-    const filtersX = filters.reduce((sum, n) => sum + n.position.x, 0) / filters.length;
-    return self.position.x <= filtersX ? 'right' : 'left';
+/** Module pins face the filters they are wired to */
+function useHandleSide(address: number, sourceByDefault: boolean): 'left' | 'right' {
+  const side = useStore((s) => {
+    const x = new Map(s.nodes.map((n) => [n.id, n.position.x]));
+    return moduleSide(address, s.draft, (id) => x.get(id));
   });
+  return side ?? (sourceByDefault ? 'right' : 'left');
 }
 
 export function ModuleNodeView({ id, data, selected }: NodeProps<ModuleNode>) {
   const module = useModule(data.address);
   const draft = useStore((s) => s.draft);
-  const side = useHandleSide(id, module ? isSourceModule(module) : true);
+  const side = useHandleSide(data.address, module ? isSourceModule(module) : true);
   const updateNodeInternals = useUpdateNodeInternals();
 
   useEffect(() => updateNodeInternals(id), [id, side, updateNodeInternals]);

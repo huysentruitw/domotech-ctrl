@@ -130,17 +130,17 @@ the one that is not running, so the running firmware stays as a fallback. `POST 
 controller after answering; the [configurator](configurator/README.md)'s device panel does all of this. `GET /` shows
 the running version (from `git describe`) and partition.
 
-The `esp32s3-ota` environment builds the firmware and uploads it this way, so PlatformIO's Upload (in VS Code too,
-after picking that environment) works without a USB cable. It takes the controller's address and API password from
-environment variables:
+The `ota` target builds the firmware and uploads it this way, without a USB cable. It uses the same build as a USB upload,
+and takes the controller's address and API password from environment variables:
 
 ```powershell
 $env:DOMOTECH_HOST = "192.168.1.50"
 $env:DOMOTECH_API_PASSWORD = "..."
-pio run -e esp32s3-ota -t upload
+pio run -e esp32s3 -t ota
 ```
 
-For VS Code, set them as user environment variables and restart it.
+In VS Code it is in the project tasks of `esp32s3`, under Custom. Set the variables as user environment variables and
+restart VS Code first.
 
 The new firmware has to prove itself: it is only kept once it has joined the Wi-Fi network and started its web server
 within 60 seconds. If it crashes or hangs before that, the controller goes back to the previous firmware.

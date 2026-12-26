@@ -12,9 +12,14 @@ user named, in `$ARGUMENTS` or in `DOMOTECH_HOST`. If neither is set, ask; do no
 
 ## 1. Check what will be installed
 
-- `git status` and `git describe --tags --always --dirty`. The latter becomes the version. If it ends in `-dirty`, tell the
-  user that uncommitted changes will be installed.
-- Run `pio test -e native`, then `pio run -e esp32s3`. Stop if either fails.
+Always build and upload from `main`, in the repository folder on disk. Do not use another branch, a worktree, a copy of the
+repository or a separate build environment or folder: they install something else than `main`, or compile everything again.
+
+- Run `git status`. If there are uncommitted changes, stop and ask the user what to do with them: do not install, stash or
+  discard them yourself.
+- `git switch main` and `git pull --ff-only`. Stop if `main` has commits that are not on `origin/main`.
+- `git describe --tags --always --dirty` becomes the version. It must not end in `-dirty`.
+- Run `pio test -e native` and `pio run -e esp32s3`. Stop if either fails. Skip what already passed on this same commit.
 - If pins, settings or stored files changed since the running version, say what that does to the stored configuration. Advise
   saving a backup in the configurator's device panel first: going back to the previous firmware does not undo changes to the
   stored files.
@@ -32,14 +37,15 @@ Tell the user the address, the running version and the new version, and wait for
 The upload reads `DOMOTECH_HOST` and `DOMOTECH_API_PASSWORD` from the environment. Check only **whether** the password is set;
 never print it, ask for it in the chat, write it to a file or run the upload with `-v`.
 
-- If both are set, and `DOMOTECH_HOST` is the confirmed address, run `pio run -e esp32s3-ota -t upload`.
+- If both are set, and `DOMOTECH_HOST` is the confirmed address, run `pio run -e esp32s3 -t ota`. It uploads the build of
+  step 1, so it takes seconds. If it starts to compile everything again, find out why.
 - Otherwise, let the user do it: either in a terminal of their own, after setting both variables, or with
   `.pio/build/esp32s3/firmware.bin` in the configurator's device panel.
 
 ```powershell
 $env:DOMOTECH_HOST = "<address>"
 $env:DOMOTECH_API_PASSWORD = "<password>"
-pio run -e esp32s3-ota -t upload
+pio run -e esp32s3 -t ota
 ```
 
 ## 5. Check that it was kept

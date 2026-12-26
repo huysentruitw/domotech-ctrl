@@ -40,8 +40,13 @@ only), and the firmware build. **CI does not run the configurator's tests**, so 
 Native tests do not compile `src/` or anything inside `#ifndef NATIVE_BUILD`. After touching either, also run
 `pio run -e esp32s3`.
 
-Do not upload firmware (`-t upload`, `esp32s3-ota`, `POST /firmware`) or send requests to a real controller unless the
-user asks: it switches things in a real house. Use the mock controller instead.
+Do not upload firmware (`-t upload`, `-t ota`, `POST /firmware`) or send requests to a real controller unless the user
+asks: it switches things in a real house. Use the mock controller instead.
+
+Firmware for a real controller always comes from an up-to-date `main` without local changes, built with
+`pio run -e esp32s3` in the repository folder on disk: not from another branch, a worktree or a copy, and not with a build
+environment of its own. Do not use `${sysenv...}` in `platformio.ini`: PlatformIO deletes all of `.pio/build` when such a
+value changes, and the next build takes minutes instead of seconds.
 
 ## How it works
 

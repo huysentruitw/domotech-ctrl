@@ -2,6 +2,7 @@
 
 #include "CreateFilterResult.h"
 #include "DetectModulesResult.h"
+#include "FilterAvailability.h"
 #include "RemoveFilterStatus.h"
 #include "UpdateFilterResult.h"
 #include "FilterCollection.h"
@@ -37,6 +38,7 @@ public:
     DetectModulesResult DetectModules() noexcept;
     bool DescribeModules(ChunkSinkFn sendChunk) noexcept;
     std::string DescribeModulesNotAnswering() noexcept;
+    AvailabilityByFilterId GetFilterAvailability() noexcept;
     UpdateModuleStatus UpdateModule(uint8_t address, std::optional<std::string_view> name, const std::vector<PinNameUpdate>& pinNames) noexcept;
     bool ForgetModule(uint8_t address) noexcept;
     void ForgetEverything() noexcept;

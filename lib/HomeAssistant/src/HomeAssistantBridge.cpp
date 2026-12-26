@@ -41,10 +41,10 @@ void HomeAssistantBridge::Connect() noexcept
     m_mqttClient->Connect();
 }
 
-void HomeAssistantBridge::ReportHealth(const ControllerHealth& health) noexcept
+void HomeAssistantBridge::ReportHealth(const ControllerHealth& health, const std::map<std::string, bool>& availabilityByFilterId) noexcept
 {
     if (m_mqttStatus.GetState() == MqttState::Connected)
-        m_healthReporter->PublishChanges(health);
+        m_healthReporter->PublishChanges(health, availabilityByFilterId);
     else
         m_healthReporter->PublishEverythingNextTime();
 }

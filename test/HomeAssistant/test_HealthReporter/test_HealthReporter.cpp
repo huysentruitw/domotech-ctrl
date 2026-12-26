@@ -36,7 +36,7 @@ void tearDown(void)
 void PublishChanges_FirstTime_PublishesTheSensors()
 {
     // Act
-    reporter->PublishChanges(Health);
+    reporter->PublishChanges(Health, {});
 
     // Assert
     const auto* discovery = mqttClient->FindPublicationByTopic("homeassistant/sensor/domotech_controller_silent_modules/config");
@@ -65,7 +65,7 @@ void PublishChanges_FirstTime_PublishesTheSensors()
 void PublishChanges_UnknownValues_AreNull()
 {
     // Act
-    reporter->PublishChanges({ .SilentModules = "none", .LastRestart = "unknown" });
+    reporter->PublishChanges({ .SilentModules = "none", .LastRestart = "unknown" }, {});
 
     // Assert
     TEST_ASSERT_EQUAL_STRING(
@@ -76,16 +76,16 @@ void PublishChanges_UnknownValues_AreNull()
 void PublishChanges_PublishesOnlyWhatChanged()
 {
     // Arrange
-    reporter->PublishChanges(Health);
+    reporter->PublishChanges(Health, {});
     mqttClient->ClearAll();
 
     // Act & Assert
-    reporter->PublishChanges(Health);
+    reporter->PublishChanges(Health, {});
     TEST_ASSERT_EQUAL(0, mqttClient->GetPublicationCount());
 
     auto changed = Health;
     changed.SilentModules = "none";
-    reporter->PublishChanges(changed);
+    reporter->PublishChanges(changed, {});
     TEST_ASSERT_EQUAL(1, mqttClient->GetPublicationCount());
     TEST_ASSERT_EQUAL_STRING("domo/health", mqttClient->GetPublicationAt(0).topic.c_str());
 }
@@ -93,16 +93,42 @@ void PublishChanges_PublishesOnlyWhatChanged()
 void PublishEverythingNextTime_PublishesUnchangedMessagesAgain()
 {
     // Arrange
-    reporter->PublishChanges(Health);
+    reporter->PublishChanges(Health, {});
     const auto count = mqttClient->GetPublicationCount();
     mqttClient->ClearAll();
 
     // Act
     reporter->PublishEverythingNextTime();
-    reporter->PublishChanges(Health);
+    reporter->PublishChanges(Health, {});
 
     // Assert
     TEST_ASSERT_EQUAL(count, mqttClient->GetPublicationCount());
+}
+
+void PublishChanges_PublishesTheAvailabilityOfEachFilter()
+{
+    // Act
+    reporter->PublishChanges(Health, { { "lamp", true }, { "shutter", false } });
+
+    // Assert
+    TEST_ASSERT_EQUAL_STRING("online", mqttClient->FindPublicationByTopic("domo/dev/lamp/availability")->payload.c_str());
+    TEST_ASSERT_EQUAL_STRING("offline", mqttClient->FindPublicationByTopic("domo/dev/shutter/availability")->payload.c_str());
+}
+
+void PublishChanges_RemovedFilter_ClearsItsAvailability()
+{
+    // Arrange
+    reporter->PublishChanges(Health, { { "lamp", true } });
+    mqttClient->ClearAll();
+
+    // Act
+    reporter->PublishChanges(Health, {});
+
+    // Assert
+    const auto* availability = mqttClient->FindPublicationByTopic("domo/dev/lamp/availability");
+    TEST_ASSERT_NOT_NULL(availability);
+    TEST_ASSERT_EQUAL_STRING("", availability->payload.c_str());
+    TEST_ASSERT_TRUE(availability->retain);
 }
 
 int main()
@@ -113,6 +139,8 @@ int main()
     RUN_TEST(PublishChanges_UnknownValues_AreNull);
     RUN_TEST(PublishChanges_PublishesOnlyWhatChanged);
     RUN_TEST(PublishEverythingNextTime_PublishesUnchangedMessagesAgain);
+    RUN_TEST(PublishChanges_PublishesTheAvailabilityOfEachFilter);
+    RUN_TEST(PublishChanges_RemovedFilter_ClearsItsAvailability);
 
     return UNITY_END();
 }

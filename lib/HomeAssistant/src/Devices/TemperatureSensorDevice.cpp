@@ -25,7 +25,8 @@ bool TemperatureSensorDevice::BuildDiscoveryPayload(char* buffer, size_t bufferL
         "\"unique_id\": \"%.*s\","
         "\"name\": null,"
         "\"device\": %.*s,"
-        "\"availability_topic\": \"%s\","
+        "\"availability\": [{\"topic\": \"%s\"},{\"topic\": \"domo/dev/%.*s/availability\"}],"
+        "\"availability_mode\": \"all\","
         "\"state_topic\": \"domo/dev/%.*s/state\","
         "\"device_class\": \"temperature\","
         "\"unit_of_measurement\": \"°C\","
@@ -34,7 +35,7 @@ bool TemperatureSensorDevice::BuildDiscoveryPayload(char* buffer, size_t bufferL
         "}",
         (int)id.length(), id.data(),
         (int)device.length(), device.data(),
-        Availability::Topic,
+        Availability::Topic, (int)id.length(), id.data(),
         (int)id.length(), id.data());
 
     return required >= 0 && static_cast<size_t>(required) < bufferLength;

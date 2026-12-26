@@ -125,6 +125,12 @@ std::string Manager::DescribeModulesNotAnswering() noexcept
     return m_modules.DescribeNotAnswering();
 }
 
+AvailabilityByFilterId Manager::GetFilterAvailability() noexcept
+{
+    LockGuard guard(m_syncRoot);
+    return DetermineFilterAvailability(m_filters, m_modules);
+}
+
 UpdateModuleStatus Manager::UpdateModule(uint8_t address, std::optional<std::string_view> name, const std::vector<PinNameUpdate>& pinNames) noexcept
 {
     LockGuard guard(m_syncRoot);

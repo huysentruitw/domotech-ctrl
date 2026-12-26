@@ -53,12 +53,13 @@ void ClimateDevice_BuildDiscoveryTopic_ReturnsValidTopic()
     TEST_ASSERT_EQUAL_STRING("homeassistant/climate/my-climate/config", buffer);
 }
 
-void ClimateDevice_BuildDiscoveryPayload_HasPresetsAndFitsALongId()
+void ClimateDevice_BuildDiscoveryPayload_HasPresetsAndFitsTheLongestName()
 {
     // Arrange
     auto filter = std::make_shared<ClimateFilter>("test");
+    filter->SetName(std::string(64, '"')); // Escaped, so each takes two bytes
     auto eventBus = std::make_shared<MockEventBus>();
-    ClimateDevice device("living_room_ground_floor_south", filter, eventBus);
+    ClimateDevice device("0123abcd", filter, eventBus);
     char buffer[1024];
 
     // Act
@@ -68,8 +69,8 @@ void ClimateDevice_BuildDiscoveryPayload_HasPresetsAndFitsALongId()
     TEST_ASSERT_TRUE(result);
     TEST_ASSERT_NOT_NULL(strstr(buffer, "\"modes\": [\"off\",\"heat\"]"));
     TEST_ASSERT_NOT_NULL(strstr(buffer, "\"preset_modes\": [\"day\",\"night\"]"));
-    TEST_ASSERT_NOT_NULL(strstr(buffer, "\"preset_mode_command_topic\": \"domo/dev/living_room_ground_floor_south/preset/set\""));
-    TEST_ASSERT_NOT_NULL(strstr(buffer, "\"action_topic\": \"domo/dev/living_room_ground_floor_south/action\""));
+    TEST_ASSERT_NOT_NULL(strstr(buffer, "\"preset_mode_command_topic\": \"domo/dev/0123abcd/preset/set\""));
+    TEST_ASSERT_NOT_NULL(strstr(buffer, "\"action_topic\": \"domo/dev/0123abcd/action\""));
     TEST_ASSERT_NOT_NULL(strstr(buffer, "\"min_temp\": 5,"));
 }
 
@@ -183,7 +184,7 @@ int main(void)
 
     RUN_TEST(ClimateDevice_Constructor_SetsId);
     RUN_TEST(ClimateDevice_BuildDiscoveryTopic_ReturnsValidTopic);
-    RUN_TEST(ClimateDevice_BuildDiscoveryPayload_HasPresetsAndFitsALongId);
+    RUN_TEST(ClimateDevice_BuildDiscoveryPayload_HasPresetsAndFitsTheLongestName);
     RUN_TEST(ClimateDevice_BuildDiscoveryPayload_TooSmallBuffer_Fails);
     RUN_TEST(ClimateDevice_BuildStateMessages_DescribesTheThermostat);
     RUN_TEST(ClimateDevice_BuildStateMessages_Off_HasNoPreset);

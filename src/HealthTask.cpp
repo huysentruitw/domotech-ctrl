@@ -58,7 +58,7 @@ namespace
                 health.StartedAt = TryGetStartTime();
 
             health.SilentModules = context->manager.DescribeModulesNotAnswering();
-            context->homeAssistantBridge.ReportHealth(health);
+            context->homeAssistantBridge.ReportHealth(health, context->manager.GetFilterAvailability());
 
             vTaskDelay(pdMS_TO_TICKS(SecondsBetweenReports * 1000));
         }

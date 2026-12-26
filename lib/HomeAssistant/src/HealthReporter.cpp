@@ -99,15 +99,21 @@ HealthReporter::HealthReporter(const IMqttClient& mqttClient) noexcept
 {
 }
 
-void HealthReporter::PublishChanges(const ControllerHealth& health) noexcept
+void HealthReporter::PublishChanges(const ControllerHealth& health, const std::map<std::string, bool>& availabilityByFilterId) noexcept
 {
-    auto messages = BuildMessages(health);
+    auto messages = BuildMessages(health, availabilityByFilterId);
 
     for (const auto& [topic, payload] : messages)
     {
         const auto published = m_published.find(topic);
         if (m_publishEverything || published == m_published.end() || published->second != payload)
             m_mqttClient.Publish(topic.c_str(), payload.c_str(), true);
+    }
+
+    for (const auto& [topic, _] : m_published)
+    {
+        if (!messages.contains(topic))
+            m_mqttClient.Publish(topic.c_str(), "", true);
     }
 
     m_published = std::move(messages);
@@ -119,7 +125,7 @@ void HealthReporter::PublishEverythingNextTime() noexcept
     m_publishEverything = true;
 }
 
-HealthReporter::PayloadByTopic HealthReporter::BuildMessages(const ControllerHealth& health) noexcept
+HealthReporter::PayloadByTopic HealthReporter::BuildMessages(const ControllerHealth& health, const std::map<std::string, bool>& availabilityByFilterId) noexcept
 {
     PayloadByTopic messages;
 
@@ -127,6 +133,9 @@ HealthReporter::PayloadByTopic HealthReporter::BuildMessages(const ControllerHea
         messages[BuildDiscoveryTopic(sensor)] = BuildDiscoveryPayload(sensor, health);
 
     messages[StateTopic] = BuildState(health);
+
+    for (const auto& [id, isAvailable] : availabilityByFilterId)
+        messages["domo/dev/" + id + "/availability"] = isAvailable ? Availability::Online : Availability::Offline;
 
     return messages;
 }

@@ -231,6 +231,9 @@ An input takes several wires, and the highest value counts: an on/off input is o
 
 ## Health in Home Assistant
 
+When a module stops answering on the bus, the entities whose light, motor or valve it switches, or whose value it measures,
+become unavailable until it answers again.
+
 The controller itself is the device **Domotech Controller** in Home Assistant, with these sensors:
 
 | Sensor | Shows |

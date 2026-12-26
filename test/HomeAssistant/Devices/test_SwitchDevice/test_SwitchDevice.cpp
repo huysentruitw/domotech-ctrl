@@ -117,7 +117,7 @@ void SwitchDevice_BuildDiscoveryPayload_ContainsAvailabilityTopic()
 
     // Assert
     TEST_ASSERT_TRUE(result);
-    TEST_ASSERT(strstr(buffer, "\"availability_topic\": \"domo/status\",") != NULL);
+    TEST_ASSERT(strstr(buffer, "\"availability\": [{\"topic\": \"domo/status\"},{\"topic\": \"domo/dev/my-switch/availability\"}],\"availability_mode\": \"all\",") != NULL);
 }
 
 // Test: BuildStateMessages can be called

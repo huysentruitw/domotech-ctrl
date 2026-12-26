@@ -249,6 +249,22 @@ void PinConnection_AlreadyConnected_NotDigital_ConnectFails()
     TEST_ASSERT_EQUAL(10, inputPin->GetStateAs<DimmerControlValue>().GetPercentage()); // State should be from first pin
 }
 
+void PinConnection_SwappedPins_Fails()
+{
+    // Arrange
+    auto inputPin = PinFactory::CreateInputPin<DigitalValue>();
+    auto outputPin = PinFactory::CreateOutputPin<DigitalValue>();
+
+    // Act & Assert
+    TEST_ASSERT_FALSE(Pin::Connect(outputPin, inputPin));
+    TEST_ASSERT_FALSE(inputPin->IsConnected());
+
+    Pin::Connect(inputPin, outputPin);
+    TEST_ASSERT_FALSE(Pin::Disconnect(outputPin, inputPin));
+    TEST_ASSERT_TRUE(inputPin->IsConnected());
+    TEST_ASSERT_TRUE(outputPin->IsConnected());
+}
+
 void PinConnection_IsConnectedTrue()
 {
     // Arrange
@@ -508,6 +524,7 @@ int main()
     RUN_TEST(PinConnection_ExpiredOutputPin);
     RUN_TEST(PinConnection_ExpiredInputPin);
     RUN_TEST(PinConnection_AlreadyConnected_NotDigital_ConnectFails);
+    RUN_TEST(PinConnection_SwappedPins_Fails);
     RUN_TEST(PinConnection_IsConnectedTrue);
     RUN_TEST(PinConnection_Disconnect_IsConnectedFalse);
     RUN_TEST(PinConnection_ExpiredConnection_IsConnectedFalse);

@@ -89,7 +89,10 @@ bool Pin::Disconnect(std::weak_ptr<Pin> inputPin, std::weak_ptr<Pin> outputPin) 
     if (!inputPinPtr || !outputPinPtr)
         return false; // Invalid pins
 
-    if (inputPinPtr->m_direction != PinDirection::Input || !inputPinPtr->IsConnectedTo(outputPinPtr))
+    if (inputPinPtr->m_direction != PinDirection::Input || outputPinPtr->m_direction != PinDirection::Output)
+        return false; // Invalid pin directions
+
+    if (!inputPinPtr->IsConnectedTo(outputPinPtr))
         return false; // Not connected
 
     // Input last: its observer must see both sides disconnected

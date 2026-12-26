@@ -73,19 +73,6 @@ void FilterAvailabilityReporter_OneFilterChanged_PublishesOnlyThatFilter()
     AssertRetained("domo/dev/shutter/availability", "online");
 }
 
-void FilterAvailabilityReporter_FilterRemoved_ClearsItsAvailability()
-{
-    // Arrange
-    reporter->Report({ { "lamp", true } });
-    mqttClient->ClearAll();
-
-    // Act
-    reporter->Report({});
-
-    // Assert
-    AssertRetained("domo/dev/lamp/availability", "");
-}
-
 void FilterAvailabilityReporter_NotConnected_PublishesNothing()
 {
     // Arrange
@@ -114,22 +101,6 @@ void FilterAvailabilityReporter_ConnectedAgain_PublishesEveryFilterAgain()
     TEST_ASSERT_EQUAL(2, mqttClient->GetPublicationCount());
 }
 
-void FilterAvailabilityReporter_FilterRemovedWithoutConnection_ClearsItsAvailabilityLater()
-{
-    // Arrange
-    reporter->Report({ { "lamp", true } });
-    mqttStatus->OnDisconnected(1);
-    reporter->Report({});
-    mqttStatus->OnConnected(2);
-    mqttClient->ClearAll();
-
-    // Act
-    reporter->Report({});
-
-    // Assert
-    AssertRetained("domo/dev/lamp/availability", "");
-}
-
 int main()
 {
     UNITY_BEGIN();
@@ -137,10 +108,8 @@ int main()
     RUN_TEST(FilterAvailabilityReporter_FirstReport_PublishesEveryFilter);
     RUN_TEST(FilterAvailabilityReporter_NothingChanged_PublishesNothing);
     RUN_TEST(FilterAvailabilityReporter_OneFilterChanged_PublishesOnlyThatFilter);
-    RUN_TEST(FilterAvailabilityReporter_FilterRemoved_ClearsItsAvailability);
     RUN_TEST(FilterAvailabilityReporter_NotConnected_PublishesNothing);
     RUN_TEST(FilterAvailabilityReporter_ConnectedAgain_PublishesEveryFilterAgain);
-    RUN_TEST(FilterAvailabilityReporter_FilterRemovedWithoutConnection_ClearsItsAvailabilityLater);
 
     return UNITY_END();
 }

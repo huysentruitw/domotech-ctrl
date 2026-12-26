@@ -20,25 +20,17 @@ void FilterAvailabilityReporter::Report(const std::map<std::string, bool>& avail
 {
     if (m_mqttStatus.GetState() != MqttState::Connected)
     {
-        // The broker may have restarted and lost what it had
-        m_publishEverything = true;
+        // The broker may have restarted and lost what it had, so publish everything on the next connection
+        m_published.clear();
         return;
     }
 
     for (const auto& [id, isAvailable] : availabilityByFilterId)
     {
         const auto published = m_published.find(id);
-        if (m_publishEverything || published == m_published.end() || published->second != isAvailable)
+        if (published == m_published.end() || published->second != isAvailable)
             m_mqttClient.Publish(BuildTopic(id).c_str(), isAvailable ? Availability::Online : Availability::Offline, true);
     }
 
-    for (const auto& [id, _] : m_published)
-    {
-        const bool isRemoved = !availabilityByFilterId.contains(id);
-        if (isRemoved)
-            m_mqttClient.Publish(BuildTopic(id).c_str(), "", true); // An empty message removes the retained one
-    }
-
     m_published = availabilityByFilterId;
-    m_publishEverything = false;
 }

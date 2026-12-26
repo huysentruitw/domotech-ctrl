@@ -18,6 +18,5 @@ public:
 private:
     const IMqttClient& m_mqttClient;
     const MqttStatus& m_mqttStatus;
-    std::map<std::string, bool> m_published; // Kept without a connection, to clear the topic of a filter removed meanwhile
-    bool m_publishEverything = true;
+    std::map<std::string, bool> m_published; // On the current connection
 };

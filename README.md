@@ -1,4 +1,7 @@
-[![PlatformIO CI](https://github.com/huysentruitw/domotech-ctrl/actions/workflows/platformio-test.yml/badge.svg)](https://github.com/huysentruitw/domotech-ctrl/actions/workflows/platformio-test.yml)
+[![Firmware build](https://github.com/huysentruitw/domotech-ctrl/actions/workflows/platformio-build.yml/badge.svg)](https://github.com/huysentruitw/domotech-ctrl/actions/workflows/platformio-build.yml)
+[![Firmware tests](https://github.com/huysentruitw/domotech-ctrl/actions/workflows/platformio-test.yml/badge.svg)](https://github.com/huysentruitw/domotech-ctrl/actions/workflows/platformio-test.yml)
+[![Configurator build](https://github.com/huysentruitw/domotech-ctrl/actions/workflows/configurator-build.yml/badge.svg)](https://github.com/huysentruitw/domotech-ctrl/actions/workflows/configurator-build.yml)
+[![Configurator tests](https://github.com/huysentruitw/domotech-ctrl/actions/workflows/configurator-test.yml/badge.svg)](https://github.com/huysentruitw/domotech-ctrl/actions/workflows/configurator-test.yml)
 
 # Domotech Controller
 

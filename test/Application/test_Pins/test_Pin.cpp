@@ -375,6 +375,121 @@ void SetName_KeepsItsOwnCopy()
     TEST_ASSERT_EQUAL_STRING("A name long enough to live on the heap", std::string(pin->GetName()).c_str());
 }
 
+void CombinedInput_IsOnWhileAnyOutputIsOn()
+{
+    // Arrange
+    StateObserver observer;
+    auto inputPin = PinFactory::CreateCombinedInputPin("Toggle", &observer);
+    auto outputPin1 = PinFactory::CreateOutputPin<DigitalValue>();
+    auto outputPin2 = PinFactory::CreateOutputPin<DigitalValue>();
+    TEST_ASSERT_TRUE(Pin::Connect(inputPin, outputPin1));
+    TEST_ASSERT_TRUE(Pin::Connect(inputPin, outputPin2));
+
+    // Act & Assert: overlapping presses are one press
+    outputPin1->SetState(DigitalValue(true));
+    TEST_ASSERT_TRUE(inputPin->GetStateAs<DigitalValue>());
+    outputPin2->SetState(DigitalValue(true));
+    outputPin1->SetState(DigitalValue(false));
+    TEST_ASSERT_TRUE(inputPin->GetStateAs<DigitalValue>());
+    TEST_ASSERT_EQUAL(1, observer.g_callbackCounter);
+
+    outputPin2->SetState(DigitalValue(false));
+    TEST_ASSERT_FALSE(inputPin->GetStateAs<DigitalValue>());
+    TEST_ASSERT_EQUAL(2, observer.g_callbackCounter);
+}
+
+void CombinedInput_ConnectOutputThatIsOff_StaysOn()
+{
+    // Arrange
+    auto inputPin = PinFactory::CreateCombinedInputPin("Toggle");
+    auto outputPin1 = PinFactory::CreateOutputPin<DigitalValue>(DigitalValue(true));
+    auto outputPin2 = PinFactory::CreateOutputPin<DigitalValue>();
+    Pin::Connect(inputPin, outputPin1);
+
+    // Act
+    Pin::Connect(inputPin, outputPin2);
+
+    // Assert
+    TEST_ASSERT_TRUE(inputPin->GetStateAs<DigitalValue>());
+}
+
+void CombinedInput_Disconnect_FollowsTheRemainingOutputs()
+{
+    // Arrange
+    auto inputPin = PinFactory::CreateCombinedInputPin("Toggle");
+    auto outputPin1 = PinFactory::CreateOutputPin<DigitalValue>(DigitalValue(true));
+    auto outputPin2 = PinFactory::CreateOutputPin<DigitalValue>(DigitalValue(true));
+    Pin::Connect(inputPin, outputPin1);
+    Pin::Connect(inputPin, outputPin2);
+
+    // Act & Assert
+    TEST_ASSERT_TRUE(Pin::Disconnect(inputPin, outputPin1));
+    TEST_ASSERT_FALSE(outputPin1->IsConnected());
+    TEST_ASSERT_TRUE(inputPin->IsConnected());
+    TEST_ASSERT_TRUE(inputPin->GetStateAs<DigitalValue>());
+
+    TEST_ASSERT_TRUE(Pin::Disconnect(inputPin, outputPin2));
+    TEST_ASSERT_FALSE(inputPin->IsConnected());
+    TEST_ASSERT_FALSE(inputPin->GetStateAs<DigitalValue>());
+}
+
+void CombinedInput_DestroyedOutput_FollowsTheRemainingOutputs()
+{
+    // Arrange
+    auto inputPin = PinFactory::CreateCombinedInputPin("Toggle");
+    auto outputPin1 = PinFactory::CreateOutputPin<DigitalValue>();
+    auto outputPin2 = PinFactory::CreateOutputPin<DigitalValue>(DigitalValue(true));
+    Pin::Connect(inputPin, outputPin1);
+    Pin::Connect(inputPin, outputPin2);
+
+    // Act: a module is removed while its button is pressed
+    outputPin2.reset();
+
+    // Assert
+    TEST_ASSERT_FALSE(inputPin->GetStateAs<DigitalValue>());
+    TEST_ASSERT_EQUAL(1, inputPin->GetConnectedPins().size());
+    outputPin1->SetState(DigitalValue(true));
+    TEST_ASSERT_TRUE(inputPin->GetStateAs<DigitalValue>());
+}
+
+void CombinedInput_Destroyed_DisconnectsEveryOutput()
+{
+    // Arrange
+    auto outputPin1 = PinFactory::CreateOutputPin<DigitalValue>();
+    auto outputPin2 = PinFactory::CreateOutputPin<DigitalValue>();
+    auto inputPin = PinFactory::CreateCombinedInputPin("Toggle");
+    Pin::Connect(inputPin, outputPin1);
+    Pin::Connect(inputPin, outputPin2);
+
+    // Act
+    inputPin.reset();
+
+    // Assert
+    TEST_ASSERT_FALSE(outputPin1->IsConnected());
+    TEST_ASSERT_FALSE(outputPin2->IsConnected());
+}
+
+void CombinedInput_SameOutputTwice_ConnectFails()
+{
+    // Arrange
+    auto inputPin = PinFactory::CreateCombinedInputPin("Toggle");
+    auto outputPin = PinFactory::CreateOutputPin<DigitalValue>();
+    Pin::Connect(inputPin, outputPin);
+
+    // Act & Assert
+    TEST_ASSERT_FALSE(Pin::Connect(inputPin, outputPin));
+    TEST_ASSERT_EQUAL(1, inputPin->GetConnectedPins().size());
+}
+
+void CombinedInput_OtherValueType_ConnectFails()
+{
+    auto inputPin = PinFactory::CreateCombinedInputPin("Toggle");
+    auto outputPin = PinFactory::CreateOutputPin<DimmerControlValue>();
+
+    TEST_ASSERT_FALSE(Pin::Connect(inputPin, outputPin));
+    TEST_ASSERT_FALSE(inputPin->IsConnected());
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -398,6 +513,13 @@ int main()
     RUN_TEST(PinConnection_Disconnect_IsConnectedFalse);
     RUN_TEST(PinConnection_ExpiredConnection_IsConnectedFalse);
     RUN_TEST(PinConnection_DestroyedInputPin_ReleasesItsMemory);
-    
+    RUN_TEST(CombinedInput_IsOnWhileAnyOutputIsOn);
+    RUN_TEST(CombinedInput_ConnectOutputThatIsOff_StaysOn);
+    RUN_TEST(CombinedInput_Disconnect_FollowsTheRemainingOutputs);
+    RUN_TEST(CombinedInput_DestroyedOutput_FollowsTheRemainingOutputs);
+    RUN_TEST(CombinedInput_Destroyed_DisconnectsEveryOutput);
+    RUN_TEST(CombinedInput_SameOutputTwice_ConnectFails);
+    RUN_TEST(CombinedInput_OtherValueType_ConnectFails);
+
     return UNITY_END();
 }

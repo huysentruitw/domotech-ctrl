@@ -116,7 +116,7 @@ function FilterPin({ pin, side, connected }: { pin: PinDef | undefined; side: 'l
         position={side === 'left' ? Position.Left : Position.Right}
         className={handleClass(pin, side, connected)}
       />
-      <span className="pin-label">{pin.name || key}</span>
+      <span className="pin-label" title={pin.combined ? 'Takes several wires, such as one from each button' : undefined}>{pin.name || key}</span>
     </div>
   );
 }

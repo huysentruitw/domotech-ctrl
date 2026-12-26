@@ -1,10 +1,25 @@
 #include "Pin.h"
 
-Pin::Pin(const PinDirection direction, const PinState defaultState, IPinObserver* observer) noexcept
+namespace
+{
+    // Removes the given pin, and the pins that no longer exist
+    void RemovePin(std::vector<std::weak_ptr<Pin>>& pins, const std::shared_ptr<Pin>& pinToRemove) noexcept
+    {
+        std::erase_if(pins, [&](const std::weak_ptr<Pin>& p) { return p.expired() || p.lock() == pinToRemove; });
+    }
+
+    void RemoveExpiredPins(std::vector<std::weak_ptr<Pin>>& pins) noexcept
+    {
+        RemovePin(pins, nullptr);
+    }
+}
+
+Pin::Pin(const PinDirection direction, const PinState defaultState, IPinObserver* observer, const PinSources sources) noexcept
     : m_direction(direction)
     , m_defaultState(defaultState)
     , m_state(defaultState)
     , m_observer(observer)
+    , m_combinesSources(sources == PinSources::Combined && direction == PinDirection::Input && std::holds_alternative<DigitalValue>(defaultState))
 {
 }
 
@@ -14,17 +29,15 @@ Pin::~Pin()
     {
         if (auto input = it->lock())
         {
-            input->m_connectedOutputPin.reset(); // Clear the connection
-            input->SetState(input->m_defaultState);
+            RemoveExpiredPins(input->m_connectedOutputPins); // This pin has expired already
+            input->OnOutputPinRemoved();
         }
     }
 
-    if (auto output = m_connectedOutputPin.lock())
+    for (const auto& connectedOutputPin : m_connectedOutputPins)
     {
-        auto& inputs = output->m_connectedInputPins;
-        inputs.erase(
-            std::remove_if(inputs.begin(), inputs.end(), [](const std::weak_ptr<Pin>& p) { return p.expired(); }),
-            inputs.end());
+        if (auto output = connectedOutputPin.lock())
+            RemoveExpiredPins(output->m_connectedInputPins);
     }
 }
 
@@ -64,6 +77,11 @@ bool Pin::SetState(const PinState& newState) noexcept
     return true;
 }
 
+bool Pin::CombinesSources() const noexcept
+{
+    return m_combinesSources;
+}
+
 bool Pin::Connect(std::weak_ptr<Pin> inputPin, std::weak_ptr<Pin> outputPin) noexcept
 {
     const auto inputPinPtr = inputPin.lock();
@@ -72,8 +90,14 @@ bool Pin::Connect(std::weak_ptr<Pin> inputPin, std::weak_ptr<Pin> outputPin) noe
     if (!inputPinPtr || !outputPinPtr)
         return false; // Invalid pins
 
-    if (!inputPinPtr->m_connectedOutputPin.expired())
+    auto& outputPins = inputPinPtr->m_connectedOutputPins;
+    RemoveExpiredPins(outputPins);
+
+    if (!outputPins.empty() && !inputPinPtr->m_combinesSources)
         return false; // Input pin already connected to an output
+
+    if (std::any_of(outputPins.begin(), outputPins.end(), [&](const std::weak_ptr<Pin>& p) { return p.lock() == outputPinPtr; }))
+        return false; // Already connected to this output
 
     if (inputPinPtr->m_direction != PinDirection::Input || outputPinPtr->m_direction != PinDirection::Output)
         return false; // Invalid pin directions
@@ -82,11 +106,11 @@ bool Pin::Connect(std::weak_ptr<Pin> inputPin, std::weak_ptr<Pin> outputPin) noe
         return false; // State types do not match
 
     // Connect the pins
-    inputPinPtr->m_connectedOutputPin = outputPin;
+    outputPins.push_back(outputPin);
     outputPinPtr->m_connectedInputPins.push_back(inputPin);
 
     // Initialize state from output pin
-    inputPinPtr->SetState(outputPinPtr->m_state);
+    inputPinPtr->SetState(inputPinPtr->m_combinesSources ? inputPinPtr->CombineSources() : outputPinPtr->m_state);
     return true;
 }
 
@@ -98,46 +122,35 @@ bool Pin::Disconnect(std::weak_ptr<Pin> inputPin, std::weak_ptr<Pin> outputPin) 
     if (!inputPinPtr || !outputPinPtr)
         return false; // Invalid pins
 
-    if (inputPinPtr->m_connectedOutputPin.lock() != outputPinPtr)
+    const auto& outputPins = inputPinPtr->m_connectedOutputPins;
+    if (std::none_of(outputPins.begin(), outputPins.end(), [&](const std::weak_ptr<Pin>& p) { return p.lock() == outputPinPtr; }))
         return false; // Not connected
 
     // Remove the connection
-    inputPinPtr->m_connectedOutputPin.reset();
-    outputPinPtr->m_connectedInputPins.erase(
-        std::remove_if(
-            outputPinPtr->m_connectedInputPins.begin(),
-            outputPinPtr->m_connectedInputPins.end(),
-            [inputPinPtr](const std::weak_ptr<Pin>& p)
-            {
-                return p.lock() == inputPinPtr;
-            }),
-        outputPinPtr->m_connectedInputPins.end());
+    RemovePin(inputPinPtr->m_connectedOutputPins, outputPinPtr);
+    RemovePin(outputPinPtr->m_connectedInputPins, inputPinPtr);
 
-    // Reset state on disconnected
-    inputPinPtr->SetState(inputPinPtr->m_defaultState);
+    inputPinPtr->OnOutputPinRemoved();
     return true;
 }
 
 bool Pin::IsConnected() const noexcept
 {
-    if (!m_connectedOutputPin.expired())
-        return true;
+    const auto isAlive = [](const std::weak_ptr<Pin>& pin) { return !pin.expired(); };
 
-    for (const auto& pin : m_connectedInputPins)
-    {
-        if (!pin.expired())
-            return true;
-    }
-
-    return false;
+    return std::any_of(m_connectedOutputPins.begin(), m_connectedOutputPins.end(), isAlive)
+        || std::any_of(m_connectedInputPins.begin(), m_connectedInputPins.end(), isAlive);
 }
 
 std::vector<std::weak_ptr<Pin>> Pin::GetConnectedPins() const noexcept
 {
     std::vector<std::weak_ptr<Pin>> connectedPins;
 
-    if (!m_connectedOutputPin.expired())
-        connectedPins.push_back(m_connectedOutputPin);
+    for (const auto& pin : m_connectedOutputPins)
+    {
+        if (!pin.expired())
+            connectedPins.push_back(pin);
+    }
 
     for (const auto& pin : m_connectedInputPins)
     {
@@ -155,7 +168,7 @@ void Pin::NotifyConnectedInputPins(const PinState& newState) noexcept
     {
         if (auto input = m_connectedInputPins[i].lock())
         {
-            input->SetState(newState);
+            input->SetState(input->m_combinesSources ? input->CombineSources() : newState);
             ++i;
         }
         else
@@ -164,4 +177,22 @@ void Pin::NotifyConnectedInputPins(const PinState& newState) noexcept
             m_connectedInputPins.erase(m_connectedInputPins.begin() + i);
         }
     }
+}
+
+void Pin::OnOutputPinRemoved() noexcept
+{
+    // The other sources of a combined input may still keep it on
+    SetState(m_connectedOutputPins.empty() ? m_defaultState : CombineSources());
+}
+
+PinState Pin::CombineSources() const noexcept
+{
+    const bool isAnyOn = std::any_of(m_connectedOutputPins.begin(), m_connectedOutputPins.end(),
+        [](const std::weak_ptr<Pin>& p)
+        {
+            const auto output = p.lock();
+            return output && output->GetStateAs<DigitalValue>() == DigitalValue(true);
+        });
+
+    return DigitalValue(isAnyOn);
 }

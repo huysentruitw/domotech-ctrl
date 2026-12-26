@@ -99,40 +99,76 @@ describe('resolveConnection', () => {
 
 describe('connect', () => {
   it('adds the mapping', () => {
-    const result = connect([lamp('I0=A3:O1')], 'lamp', m('O0=A5:I1'));
+    const result = connect([lamp('I0=A3:O1')], 'lamp', m('O0=A5:I1'), TYPES);
     expect(result.ok && result.draft[0].connections).toEqual([m('I0=A3:O1'), m('O0=A5:I1')]);
   });
 
   it('replaces the wire on an occupied filter input', () => {
-    const result = connect([lamp('I0=A3:O1')], 'lamp', m('I0=A3:O2'));
+    const result = connect([lamp('I0=A3:O1')], 'lamp', m('I0=A3:O2'), TYPES);
     expect(result.ok && result.replaced).toBe(1);
     expect(result.ok && result.draft[0].connections).toEqual([m('I0=A3:O2')]);
   });
 
   it('takes an occupied module input away from another filter', () => {
     const other = lamp('O0=A5:I1', { key: 'other', name: 'Other' });
-    const result = connect([lamp(''), other], 'lamp', m('O0=A5:I1'));
+    const result = connect([lamp(''), other], 'lamp', m('O0=A5:I1'), TYPES);
     expect(result.ok && result.replaced).toBe(1);
     expect(result.ok && result.draft[1].connections).toEqual([]);
   });
 
   it('lets one module output feed several filters', () => {
     const other = lamp('I0=A3:O1', { key: 'other', name: 'Other' });
-    const result = connect([lamp(''), other], 'lamp', m('I0=A3:O1'));
+    const result = connect([lamp(''), other], 'lamp', m('I0=A3:O1'), TYPES);
     expect(result.ok && result.replaced).toBe(0);
     expect(result.ok && result.draft[1].connections).toHaveLength(1);
   });
 
   it('is a no-op for an existing wire', () => {
     const draft = [lamp('I0=A3:O1')];
-    const result = connect(draft, 'lamp', m('I0=A3:O1'));
+    const result = connect(draft, 'lamp', m('I0=A3:O1'), TYPES);
     expect(result.ok && result.draft).toBe(draft);
   });
 
   it('caps a filter at 8 connections', () => {
     const full = lamp(Array.from({ length: 8 }, (_, i) => `O0=A5:I${i}`).join(','));
-    const result = connect([full], 'lamp', m('I0=A3:O0'));
+    const result = connect([full], 'lamp', m('I0=A3:O0'), TYPES);
     expect(result.ok).toBe(false);
+  });
+});
+
+describe('combined inputs', () => {
+  const pin = (index: number, name: string, combined?: boolean): PinDef => ({ direction: 'I', index, name, valueType: 'DigitalValue', ...(combined && { combined }) });
+  const light: FilterTypeDef = { ...TYPES[0], inputs: [pin(0, 'Toggle', true), pin(1, 'Feedback'), pin(2, 'On', true), pin(3, 'Off', true)] };
+  const TWO_BUTTONS = 'I0=A3:O1,I0=A3:O2';
+
+  it('keeps the wires that are already there', () => {
+    const result = connect([lamp('I0=A3:O1')], 'lamp', m('I0=A3:O2'), [light]);
+    expect(result.ok && result.replaced).toBe(0);
+    expect(result.ok && result.draft[0].connections).toEqual(parseConnections(TWO_BUTTONS));
+  });
+
+  it('still replaces the wire on the feedback, and on a module input', () => {
+    const feedback = connect([lamp('I1=A5:O1')], 'lamp', m('I1=A5:O2'), [light]);
+    expect(feedback.ok && feedback.draft[0].connections).toEqual([m('I1=A5:O2')]);
+
+    const other = lamp('O0=A5:I1', { key: 'other', name: 'Other' });
+    const control = connect([lamp(TWO_BUTTONS), other], 'lamp', m('O0=A5:I1'), [light]);
+    expect(control.ok && control.draft.map((f) => f.connections.length)).toEqual([3, 0]);
+  });
+
+  it('drops the extra buttons when the new type takes one wire', () => {
+    const toSingle = changeType(lamp(TWO_BUTTONS), TYPES[1], light);
+    expect(toSingle.filter.connections).toEqual([m('I0=A3:O1')]);
+    expect(toSingle.dropped).toBe(1);
+
+    const toCombined = changeType(lamp(TWO_BUTTONS), { ...TYPES[1], inputs: [pin(0, 'Toggle', true)] }, light);
+    expect(toCombined.filter.connections).toEqual(parseConnections(TWO_BUTTONS));
+  });
+
+  it('flags several wires when the firmware takes one', () => {
+    const validate = (type: FilterTypeDef) => validateDraft({ draft: [lamp(TWO_BUTTONS)], modules: MODULES, filterTypes: [type] });
+    expect(validate(light).size).toBe(0);
+    expect(validate(TYPES[0]).get('lamp')).toEqual(['Toggle takes one wire, but has 2']);
   });
 });
 

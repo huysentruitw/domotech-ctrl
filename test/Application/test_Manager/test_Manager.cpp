@@ -609,6 +609,74 @@ void ForgetModule_RemovesTheClimateState()
     TEST_ASSERT_FALSE(StateExists(room.Id));
 }
 
+void CreateFilter_SeveralButtonsOnOneInput_EachButtonToggles()
+{
+    // Arrange
+    constexpr char Connections[] = "I0=A3:O2,I0=A3:O3,O0=A5:I2";
+    const auto hall = manager->CreateFilter("Hall", "Light", Connections);
+    TEST_ASSERT_EQUAL(CreateFilterStatus::NoError, hall.Status);
+    TEST_ASSERT_TRUE(Contains(ReadFile("Filter.ini"), std::string("Connections=") + Connections + "\n"));
+
+    // Act: load the stored filter again
+    RecordingBridge otherBridge;
+    Manager restarted(*storage, otherBridge);
+    restarted.Start();
+
+    // Assert
+    std::shared_ptr<LightFilter> light;
+    for (const auto& filter : otherBridge.Filters)
+    {
+        if (filter.lock()->GetId() == hall.Id)
+            light = std::static_pointer_cast<LightFilter>(filter.lock());
+    }
+    TEST_ASSERT_NOT_NULL(light.get());
+    const auto buttons = light->GetToggleInputPin().lock()->GetConnectedPins();
+    TEST_ASSERT_EQUAL(2, buttons.size());
+
+    for (const bool expected : { true, false })
+    {
+        const auto button = buttons[expected ? 0 : 1].lock();
+        button->SetState(DigitalValue(true));
+        button->SetState(DigitalValue(false));
+        TEST_ASSERT_EQUAL(expected, static_cast<bool>(light->GetControlOutputPin().lock()->GetStateAs<DigitalValue>()));
+    }
+}
+
+void CreateFilter_SeveralWiresOnFeedback_Fails()
+{
+    const auto result = manager->CreateFilter("Hall", "Light", "I1=A5:O2,I1=A5:O3,O0=A5:I2");
+
+    TEST_ASSERT_EQUAL(CreateFilterStatus::PinConnectionFailed, result.Status);
+}
+
+void UpdateFilter_SeveralButtons_Fails_KeepsEveryButtonConnected()
+{
+    // Arrange
+    const auto hall = manager->CreateFilter("Hall", "Light", "I0=A3:O2,I0=A3:O3,O0=A5:I2");
+    const auto light = std::static_pointer_cast<LightFilter>(bridge->Filters.back().lock());
+
+    // Act: the teleruptor input belongs to "Lamp bureau"
+    const auto result = manager->UpdateFilter(hall.Id, "", "", "I0=A3:O2,O0=A5:I1");
+
+    // Assert
+    TEST_ASSERT_TRUE(result.Status != UpdateFilterStatus::NoError);
+    TEST_ASSERT_EQUAL(2, light->GetToggleInputPin().lock()->GetConnectedPins().size());
+}
+
+void UpdateFilter_OneButtonLess_FreesOnlyThatButton()
+{
+    // Arrange
+    const auto hall = manager->CreateFilter("Hall", "Light", "I0=A3:O2,I0=A3:O3,O0=A5:I2");
+
+    // Act
+    const auto result = manager->UpdateFilter(hall.Id, "", "", "I0=A3:O3,O0=A5:I2");
+
+    // Assert
+    TEST_ASSERT_EQUAL(UpdateFilterStatus::NoError, result.Status);
+    const auto light = std::static_pointer_cast<LightFilter>(bridge->Filters.back().lock());
+    TEST_ASSERT_EQUAL(1, light->GetToggleInputPin().lock()->GetConnectedPins().size());
+}
+
 int main(int argc, char** argv)
 {
     UNITY_BEGIN();
@@ -656,6 +724,10 @@ int main(int argc, char** argv)
     RUN_TEST(RemoveFilter_Unknown_ReturnsUnknownFilter);
     RUN_TEST(RemoveFilter_Twice_SecondIsUnknown);
     RUN_TEST(RemoveFilter_Last_RemovesFile);
+    RUN_TEST(CreateFilter_SeveralButtonsOnOneInput_EachButtonToggles);
+    RUN_TEST(CreateFilter_SeveralWiresOnFeedback_Fails);
+    RUN_TEST(UpdateFilter_SeveralButtons_Fails_KeepsEveryButtonConnected);
+    RUN_TEST(UpdateFilter_OneButtonLess_FreesOnlyThatButton);
 
     return UNITY_END();
 }

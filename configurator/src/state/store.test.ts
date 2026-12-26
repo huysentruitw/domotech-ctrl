@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createMockController, type MockController } from '../../mock/controller.mjs';
+import { parseConnections } from '../api/model';
 import type { DeviceRequest } from '../api/transport';
 import { computeChanges, computeModuleChanges, filterNodeId, moduleNodeId } from '../domain/draft';
 
@@ -73,6 +74,7 @@ describe('apply', () => {
     state().renameFilter(passthrough.key, 'Hall');
 
     // Lamp bureau moves to button 5, Garden goes
+    state().removeMapping(filterKey('Lamp bureau'), parseConnections('I0=A3:O0')![0]);
     wire([moduleNodeId(3), 'O4'], [filterNodeId(filterKey('Lamp bureau')), 'I0']);
     state().removeFilter(filterKey('Garden'));
 
@@ -268,6 +270,17 @@ describe('editing', () => {
     state().changeFilterType(filterKey('Lamp bureau'), 'Switch');
     expect(state().draft.find((f) => f.name === 'Lamp bureau')).toMatchObject({ type: 'Switch' });
     expect(state().draft.find((f) => f.name === 'Lamp bureau')!.connections).toHaveLength(3);
+  });
+
+  it('wires several buttons to one light', async () => {
+    const light = filterNodeId(filterKey('Lamp bureau'));
+    wire([moduleNodeId(3), 'O5'], [light, 'I0']);
+    wire([moduleNodeId(11), 'O3'], [light, 'I0']);
+    await state().applyChanges();
+
+    expect(state().applyErrors).toEqual({});
+    expect(pendingChanges()).toEqual([]);
+    expect(deviceFilter('Lamp bureau')!.connections).toBe('I0=A3:O0,O0=A5:I0,I1=A5:O0,I0=A3:O5,I0=A11:O3');
   });
 
   it('deleting a filter node removes the filter', () => {

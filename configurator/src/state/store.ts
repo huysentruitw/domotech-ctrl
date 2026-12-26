@@ -400,13 +400,13 @@ export const useStore = create<Store>()((set, get) => {
         return;
       }
 
-      const result = connect(draft, resolved.filterKey, resolved.mapping);
+      const result = connect(draft, resolved.filterKey, resolved.mapping, filterTypes);
       if (!result.ok) {
         get().toast('error', result.reason);
         return;
       }
 
-      if (result.replaced > 0) get().toast('info', 'An input takes one wire: the previous wire was unplugged');
+      if (result.replaced > 0) get().toast('info', 'This input takes one wire: the previous wire was unplugged');
       setDraft(result.draft);
     },
 

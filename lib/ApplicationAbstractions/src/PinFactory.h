@@ -22,6 +22,14 @@ public:
         return pin;
     }
 
+    // Can be connected to several outputs, such as the buttons that control the same light, and is on while any of them is on
+    static const std::shared_ptr<Pin> CreateCombinedInputPin(std::string_view name, IPinObserver* observer = nullptr) noexcept
+    {
+        const auto pin = std::make_shared<Pin>(PinDirection::Input, DigitalValue(), observer, PinSources::Combined);
+        pin->SetName(name);
+        return pin;
+    }
+
     template<typename TState> static const std::shared_ptr<Pin> CreateOutputPin(const TState& defaultState = TState()) noexcept
     {
         return std::make_shared<Pin>(PinDirection::Output, defaultState);

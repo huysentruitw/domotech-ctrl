@@ -102,6 +102,12 @@ describe('known filters', () => {
     expect(types[2]).toEqual({ type: 'Climate', inputs: [], outputs: [], settings: [] });
   });
 
+  it('reads which inputs take several wires', () => {
+    const [light] = parseKnownFilters('[Filter]\nType=Light\nInput.0=Toggle,DigitalValue\nInput.1=Feedback,DigitalValue\nInput.2=On,DigitalValue\nCombinedInputs=0,2\n');
+    expect(light.inputs.map((p) => p.combined === true)).toEqual([true, false, true]);
+    expect(parseKnownFilters(KNOWN_FILTERS)[0].inputs.some((p) => p.combined)).toBe(false);
+  });
+
   it('parses setting definitions', () => {
     const [type] = parseKnownFilters(
       '[Filter]\nType=HeatingSource\nInput.0=Demand1,DigitalValue\nSetting.StartDelay=Seconds,120,0,1800,1\nSetting.Broken=Seconds,x\n',

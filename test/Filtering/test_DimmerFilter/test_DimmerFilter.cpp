@@ -3,6 +3,7 @@
 #include <string>
 
 #include <Filters/DimmerFilter.h>
+#include <PinFactory.h>
 #include "../../Mocks/MockFilterStateStore.h"
 
 void setUp(void)
@@ -548,6 +549,36 @@ void DimmerFilter_State_RunningTimer_SwitchedByHandFirst_DoesNotResume()
     TEST_ASSERT_EQUAL(70, LevelOf(filter));
 }
 
+void DimmerFilter_TwoButtons_ReleasingOneKeepsDimming()
+{
+    // Arrange
+    DimmerFilter filter;
+    auto button1 = PinFactory::CreateOutputPin<DigitalValue>();
+    auto button2 = PinFactory::CreateOutputPin<DigitalValue>();
+    Pin::Connect(filter.GetToggleInputPin(), button1);
+    Pin::Connect(filter.GetToggleInputPin(), button2);
+    const auto tick = [&](int count) { for (int i = 0; i < count; i++) static_cast<Filter&>(filter).Every100Ms(); };
+    const auto level = [&]() { return filter.GetControlOutputPin().lock()->GetStateAs<DimmerControlValue>().GetPercentage(); };
+
+    // Act: a long press on the first button, with the second one pressed halfway
+    button1->SetState(DigitalValue(true));
+    tick(5);
+    button2->SetState(DigitalValue(true));
+    button1->SetState(DigitalValue(false));
+    const auto before = level();
+    tick(5);
+
+    // Assert
+    TEST_ASSERT_GREATER_THAN(before, level());
+
+    // Act & Assert: releasing the last one ends the long press, and does not toggle
+    button2->SetState(DigitalValue(false));
+    const auto after = level();
+    tick(5);
+    TEST_ASSERT_GREATER_THAN(0, after);
+    TEST_ASSERT_EQUAL(after, level());
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -584,6 +615,7 @@ int main()
     RUN_TEST(DimmerFilter_State_InvalidLevel_IsIgnored);
     RUN_TEST(DimmerFilter_State_RunningTimer_SwitchesOnAndOffAgain);
     RUN_TEST(DimmerFilter_State_RunningTimer_SwitchedByHandFirst_DoesNotResume);
-    
+    RUN_TEST(DimmerFilter_TwoButtons_ReleasingOneKeepsDimming);
+
     return UNITY_END();
 }

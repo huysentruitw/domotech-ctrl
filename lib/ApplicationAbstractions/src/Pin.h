@@ -73,7 +73,6 @@ private:
     void NotifyConnectedInputPins() noexcept;
     void RemoveConnectedPin(const std::shared_ptr<Pin>& pinToRemove) noexcept;
     bool IsConnectedTo(const std::shared_ptr<Pin>& other) const noexcept;
-    bool IsDigital() const noexcept;
     PinState GetStateFromOutputs() const noexcept;
 };
 

@@ -133,18 +133,13 @@ export function createMockController({ restartMs = 2000 } = {}) {
     return mappings.length <= 8 ? mappings : null;
   }
 
-  function validateFilter(filter, others) {
+  function validateFilter(filter) {
     const type = FILTER_TYPES[filter.type];
     if (!type) return 'Unknown filter type';
     const mappings = parseMappings(filter.connections);
     if (!mappings) return 'Failed to parse connections';
 
-    const usedModuleInputs = new Set();
-    for (const other of others) {
-      for (const m of parseMappings(other.connections) ?? []) if (m.local[0] === 'O') usedModuleInputs.add(`${m.address}:${m.remote[1]}`);
-    }
-
-    const used = new Set();
+    const wires = new Set();
     for (const [i, m] of mappings.entries()) {
       if (m.local[0] === m.remote[0]) return `Pin directions mismatch at mapping ${i}`;
       const module = modules.find((x) => x.address === m.address);
@@ -155,12 +150,9 @@ export function createMockController({ restartMs = 2000 } = {}) {
       const remoteType = (m.remote[0] === 'I' ? pins.inputs : pins.outputs)[m.remote[1]];
       if (!remoteType) return `Remote pin index out of range at mapping ${i}`;
       if (localType !== remoteType) return `Pin connection failed at mapping ${i}`;
-      const inputKey = m.local[0] === 'I' ? `local:${m.local[1]}` : `${m.address}:${m.remote[1]}`;
-      // A digital input takes several wires, but not the same one twice
-      const isDigital = localType === 'DigitalValue';
-      const key = isDigital ? `${m.local.join('')}=${m.address}:${m.remote.join('')}` : inputKey;
-      if (used.has(key) || (!isDigital && m.local[0] === 'O' && usedModuleInputs.has(inputKey))) return `Pin connection failed at mapping ${i}`;
-      used.add(key);
+      const wire = `${m.local.join('')}=${m.address}:${m.remote.join('')}`;
+      if (wires.has(wire)) return `Pin connection failed at mapping ${i}`;
+      wires.add(wire);
     }
     return null;
   }
@@ -294,7 +286,7 @@ export function createMockController({ restartMs = 2000 } = {}) {
       const settings = resolveSettings(type, requested);
       if (settings === null) return [400, 'Invalid settings'];
       const filter = { id: generateId(), name, type, connections, settings };
-      const error = validateFilter(filter, filters);
+      const error = validateFilter(filter);
       if (error) return [400, error];
       filters.push(filter);
       return [200, filter.id];
@@ -315,8 +307,7 @@ export function createMockController({ restartMs = 2000 } = {}) {
       const settings = requested !== undefined ? resolveSettings(existing.type, requested) : existing.settings;
       if (settings === null) return [400, 'Invalid settings'];
       const replacement = { id, name: replacementName, type: existing.type, connections, settings };
-      const others = filters.filter((_, i) => i !== index);
-      const error = validateFilter(replacement, others);
+      const error = validateFilter(replacement);
       if (error) return [400, error];
       filters[index] = replacement;
       return [200, 'Filter updated'];

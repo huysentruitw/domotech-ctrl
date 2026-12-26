@@ -67,9 +67,6 @@ bool Pin::Connect(std::weak_ptr<Pin> inputPin, std::weak_ptr<Pin> outputPin) noe
     if (inputPinPtr->m_state.index() != outputPinPtr->m_state.index())
         return false; // State types do not match
 
-    if (inputPinPtr->IsConnected() && !inputPinPtr->IsDigital())
-        return false; // Input pin already connected to an output
-
     if (inputPinPtr->IsConnectedTo(outputPinPtr))
         return false; // Already connected to this output
 
@@ -151,25 +148,16 @@ void Pin::RemoveConnectedPin(const std::shared_ptr<Pin>& pinToRemove) noexcept
         SetState(GetStateFromOutputs());
 }
 
-bool Pin::IsDigital() const noexcept
-{
-    return std::holds_alternative<DigitalValue>(m_state);
-}
-
 PinState Pin::GetStateFromOutputs() const noexcept
 {
-    PinState state = m_defaultState;
-
-    for (const auto& connectedOutputPin : m_connectedPins)
+    // The highest value wins, so a digital input is on while any of its outputs is on
+    std::shared_ptr<Pin> highest;
+    for (const auto& connectedPin : m_connectedPins)
     {
-        const auto output = connectedOutputPin.lock();
-        if (!output)
-            continue;
-
-        state = output->m_state;
-        if (state == PinState(DigitalValue(true)))
-            break; // A digital input is on while any of its outputs is on
+        const auto output = connectedPin.lock();
+        if (output && (!highest || output->m_state > highest->m_state))
+            highest = output;
     }
 
-    return state;
+    return highest ? highest->m_state : m_defaultState;
 }

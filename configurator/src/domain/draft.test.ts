@@ -99,51 +99,34 @@ describe('resolveConnection', () => {
 
 describe('connect', () => {
   it('adds the mapping', () => {
-    const result = connect([lamp('I0=A3:O1')], 'lamp', m('O0=A5:I1'), TYPES);
+    const result = connect([lamp('I0=A3:O1')], 'lamp', m('O0=A5:I1'));
     expect(result.ok && result.draft[0].connections).toEqual([m('I0=A3:O1'), m('O0=A5:I1')]);
   });
 
-  it('adds a wire to an occupied on/off input', () => {
-    const buttons = connect([lamp('I0=A3:O1')], 'lamp', m('I0=A3:O2'), TYPES);
-    expect(buttons.ok && buttons.replaced).toBe(0);
+  it('adds a wire to an occupied input', () => {
+    const buttons = connect([lamp('I0=A3:O1')], 'lamp', m('I0=A3:O2'));
     expect(buttons.ok && buttons.draft[0].connections).toEqual([m('I0=A3:O1'), m('I0=A3:O2')]);
 
-    const other = lamp('O0=A5:I1', { key: 'other', name: 'Other' });
-    const relay = connect([lamp(''), other], 'lamp', m('O0=A5:I1'), TYPES);
-    expect(relay.ok && relay.replaced).toBe(0);
-    expect(relay.ok && relay.draft.map((f) => f.connections.length)).toEqual([1, 1]);
-  });
-
-  it('replaces the wire on any other occupied filter input', () => {
-    const sensor: FilterTypeDef = { type: 'TemperatureSensor', inputs: pins('I', 1, 'TemperatureValue'), outputs: [], settings: [] };
-    const result = connect([lamp('I0=A11:O4', { type: 'TemperatureSensor' })], 'lamp', m('I0=A12:O4'), [sensor]);
-    expect(result.ok && result.replaced).toBe(1);
-    expect(result.ok && result.draft[0].connections).toEqual([m('I0=A12:O4')]);
-  });
-
-  it('takes any other occupied module input away from another filter', () => {
     const other = lamp('O0=A4:I1', { key: 'other', name: 'Other', type: 'Dimmer' });
-    const result = connect([lamp('', { type: 'Dimmer' }), other], 'lamp', m('O0=A4:I1'), TYPES);
-    expect(result.ok && result.replaced).toBe(1);
-    expect(result.ok && result.draft[1].connections).toEqual([]);
+    const channel = connect([lamp('', { type: 'Dimmer' }), other], 'lamp', m('O0=A4:I1'));
+    expect(channel.ok && channel.draft.map((f) => f.connections.length)).toEqual([1, 1]);
   });
 
   it('lets one module output feed several filters', () => {
     const other = lamp('I0=A3:O1', { key: 'other', name: 'Other' });
-    const result = connect([lamp(''), other], 'lamp', m('I0=A3:O1'), TYPES);
-    expect(result.ok && result.replaced).toBe(0);
+    const result = connect([lamp(''), other], 'lamp', m('I0=A3:O1'));
     expect(result.ok && result.draft[1].connections).toHaveLength(1);
   });
 
   it('is a no-op for an existing wire', () => {
     const draft = [lamp('I0=A3:O1')];
-    const result = connect(draft, 'lamp', m('I0=A3:O1'), TYPES);
+    const result = connect(draft, 'lamp', m('I0=A3:O1'));
     expect(result.ok && result.draft).toBe(draft);
   });
 
   it('caps a filter at 8 connections', () => {
     const full = lamp(Array.from({ length: 8 }, (_, i) => `O0=A5:I${i}`).join(','));
-    const result = connect([full], 'lamp', m('I0=A3:O0'), TYPES);
+    const result = connect([full], 'lamp', m('I0=A3:O0'));
     expect(result.ok).toBe(false);
   });
 });

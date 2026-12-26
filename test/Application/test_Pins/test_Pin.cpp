@@ -232,21 +232,54 @@ void PinConnection_ExpiredInputPin()
     TEST_ASSERT_TRUE(true);
 }
 
-void PinConnection_AlreadyConnected_NotDigital_ConnectFails()
+void DimmerInput_FollowsTheHighestPercentage()
 {
     // Arrange
-    auto outputPin1 = PinFactory::CreateOutputPin<DimmerControlValue>(DimmerControlValue(10, 0));
-    auto outputPin2 = PinFactory::CreateOutputPin<DimmerControlValue>(DimmerControlValue(20, 0));
+    auto outputPin1 = PinFactory::CreateOutputPin<DimmerControlValue>(DimmerControlValue(80, 0));
+    auto outputPin2 = PinFactory::CreateOutputPin<DimmerControlValue>(DimmerControlValue(30, 5));
     auto inputPin = PinFactory::CreateInputPin<DimmerControlValue>();
-    
+    TEST_ASSERT_TRUE(Pin::Connect(inputPin, outputPin1));
+    TEST_ASSERT_TRUE(Pin::Connect(inputPin, outputPin2));
+
+    // Act & Assert
+    TEST_ASSERT_TRUE(DimmerControlValue(80, 0) == inputPin->GetStateAs<DimmerControlValue>());
+
+    outputPin1->SetState(DimmerControlValue(20, 0));
+    TEST_ASSERT_TRUE(DimmerControlValue(30, 5) == inputPin->GetStateAs<DimmerControlValue>());
+}
+
+void DimmerInput_SwitchedOff_KeepsTheFadeTime()
+{
+    // Arrange
+    auto outputPin = PinFactory::CreateOutputPin<DimmerControlValue>(DimmerControlValue(80, 0));
+    auto inputPin = PinFactory::CreateInputPin<DimmerControlValue>();
+    Pin::Connect(inputPin, outputPin);
+
     // Act
-    bool result1 = Pin::Connect(inputPin, outputPin1);
-    bool result2 = Pin::Connect(inputPin, outputPin2); // Try to connect to second pin
-    
+    outputPin->SetState(DimmerControlValue(0, 2));
+
     // Assert
-    TEST_ASSERT_TRUE(result1); // First connection successful
-    TEST_ASSERT_FALSE(result2); // Second connection fails
-    TEST_ASSERT_EQUAL(10, inputPin->GetStateAs<DimmerControlValue>().GetPercentage()); // State should be from first pin
+    TEST_ASSERT_TRUE(DimmerControlValue(0, 2) == inputPin->GetStateAs<DimmerControlValue>());
+}
+
+void TemperatureInput_FollowsTheHighestKnownTemperature()
+{
+    // Arrange
+    auto outputPin1 = PinFactory::CreateOutputPin<TemperatureValue>();
+    auto outputPin2 = PinFactory::CreateOutputPin<TemperatureValue>(TemperatureValue(-5.0f));
+    auto inputPin = PinFactory::CreateInputPin<TemperatureValue>();
+    Pin::Connect(inputPin, outputPin1);
+    Pin::Connect(inputPin, outputPin2);
+
+    // Act & Assert: unknown is lower than any temperature, also below zero
+    TEST_ASSERT_TRUE(TemperatureValue(-5.0f) == inputPin->GetStateAs<TemperatureValue>());
+
+    outputPin1->SetState(TemperatureValue(-3.0f));
+    TEST_ASSERT_TRUE(TemperatureValue(-3.0f) == inputPin->GetStateAs<TemperatureValue>());
+
+    outputPin1->SetState(TemperatureValue());
+    outputPin2->SetState(TemperatureValue());
+    TEST_ASSERT_FALSE(inputPin->GetStateAs<TemperatureValue>().IsKnown());
 }
 
 void PinConnection_SwappedPins_Fails()
@@ -523,7 +556,9 @@ int main()
     RUN_TEST(PinConnection_Disconnect_InputResetsToDefaultState);
     RUN_TEST(PinConnection_ExpiredOutputPin);
     RUN_TEST(PinConnection_ExpiredInputPin);
-    RUN_TEST(PinConnection_AlreadyConnected_NotDigital_ConnectFails);
+    RUN_TEST(DimmerInput_FollowsTheHighestPercentage);
+    RUN_TEST(DimmerInput_SwitchedOff_KeepsTheFadeTime);
+    RUN_TEST(TemperatureInput_FollowsTheHighestKnownTemperature);
     RUN_TEST(PinConnection_SwappedPins_Fails);
     RUN_TEST(PinConnection_IsConnectedTrue);
     RUN_TEST(PinConnection_Disconnect_IsConnectedFalse);

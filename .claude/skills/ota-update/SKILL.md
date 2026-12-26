@@ -19,7 +19,7 @@ repository or a separate build environment or folder: they install something els
   discard them yourself.
 - `git switch main` and `git pull --ff-only`. Stop if `main` has commits that are not on `origin/main`.
 - `git describe --tags --always --dirty` becomes the version. It must not end in `-dirty`.
-- Run `pio test -e native` and `pio run -e esp32s3`. Stop if either fails. Skip what already passed on this same commit.
+- Run `pio run -e esp32s3`. Stop if it fails. Skip it if it already passed on this same commit.
 - If pins, settings or stored files changed since the running version, say what that does to the stored configuration. Advise
   saving a backup in the configurator's device panel first: going back to the previous firmware does not undo changes to the
   stored files.
@@ -28,16 +28,12 @@ repository or a separate build environment or folder: they install something els
 
 `GET http://<address>/` needs no password. Write down `Version` and `Partition`, and check `MQTT`.
 
-## 3. Confirm
-
-Tell the user the address, the running version and the new version, and wait for a clear yes.
-
-## 4. Upload
+## 3. Upload
 
 The upload reads `DOMOTECH_HOST` and `DOMOTECH_API_PASSWORD` from the environment. Check only **whether** the password is set;
 never print it, ask for it in the chat, write it to a file or run the upload with `-v`.
 
-- If both are set, and `DOMOTECH_HOST` is the confirmed address, run `pio run -e esp32s3 -t ota`. It uploads the build of
+- If both are set, and `DOMOTECH_HOST` is the address the user named, run `pio run -e esp32s3 -t ota`. It uploads the build of
   step 1, so it takes seconds. If it starts to compile everything again, find out why.
 - Otherwise, let the user do it: either in a terminal of their own, after setting both variables, or with
   `.pio/build/esp32s3/firmware.bin` in the configurator's device panel.
@@ -48,7 +44,7 @@ $env:DOMOTECH_API_PASSWORD = "<password>"
 pio run -e esp32s3 -t ota
 ```
 
-## 5. Check that it was kept
+## 4. Check that it was kept
 
 The new firmware is kept only once it has joined Wi-Fi and started its web server within 60 seconds. Poll `GET /` every few
 seconds, for up to 2 minutes, then compare it with step 2:

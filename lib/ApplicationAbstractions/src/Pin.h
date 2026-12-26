@@ -49,7 +49,6 @@ public:
 
     bool SetState(const PinState& newState) noexcept;
 
-    // A digital input can be connected to several outputs, and is on while any of them is on. Other inputs take one output.
     static bool Connect(std::weak_ptr<Pin> inputPin, std::weak_ptr<Pin> outputPin) noexcept;
     static bool Disconnect(std::weak_ptr<Pin> inputPin, std::weak_ptr<Pin> outputPin) noexcept;
     bool IsConnected() const noexcept;
@@ -69,7 +68,7 @@ private:
 
     std::string m_name; // Owned: module pin names are given by the user, not literals
 
-    std::vector<std::weak_ptr<Pin>> m_connectedPins; // Outputs for an input pin, inputs for an output pin
+    std::vector<std::weak_ptr<Pin>> m_connectedPins;
 
     void NotifyConnectedInputPins() noexcept;
     bool IsConnectedTo(const std::shared_ptr<Pin>& other) const noexcept;

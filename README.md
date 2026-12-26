@@ -236,7 +236,7 @@ The controller itself is the device **Domotech Controller** in Home Assistant, w
 | Sensor | Shows |
 |---|---|
 | Modules not answering | The modules that do not answer, for example `A11, A13`, or `none` |
-| Wi-Fi signal | The signal strength, updated every minute |
+| Wi-Fi signal | The signal strength |
 | Running since | When the controller started; unknown until it got the time from the internet |
 | Reason of last restart | For example a power cut, a crash or the watchdog |
 

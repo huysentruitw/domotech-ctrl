@@ -37,15 +37,13 @@ void CoverDevice_BuildDiscoveryTopic_ReturnsValidTopic()
     auto filter = std::make_shared<ShutterFilter>("test");
     auto eventBus = std::make_shared<MockEventBus>();
     CoverDevice device("my-shutter", filter, eventBus);
-    char buffer[64];
 
     // Act
-    bool result = device.BuildDiscoveryTopic(buffer, sizeof(buffer));
+    const auto topic = device.BuildDiscoveryTopic();
 
     // Assert
-    TEST_ASSERT_TRUE(result);
-    TEST_ASSERT(strstr(buffer, "homeassistant/cover") != NULL);
-    TEST_ASSERT(strstr(buffer, "my-shutter") != NULL);
+    TEST_ASSERT(strstr(topic.c_str(), "homeassistant/cover") != NULL);
+    TEST_ASSERT(strstr(topic.c_str(), "my-shutter") != NULL);
 }
 
 // Test: BuildDiscoveryPayload returns valid JSON
@@ -55,30 +53,27 @@ void CoverDevice_BuildDiscoveryPayload_ReturnsValidPayload()
     auto filter = std::make_shared<ShutterFilter>("test");
     auto eventBus = std::make_shared<MockEventBus>();
     CoverDevice device("my-shutter", filter, eventBus);
-    char buffer[1024];
 
     // Act
-    bool result = device.BuildDiscoveryPayload(buffer, sizeof(buffer));
+    const auto payload = device.BuildDiscoveryPayload();
 
     // Assert
-    TEST_ASSERT_TRUE(result);
-    TEST_ASSERT(strstr(buffer, "\"name\"") != NULL);
+    TEST_ASSERT(strstr(payload.c_str(), "\"name\"") != NULL);
 }
 
-// Test: BuildStateMessages can be called
-void CoverDevice_BuildStateMessages_ReturnsStateMessage()
+// Test: BuildStateMessages has nothing to tell before the device follows its filter
+void CoverDevice_BuildStateMessages_NotSubscribed_ReturnsNothing()
 {
     // Arrange
     auto filter = std::make_shared<ShutterFilter>("test");
     auto eventBus = std::make_shared<MockEventBus>();
     CoverDevice device("my-shutter", filter, eventBus);
-    StateMessageList list;
 
     // Act
-    device.BuildStateMessages(list);
+    const auto messages = device.BuildStateMessages();
 
-    // Assert - Just verify it doesn't crash
-    TEST_ASSERT_TRUE(true);
+    // Assert
+    TEST_ASSERT_TRUE(messages.empty());
 }
 
 // Test: SubscribeToStateChanges succeeds
@@ -120,13 +115,12 @@ void CoverDevice_BuildDiscoveryPayload_DoesNotRetainCommands()
     auto filter = std::make_shared<ShutterFilter>("test");
     auto eventBus = std::make_shared<MockEventBus>();
     CoverDevice device("my-device", filter, eventBus);
-    char buffer[1024];
 
     // Act
-    device.BuildDiscoveryPayload(buffer, sizeof(buffer));
+    const auto payload = device.BuildDiscoveryPayload();
 
     // Assert
-    TEST_ASSERT_NOT_NULL(strstr(buffer, "\"retain\": false"));
+    TEST_ASSERT_NOT_NULL(strstr(payload.c_str(), "\"retain\": false"));
 }
 
 static void Wait(ShutterFilter& filter, int ticks)
@@ -143,22 +137,20 @@ void CoverDevice_WithoutTimes_HasNoPosition()
     auto eventBus = std::make_shared<MockEventBus>();
     CoverDevice device("my-device", filter, eventBus);
     device.SubscribeToStateChanges();
-    char buffer[1024];
-    StateMessageList list;
 
     // Act
-    device.BuildDiscoveryPayload(buffer, sizeof(buffer));
-    device.BuildStateMessages(list);
+    const auto payload = device.BuildDiscoveryPayload();
+    const auto messages = device.BuildStateMessages();
 
     // Assert
-    TEST_ASSERT_NULL(strstr(buffer, "position"));
-    TEST_ASSERT_NOT_NULL(strstr(buffer, "\"optimistic\": true"));
-    TEST_ASSERT_EQUAL(1, list.Count());
-    TEST_ASSERT_EQUAL_STRING("domo/dev/my-device/state", list[0].Topic);
+    TEST_ASSERT_NULL(strstr(payload.c_str(), "position"));
+    TEST_ASSERT_NOT_NULL(strstr(payload.c_str(), "\"optimistic\": true"));
+    TEST_ASSERT_EQUAL(1, messages.size());
+    TEST_ASSERT_EQUAL_STRING("domo/dev/my-device/state", messages[0].Topic.c_str());
 }
 
-// Test: with both times, the discovery has the position topics and still fits
-void CoverDevice_WithTimes_DiscoveryHasPositionAndFitsALongId()
+// Test: with both times, the discovery has the position topics
+void CoverDevice_WithTimes_DiscoveryHasPosition()
 {
     // Arrange
     auto filter = std::make_shared<ShutterFilter>("test");
@@ -166,16 +158,14 @@ void CoverDevice_WithTimes_DiscoveryHasPositionAndFitsALongId()
     TEST_ASSERT_TRUE(filter->TryApplySettings("OpenTime:20,CloseTime:10"));
     auto eventBus = std::make_shared<MockEventBus>();
     CoverDevice device("0b8f6f9e-3d0c-4a53-9d7e-2f1f0a4c5b6d", filter, eventBus);
-    char buffer[1024];
 
     // Act
-    const bool result = device.BuildDiscoveryPayload(buffer, sizeof(buffer));
+    const auto payload = device.BuildDiscoveryPayload();
 
     // Assert
-    TEST_ASSERT_TRUE(result);
-    TEST_ASSERT_NOT_NULL(strstr(buffer, "\"position_topic\": \"domo/dev/0b8f6f9e-3d0c-4a53-9d7e-2f1f0a4c5b6d/position\","));
-    TEST_ASSERT_NOT_NULL(strstr(buffer, "\"set_position_topic\": \"domo/dev/0b8f6f9e-3d0c-4a53-9d7e-2f1f0a4c5b6d/position/set\","));
-    TEST_ASSERT_NOT_NULL(strstr(buffer, "\"optimistic\": false"));
+    TEST_ASSERT_NOT_NULL(strstr(payload.c_str(), "\"position_topic\": \"domo/dev/0b8f6f9e-3d0c-4a53-9d7e-2f1f0a4c5b6d/position\","));
+    TEST_ASSERT_NOT_NULL(strstr(payload.c_str(), "\"set_position_topic\": \"domo/dev/0b8f6f9e-3d0c-4a53-9d7e-2f1f0a4c5b6d/position/set\","));
+    TEST_ASSERT_NOT_NULL(strstr(payload.c_str(), "\"optimistic\": false"));
 }
 
 // Test: the position comes before the state, as Home Assistant looks at it when the state becomes STOPPED
@@ -189,17 +179,16 @@ void CoverDevice_BuildStateMessages_PublishesThePositionFirst()
     device.SubscribeToStateChanges();
     filter->Close();
     Wait(*filter, 200);
-    StateMessageList list;
 
     // Act
-    device.BuildStateMessages(list);
+    const auto messages = device.BuildStateMessages();
 
     // Assert
-    TEST_ASSERT_EQUAL(2, list.Count());
-    TEST_ASSERT_EQUAL_STRING("domo/dev/my-device/position", list[0].Topic);
-    TEST_ASSERT_EQUAL_STRING("0", list[0].Payload);
-    TEST_ASSERT_EQUAL_STRING("domo/dev/my-device/state", list[1].Topic);
-    TEST_ASSERT_EQUAL_STRING("STOPPED", list[1].Payload);
+    TEST_ASSERT_EQUAL(2, messages.size());
+    TEST_ASSERT_EQUAL_STRING("domo/dev/my-device/position", messages[0].Topic.c_str());
+    TEST_ASSERT_EQUAL_STRING("0", messages[0].Payload.c_str());
+    TEST_ASSERT_EQUAL_STRING("domo/dev/my-device/state", messages[1].Topic.c_str());
+    TEST_ASSERT_EQUAL_STRING("STOPPED", messages[1].Payload.c_str());
 }
 
 // Test: a position command moves the shutter, anything else is ignored
@@ -233,12 +222,12 @@ int main(void)
     RUN_TEST(CoverDevice_Constructor_SetsId);
     RUN_TEST(CoverDevice_BuildDiscoveryTopic_ReturnsValidTopic);
     RUN_TEST(CoverDevice_BuildDiscoveryPayload_ReturnsValidPayload);
-    RUN_TEST(CoverDevice_BuildStateMessages_ReturnsStateMessage);
+    RUN_TEST(CoverDevice_BuildStateMessages_NotSubscribed_ReturnsNothing);
     RUN_TEST(CoverDevice_SubscribeToStateChanges_Succeeds);
     RUN_TEST(CoverDevice_ProcessCommand_HandlesShutterCommands);
     RUN_TEST(CoverDevice_BuildDiscoveryPayload_DoesNotRetainCommands);
     RUN_TEST(CoverDevice_WithoutTimes_HasNoPosition);
-    RUN_TEST(CoverDevice_WithTimes_DiscoveryHasPositionAndFitsALongId);
+    RUN_TEST(CoverDevice_WithTimes_DiscoveryHasPosition);
     RUN_TEST(CoverDevice_BuildStateMessages_PublishesThePositionFirst);
     RUN_TEST(CoverDevice_ProcessCommand_SetsThePosition);
 

@@ -1,4 +1,5 @@
 #include "ClimateDevice.h"
+#include "FormatTemperature.h"
 
 #include <PinFactory.h>
 
@@ -6,86 +7,67 @@
 #include <cstdlib>
 #include <string>
 
+namespace
+{
+    std::string FormatNumber(float value) noexcept
+    {
+        char text[16];
+        snprintf(text, sizeof(text), "%g", value);
+        return text;
+    }
+}
+
 ClimateDevice::ClimateDevice(std::string_view id, const std::weak_ptr<ClimateFilter>& filter, const std::weak_ptr<IEventBus>& eventBus) noexcept
     : Device(id, filter, eventBus)
 {
 }
 
-bool ClimateDevice::BuildDiscoveryTopic(char* buffer, size_t bufferLength) const noexcept
+std::string ClimateDevice::BuildDiscoveryTopic() const noexcept
 {
-    std::string_view id = GetId();
-    int required = snprintf(buffer, bufferLength, "homeassistant/climate/%.*s/config", (int)id.length(), id.data());
-    return required >= 0 && static_cast<size_t>(required) < bufferLength;
+    return BuildDiscoveryTopicFor("climate");
 }
 
-bool ClimateDevice::BuildDiscoveryPayload(char* buffer, size_t bufferLength) const noexcept
+std::string ClimateDevice::BuildDiscoveryPayload() const noexcept
 {
-    const int length = (int)GetId().length();
-    const char* id = GetId().data();
-    const std::string_view device = GetJsonDevice();
-
-    int required = snprintf(buffer, bufferLength,
-        "{"
-        "\"unique_id\": \"%.*s\","
-        "\"name\": null,"
-        "\"device\": %.*s,"
-        "\"availability_topic\": \"%s\","
-        "\"modes\": [\"off\",\"heat\"],"
-        "\"mode_state_topic\": \"domo/dev/%.*s/mode\","
-        "\"mode_command_topic\": \"domo/dev/%.*s/mode/set\","
-        "\"preset_modes\": [\"day\",\"night\"],"
-        "\"preset_mode_state_topic\": \"domo/dev/%.*s/preset\","
-        "\"preset_mode_command_topic\": \"domo/dev/%.*s/preset/set\","
-        "\"current_temperature_topic\": \"domo/dev/%.*s/temp/current\","
-        "\"temperature_state_topic\": \"domo/dev/%.*s/temp\","
-        "\"temperature_command_topic\": \"domo/dev/%.*s/temp/set\","
-        "\"action_topic\": \"domo/dev/%.*s/action\","
-        "\"temperature_unit\": \"C\","
-        "\"temp_step\": 0.5,"
-        "\"precision\": 0.5,"
-        "\"min_temp\": %g,"
-        "\"max_temp\": %g,"
-        "\"optimistic\": false,"
-        "\"retain\": false"
-        "}",
-        length, id, (int)device.length(), device.data(), Availability::Topic, length, id, length, id, length, id,
-        length, id, length, id, length, id, length, id, length, id,
-        ClimateFilter::MinTemperature, ClimateFilter::MaxTemperature);
-
-    return required >= 0 && static_cast<size_t>(required) < bufferLength;
+    return "{"
+        + BuildCommonProperties()
+        + "\"modes\": [\"off\",\"heat\"],"
+        + BuildTopicProperty("mode_state_topic", "mode")
+        + BuildTopicProperty("mode_command_topic", "mode/set")
+        + "\"preset_modes\": [\"day\",\"night\"],"
+        + BuildTopicProperty("preset_mode_state_topic", "preset")
+        + BuildTopicProperty("preset_mode_command_topic", "preset/set")
+        + BuildTopicProperty("current_temperature_topic", "temp/current")
+        + BuildTopicProperty("temperature_state_topic", "temp")
+        + BuildTopicProperty("temperature_command_topic", "temp/set")
+        + BuildTopicProperty("action_topic", "action")
+        + "\"temperature_unit\": \"C\","
+          "\"temp_step\": 0.5,"
+          "\"precision\": 0.5,"
+          "\"min_temp\": " + FormatNumber(ClimateFilter::MinTemperature) + ","
+          "\"max_temp\": " + FormatNumber(ClimateFilter::MaxTemperature) + ","
+          "\"optimistic\": false,"
+          "\"retain\": false"
+          "}";
 }
 
-bool ClimateDevice::BuildStateMessages(StateMessageList& list) const noexcept
+std::vector<StateMessage> ClimateDevice::BuildStateMessages() const noexcept
 {
-    auto filter = TryGetFilter();
+    const auto filter = TryGetFilter();
     if (!filter)
-        return false;
-
-    std::string_view id = GetId();
-    auto add = [&](const char* subtopic, const char* format, auto value)
-    {
-        StateMessage message{};
-        snprintf(message.Topic, sizeof(message.Topic), "domo/dev/%.*s/%s", (int)id.size(), id.data(), subtopic);
-        snprintf(message.Payload, sizeof(message.Payload), format, value);
-        message.Retain = false;
-        return list.Add(message);
-    };
+        return {};
 
     const bool off = filter->GetMode() == ClimateMode::Off;
     const char* action = filter->IsHeating() ? "heating" : off ? "off" : "idle";
     const char* preset = off ? "none" : filter->GetPreset() == ClimatePreset::Day ? "day" : "night";
 
-    bool added = add("mode", "%s", off ? "off" : "heat")
-        && add("preset", "%s", preset)
-        && add("temp", "%.1f", filter->GetTargetTemperature())
-        && add("action", "%s", action);
-
-    if (const auto current = filter->GetCurrentTemperature())
-        added = added && add("temp/current", "%.1f", *current);
-    else
-        added = added && add("temp/current", "%s", "None");
-
-    return added;
+    return {
+        { .Topic = BuildTopic("mode"), .Payload = off ? "off" : "heat" },
+        { .Topic = BuildTopic("preset"), .Payload = preset },
+        { .Topic = BuildTopic("temp"), .Payload = FormatTemperature(filter->GetTargetTemperature()) },
+        { .Topic = BuildTopic("action"), .Payload = action },
+        { .Topic = BuildTopic("temp/current"), .Payload = FormatTemperature(filter->GetCurrentTemperature()) },
+    };
 }
 
 void ClimateDevice::SubscribeToStateChanges() noexcept

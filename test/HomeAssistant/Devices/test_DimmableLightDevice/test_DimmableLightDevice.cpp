@@ -37,15 +37,13 @@ void DimmableLightDevice_BuildDiscoveryTopic_ReturnsValidTopic()
     auto filter = std::make_shared<DimmerFilter>("test");
     auto eventBus = std::make_shared<MockEventBus>();
     DimmableLightDevice device("my-dimmer", filter, eventBus);
-    char buffer[64];
 
     // Act
-    bool result = device.BuildDiscoveryTopic(buffer, sizeof(buffer));
+    const auto topic = device.BuildDiscoveryTopic();
 
     // Assert
-    TEST_ASSERT_TRUE(result);
-    TEST_ASSERT(strstr(buffer, "homeassistant/light") != NULL);
-    TEST_ASSERT(strstr(buffer, "my-dimmer") != NULL);
+    TEST_ASSERT(strstr(topic.c_str(), "homeassistant/light") != NULL);
+    TEST_ASSERT(strstr(topic.c_str(), "my-dimmer") != NULL);
 }
 
 // Test: BuildDiscoveryPayload works
@@ -55,30 +53,27 @@ void DimmableLightDevice_BuildDiscoveryPayload_IncludesBrightness()
     auto filter = std::make_shared<DimmerFilter>("test");
     auto eventBus = std::make_shared<MockEventBus>();
     DimmableLightDevice device("my-dimmer", filter, eventBus);
-    char buffer[1024];
 
     // Act
-    bool result = device.BuildDiscoveryPayload(buffer, sizeof(buffer));
+    const auto payload = device.BuildDiscoveryPayload();
 
     // Assert - Just verify it succeeds and contains expected fields
-    TEST_ASSERT_TRUE(result);
-    TEST_ASSERT(strstr(buffer, "brightness") != NULL);
+    TEST_ASSERT(strstr(payload.c_str(), "brightness") != NULL);
 }
 
-// Test: BuildStateMessages can be called
-void DimmableLightDevice_BuildStateMessages_IncludesBrightness()
+// Test: BuildStateMessages has nothing to tell before the device follows its filter
+void DimmableLightDevice_BuildStateMessages_NotSubscribed_ReturnsNothing()
 {
     // Arrange
     auto filter = std::make_shared<DimmerFilter>("test");
     auto eventBus = std::make_shared<MockEventBus>();
     DimmableLightDevice device("my-dimmer", filter, eventBus);
-    StateMessageList list;
 
     // Act
-    device.BuildStateMessages(list);
+    const auto messages = device.BuildStateMessages();
 
-    // Assert - Just verify it doesn't crash
-    TEST_ASSERT_TRUE(true);
+    // Assert
+    TEST_ASSERT_TRUE(messages.empty());
 }
 
 // Test: SubscribeToStateChanges succeeds
@@ -134,6 +129,31 @@ void DimmableLightDevice_StateChanges_QueueOnePublishStateUntilProcessed()
     TEST_ASSERT_EQUAL(1, eventBus->GetEventCount());
 }
 
+// Test: the brightness is only published while the light is on
+void DimmableLightDevice_BuildStateMessages_IncludesBrightnessWhenOn()
+{
+    // Arrange
+    auto filter = std::make_shared<DimmerFilter>("test");
+    auto eventBus = std::make_shared<MockEventBus>();
+    DimmableLightDevice device("my-light", filter, eventBus);
+    device.SubscribeToStateChanges();
+
+    // Act
+    const auto whenOff = device.BuildStateMessages();
+    filter->SetState(DimmerControlValue(42, 1));
+    const auto whenOn = device.BuildStateMessages();
+
+    // Assert
+    TEST_ASSERT_EQUAL(1, whenOff.size());
+    TEST_ASSERT_EQUAL_STRING("OFF", whenOff[0].Payload.c_str());
+    TEST_ASSERT_EQUAL(2, whenOn.size());
+    TEST_ASSERT_EQUAL_STRING("ON", whenOn[0].Payload.c_str());
+    TEST_ASSERT_TRUE(whenOn[0].Retain);
+    TEST_ASSERT_EQUAL_STRING("domo/dev/my-light/brightness", whenOn[1].Topic.c_str());
+    TEST_ASSERT_EQUAL_STRING("42", whenOn[1].Payload.c_str());
+    TEST_ASSERT_FALSE(whenOn[1].Retain);
+}
+
 // Test: Home Assistant is asked not to retain commands, as they would be repeated on every reconnect
 void DimmableLightDevice_BuildDiscoveryPayload_DoesNotRetainCommands()
 {
@@ -141,13 +161,12 @@ void DimmableLightDevice_BuildDiscoveryPayload_DoesNotRetainCommands()
     auto filter = std::make_shared<DimmerFilter>("test");
     auto eventBus = std::make_shared<MockEventBus>();
     DimmableLightDevice device("my-device", filter, eventBus);
-    char buffer[1024];
 
     // Act
-    device.BuildDiscoveryPayload(buffer, sizeof(buffer));
+    const auto payload = device.BuildDiscoveryPayload();
 
     // Assert
-    TEST_ASSERT_NOT_NULL(strstr(buffer, "\"retain\": false"));
+    TEST_ASSERT_NOT_NULL(strstr(payload.c_str(), "\"retain\": false"));
 }
 
 int main(void)
@@ -158,10 +177,11 @@ int main(void)
     RUN_TEST(DimmableLightDevice_Constructor_SetsId);
     RUN_TEST(DimmableLightDevice_BuildDiscoveryTopic_ReturnsValidTopic);
     RUN_TEST(DimmableLightDevice_BuildDiscoveryPayload_IncludesBrightness);
-    RUN_TEST(DimmableLightDevice_BuildStateMessages_IncludesBrightness);
+    RUN_TEST(DimmableLightDevice_BuildStateMessages_NotSubscribed_ReturnsNothing);
     RUN_TEST(DimmableLightDevice_SubscribeToStateChanges_Succeeds);
     RUN_TEST(DimmableLightDevice_ProcessCommand_HandlesBrightnessCommand);
     RUN_TEST(DimmableLightDevice_BuildDiscoveryPayload_DoesNotRetainCommands);
+    RUN_TEST(DimmableLightDevice_BuildStateMessages_IncludesBrightnessWhenOn);
 
     return UNITY_END();
 }

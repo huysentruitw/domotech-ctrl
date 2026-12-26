@@ -128,4 +128,5 @@ not edit `sdkconfig.esp32s3` by hand.
 - Configurator: keep logic in `configurator/src/domain/` as pure, tested functions, and the components in
   `configurator/src/ui/` thin. The canvas must enforce the same rules as the firmware.
 - Comments explain why, not what. Documentation and messages use short, plain English sentences.
-- Commit messages follow Conventional Commits: `feat: ...`, `fix(configurator): ...`. Pull requests go to `main`.
+- Commit messages and pull request titles follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/):
+  `feat: ...`, `fix(configurator): ...`. Pull requests go to `main`.

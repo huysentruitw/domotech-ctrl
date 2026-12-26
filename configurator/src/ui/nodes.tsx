@@ -7,7 +7,7 @@ import { NODE_WIDTH, filterPinColumns, isSourceModule, orderModulePins } from '.
 import { useStore, type FilterNode, type ModuleNode } from '../state/store';
 import { useFilterStatus, useModule, useProblems } from './hooks';
 import { filterTypeLabel, moduleTypeLabel, valueTypeClass } from './labels';
-import { EditablePinName } from './PinName';
+import { EditableModuleName, EditablePinName } from './ModuleNames';
 
 export function moduleIcon(type: string): LucideIcon {
   if (type === 'PushButtonWithTemperature' || type === 'Temperature') return Thermometer;
@@ -77,7 +77,10 @@ export function ModuleNodeView({ id, data, selected }: NodeProps<ModuleNode>) {
     <div className={`node module-node side-${side}${selected ? ' selected' : ''}`} style={{ width: NODE_WIDTH }}>
       <header className="node-header">
         <span className="node-icon"><Icon size={15} /></span>
-        <span className="node-title">{moduleTypeLabel(module.type)}</span>
+        <div className="node-heading">
+          <EditableModuleName module={module} />
+          {module.name && <span className="node-subtitle">{moduleTypeLabel(module.type)}</span>}
+        </div>
         <span className="address-badge">A{module.address}</span>
       </header>
       <div className="pin-list">

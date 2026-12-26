@@ -439,8 +439,8 @@ esp_err_t configuration_update_filter_handler(httpd_req_t *req)
     return ESP_OK;
 }
 
-// Body: a single [Module] section naming pins, e.g. "Input.0=Living" or "Output.3=Hall"; an empty value clears a name.
-// Pins that are not listed keep their name. All or nothing: on failure no pin changes.
+// Body: a single [Module] section naming the module ("Name=Fuse box") and its pins ("Input.0=Living", "Output.3=Hall");
+// an empty value clears a name. What is not listed keeps its name. All or nothing: on failure no name changes.
 esp_err_t configuration_update_module_handler(httpd_req_t *req)
 {
     const auto* context = (WebServerContext*)req->user_ctx;
@@ -452,7 +452,8 @@ esp_err_t configuration_update_module_handler(httpd_req_t *req)
 
     bool inModuleSection = false;
     size_t numberOfModuleSections = 0;
-    std::vector<PinNameUpdate> updates;
+    std::optional<std::string> name;
+    std::vector<PinNameUpdate> pinNames;
     std::string unknownKey;
 
     IniReader reader;
@@ -469,7 +470,9 @@ esp_err_t configuration_update_module_handler(httpd_req_t *req)
             return;
 
         if (const auto pinNameKey = TryParsePinNameKey(key))
-            updates.push_back({ .Direction = pinNameKey->Direction, .Index = pinNameKey->Index, .Name = std::string(value) });
+            pinNames.push_back({ .Direction = pinNameKey->Direction, .Index = pinNameKey->Index, .Name = std::string(value) });
+        else if (key == "Name")
+            name = value;
         else if (key != "Address" && key != "Id" && key != "Type" && unknownKey.empty())
             unknownKey = key;
     });
@@ -491,7 +494,7 @@ esp_err_t configuration_update_module_handler(httpd_req_t *req)
         return ESP_FAIL;
     }
 
-    switch (context->manager->UpdateModulePinNames(*address, updates))
+    switch (context->manager->UpdateModule(*address, name, pinNames))
     {
         case UpdateModuleStatus::NoError:
             break;
@@ -504,12 +507,16 @@ esp_err_t configuration_update_module_handler(httpd_req_t *req)
             httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Pin index out of range");
             return ESP_FAIL;
 
+        case UpdateModuleStatus::InvalidModuleName:
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid module name: at most 32 characters, no commas, line breaks or surrounding spaces");
+            return ESP_FAIL;
+
         case UpdateModuleStatus::InvalidPinName:
             httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid pin name: at most 32 characters, no commas, line breaks or surrounding spaces");
             return ESP_FAIL;
 
         case UpdateModuleStatus::FailedToStoreModules:
-            httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to update the modules file, the pins were left unchanged");
+            httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to update the modules file, the names were left unchanged");
             return ESP_FAIL;
     }
 

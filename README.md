@@ -193,7 +193,7 @@ Device settings are persisted in NVS (Non-Volatile Storage) and on the device's 
 - WiFi SSID and password
 - Home Assistant MQTT connection details (URI, username, password)
 - A hash of the API password, once one is set
-- Module configurations (addresses, types, pins)
+- Module configurations (addresses, types, names, pins)
 - Filter definitions and connections
 - What a filter has to remember: the last brightness of a dimmer, a timer that is running, and the mode and preset of a climate filter
 - Bus parameters

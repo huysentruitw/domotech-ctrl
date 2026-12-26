@@ -60,7 +60,7 @@ constexpr std::optional<PinNameKey> TryParsePinNameKey(std::string_view key) noe
     return PinNameKey { .Direction = direction, .Index = (uint8_t)index };
 }
 
-// Names must survive the INI files (trimmed values, one line) and the descriptor format "<name>,<value type>"
+// Also for the names of modules. Names must survive the INI files (trimmed values, one line) and the descriptor format "<name>,<value type>"
 constexpr bool IsValidPinName(std::string_view name) noexcept
 {
     if (name.size() > MaxPinNameLength)

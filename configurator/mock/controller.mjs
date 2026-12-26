@@ -60,7 +60,7 @@ const MODULE_TYPES = {
 
 const SAMPLE_MODULES = [
   { type: 'PushButton', address: 3, data: 0x8000, names: { O0: 'Bureau door', O1: 'Living door' } },
-  { type: 'Dimmer', address: 4, data: 0x0000, names: { I0: 'Living' } },
+  { type: 'Dimmer', address: 4, data: 0x0000, name: 'Fuse box', names: { I0: 'Living' } },
   { type: 'Teleruptor', address: 5, data: 0x0008, names: { I0: 'Bureau', O0: 'Bureau' } },
   { type: 'PushButtonWithTemperature', address: 11, data: 0x4000 },
   { type: 'Input', address: 54, data: 0x8000 },
@@ -181,7 +181,7 @@ export function createMockController({ restartMs = 2000 } = {}) {
     modules
       .map((module) => {
         const { inputs, outputs } = pinsOf(module);
-        const lines = ['[Module]', `Id=A${module.address}`, `Type=${module.type}`, `Address=${module.address}`];
+        const lines = ['[Module]', `Id=A${module.address}`, `Type=${module.type}`, `Address=${module.address}`, `Name=${module.name ?? ''}`];
         describePins(lines, inputs, outputs, (_pin, direction, index) => module.names?.[`${direction}${index}`] ?? '');
         return lines.join('\n') + '\n';
       })
@@ -195,7 +195,7 @@ export function createMockController({ restartMs = 2000 } = {}) {
     modules
       .map((m) => {
         const names = Object.entries(m.names ?? {}).map(([pin, name]) => `${pin[0] === 'I' ? 'Input' : 'Output'}.${pin.slice(1)}=${name}\n`);
-        return `[Module]\nType=${m.type}\nAddress=${m.address}\nInitialData=${m.data.toString(16).padStart(4, '0')}\n${names.join('')}`;
+        return `[Module]\nType=${m.type}\nAddress=${m.address}\nInitialData=${m.data.toString(16).padStart(4, '0')}\n${m.name ? `Name=${m.name}\n` : ''}${names.join('')}`;
       })
       .join('\n');
 
@@ -240,8 +240,15 @@ export function createMockController({ restartMs = 2000 } = {}) {
       if (sections.length !== 1) return [400, 'Expected exactly one [Module] section'];
 
       const { inputs, outputs } = pinsOf(module);
+      const isValidPinName = (name) => name.length <= 32 && !name.includes(',') && !/[\x00-\x1f\x7f]/.test(name);
+      let moduleName = module.name;
       const updates = [];
       for (const [key, name] of Object.entries(sections[0].values)) {
+        if (key === 'Name') {
+          if (!isValidPinName(name)) return [400, 'Invalid module name: at most 32 characters, no commas, line breaks or surrounding spaces'];
+          moduleName = name;
+          continue;
+        }
         const match = /^(Input|Output)\.(\d{1,3})$/.exec(key);
         if (!match) {
           if (['Address', 'Id', 'Type'].includes(key)) continue;
@@ -249,12 +256,13 @@ export function createMockController({ restartMs = 2000 } = {}) {
         }
         const direction = match[1] === 'Input' ? 'I' : 'O';
         if (Number(match[2]) >= (direction === 'I' ? inputs : outputs).length) return [400, 'Pin index out of range'];
-        if (name.length > 32 || name.includes(',') || /[\x00-\x1f\x7f]/.test(name)) {
+        if (!isValidPinName(name)) {
           return [400, 'Invalid pin name: at most 32 characters, no commas, line breaks or surrounding spaces'];
         }
         updates.push([`${direction}${Number(match[2])}`, name]);
       }
 
+      module.name = moduleName;
       module.names ??= {};
       for (const [pin, name] of updates) {
         if (name) module.names[pin] = name;

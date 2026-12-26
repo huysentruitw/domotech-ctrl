@@ -1,18 +1,18 @@
 import { writeIni } from './ini';
 import {
   filterToIni,
+  moduleNamesToIni,
   parseDetectedModules,
   parseDeviceInfo,
   parseFiltersFile,
   parseKnownFilters,
   parseModuleDescriptors,
-  pinNamesToIni,
   type DeviceInfo,
-  type PinRef,
   type FilterConfig,
   type FilterDefinition,
   type FilterTypeDef,
   type ModuleInfo,
+  type ModuleNames,
 } from './model';
 import { DeviceError, deviceCall, type DeviceRequest } from './transport';
 
@@ -47,8 +47,8 @@ export class DeviceClient {
     return parseDetectedModules(text) ?? 0;
   }
 
-  async updateModulePinNames(address: number, names: Array<{ pin: PinRef; name: string }>): Promise<void> {
-    await this.call(`/configuration/update-module?address=${address}`, { method: 'POST', body: writeIni([pinNamesToIni(names)]) });
+  async updateModule(address: number, names: ModuleNames): Promise<void> {
+    await this.call(`/configuration/update-module?address=${address}`, { method: 'POST', body: writeIni([moduleNamesToIni(names)]) });
   }
 
   /** Also removes every filter connected to the module */

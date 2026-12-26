@@ -1,4 +1,4 @@
-import type { PinDef } from '../api/model';
+import type { ModuleInfo, PinDef } from '../api/model';
 
 export function modulePinLabel(moduleType: string, pin: PinDef): string {
   if (pin.name) return pin.name;
@@ -30,6 +30,8 @@ export function moduleTypeLabel(type: string): string {
     default: return type;
   }
 }
+
+export const moduleLabel = (module: ModuleInfo): string => module.name || moduleTypeLabel(module.type);
 
 export function filterTypeLabel(type: string): string {
   switch (type) {

@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 
 import type { ModuleInfo } from '../api/model';
-import { applyPinNames, computeChanges, computeModuleChanges, describeUpdate, validateDraft, type Change } from '../domain/draft';
+import { applyNames, computeChanges, computeModuleChanges, describeUpdate, validateDraft, type Change } from '../domain/draft';
 import { useStore } from '../state/store';
 
 export function useProblems(): Map<string, string[]> {
@@ -15,17 +15,17 @@ export function useChanges(): Change[] {
   const draft = useStore((s) => s.draft);
   const deviceFilters = useStore((s) => s.deviceFilters);
   const modules = useStore((s) => s.modules);
-  const pinNames = useStore((s) => s.pinNames);
+  const names = useStore((s) => s.names);
   return useMemo(
-    () => [...computeModuleChanges(modules, pinNames), ...computeChanges(deviceFilters, draft)],
-    [draft, deviceFilters, modules, pinNames],
+    () => [...computeModuleChanges(modules, names), ...computeChanges(deviceFilters, draft)],
+    [draft, deviceFilters, modules, names],
   );
 }
 
 export function useModules(): ModuleInfo[] {
   const modules = useStore((s) => s.modules);
-  const pinNames = useStore((s) => s.pinNames);
-  return useMemo(() => applyPinNames(modules, pinNames), [modules, pinNames]);
+  const names = useStore((s) => s.names);
+  return useMemo(() => applyNames(modules, names), [modules, names]);
 }
 
 export function useModule(address: number): ModuleInfo | undefined {
@@ -33,8 +33,9 @@ export function useModule(address: number): ModuleInfo | undefined {
   return useMemo(() => modules.find((m) => m.address === address), [modules, address]);
 }
 
-export function usePinNameEdited(address: number, pinKey: string): boolean {
-  return useStore((s) => s.pinNames[`${address}:${pinKey}`] !== undefined);
+/** The key of a module or pin, see NameDraft */
+export function useNameEdited(key: string): boolean {
+  return useStore((s) => s.names[key] !== undefined);
 }
 
 export type FilterStatus = 'new' | 'edited' | 'applied';

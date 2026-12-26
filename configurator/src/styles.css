@@ -347,7 +347,8 @@ h1, h2 { margin: 0; }
   text-align: left;
 }
 .module-item:hover { background: var(--surface-2); }
-.module-name { flex: 1; font-weight: 550; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.module-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+.module-name { font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .module-meta { font-size: 11.5px; color: var(--faint); }
 
 .address-badge {
@@ -440,6 +441,12 @@ h1, h2 { margin: 0; }
 }
 .node-title { flex: 1; min-width: 0; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+.node-heading { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.node-heading .node-title, .node-heading .pin-name-input { flex: none; }
+.node-title.edited { color: var(--warning); }
+.node-title.edited::after { content: ' •'; }
+.node-subtitle { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 .module-node .node-header { background: var(--surface-2); border-radius: 12px 12px 0 0; }
 .module-node .node-icon { --ft: var(--muted); }
 
@@ -463,7 +470,7 @@ h1, h2 { margin: 0; }
 .module-node .pin-label { cursor: text; border-radius: 4px; }
 .module-node .pin-label:hover { background: var(--surface-2); }
 .pin-row:not(.connected) .pin-label.unnamed { color: var(--faint); }
-.pin-label.edited, .pin-name-field.edited { color: var(--warning); }
+.pin-label.edited, .pin-name-field.edited, .field input.edited { color: var(--warning); }
 .pin-label.edited::after { content: ' •'; }
 .pin-name-input {
   flex: 1;

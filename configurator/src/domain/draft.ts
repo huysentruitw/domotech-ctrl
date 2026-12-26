@@ -312,12 +312,14 @@ export const toFilterDefinition = (filter: DraftFilter): FilterDefinition => ({
   settings: filter.settings,
 });
 
-// Only names that differ from the controller: "4:I0" → "Living"; "" clears a name
-export type PinNameDraft = Record<string, string>;
+// Only names that differ from the controller: "4" → "Fuse box" for a module, "4:I0" → "Living" for a pin; "" clears a name
+export type NameDraft = Record<string, string>;
+
+export const moduleNameKey = (address: number): string => String(address);
 
 export const pinNameKey = (address: number, pin: PinRef): string => `${address}:${pinKey(pin)}`;
 
-// Same rules as IsValidPinName in the firmware
+// Same rules as IsValidPinName in the firmware, also for the names of modules
 export const MAX_PIN_NAME_LENGTH = 32;
 
 export function validatePinName(name: string): string | null {
@@ -328,31 +330,38 @@ export function validatePinName(name: string): string | null {
   return null;
 }
 
-export function applyPinNames(modules: ModuleInfo[], names: PinNameDraft): ModuleInfo[] {
+export function applyNames(modules: ModuleInfo[], names: NameDraft): ModuleInfo[] {
   if (Object.keys(names).length === 0) return modules;
   const rename = (address: number) => (pin: PinDef): PinDef => {
     const name = names[pinNameKey(address, pin)];
     return name === undefined ? pin : { ...pin, name };
   };
-  return modules.map((module) => ({ ...module, inputs: module.inputs.map(rename(module.address)), outputs: module.outputs.map(rename(module.address)) }));
+  return modules.map((module) => ({ ...module, name: names[moduleNameKey(module.address)] ?? module.name, inputs: module.inputs.map(rename(module.address)), outputs: module.outputs.map(rename(module.address)) }));
 }
 
-export function setPinName(names: PinNameDraft, modules: ModuleInfo[], address: number, pin: PinRef, name: string): PinNameDraft {
-  const key = pinNameKey(address, pin);
-  const current = findPin(modules.find((m) => m.address === address), pin)?.name ?? '';
+function setName(names: NameDraft, key: string, current: string, name: string): NameDraft {
   const next = { ...names };
   if (name === current) delete next[key];
   else next[key] = name;
   return next;
 }
 
-export function prunePinNames(names: PinNameDraft, modules: ModuleInfo[]): PinNameDraft {
-  const next: PinNameDraft = {};
+export function setModuleName(names: NameDraft, modules: ModuleInfo[], address: number, name: string): NameDraft {
+  return setName(names, moduleNameKey(address), modules.find((m) => m.address === address)?.name ?? '', name);
+}
+
+export function setPinName(names: NameDraft, modules: ModuleInfo[], address: number, pin: PinRef, name: string): NameDraft {
+  return setName(names, pinNameKey(address, pin), findPin(modules.find((m) => m.address === address), pin)?.name ?? '', name);
+}
+
+export function pruneNames(names: NameDraft, modules: ModuleInfo[]): NameDraft {
+  const next: NameDraft = {};
   for (const [key, name] of Object.entries(names)) {
     const [address, pin] = key.split(':');
-    const pinRef = parsePinKey(pin);
-    const current = pinRef ? findPin(modules.find((m) => m.address === Number(address)), pinRef) : undefined;
-    if (current && current.name !== name) next[key] = name;
+    const module = modules.find((m) => m.address === Number(address));
+    const pinRef = pin === undefined ? null : parsePinKey(pin);
+    const current = pin === undefined ? module?.name : pinRef ? findPin(module, pinRef)?.name : undefined;
+    if (current !== undefined && current !== name) next[key] = name;
   }
   return next;
 }
@@ -367,10 +376,11 @@ export interface ModuleChange {
   kind: 'module';
   address: number;
   moduleType: string;
+  rename?: { from: string; to: string };
   renames: PinRename[];
 }
 
-export function computeModuleChanges(modules: ModuleInfo[], names: PinNameDraft): ModuleChange[] {
+export function computeModuleChanges(modules: ModuleInfo[], names: NameDraft): ModuleChange[] {
   const changes: ModuleChange[] = [];
   for (const module of modules) {
     const renames: PinRename[] = [];
@@ -378,7 +388,10 @@ export function computeModuleChanges(modules: ModuleInfo[], names: PinNameDraft)
       const name = names[pinNameKey(module.address, pin)];
       if (name !== undefined && name !== pin.name) renames.push({ pin: { direction: pin.direction, index: pin.index }, from: pin.name, to: name });
     }
-    if (renames.length > 0) changes.push({ kind: 'module', address: module.address, moduleType: module.type, renames });
+
+    const name = names[moduleNameKey(module.address)];
+    const rename = name !== undefined && name !== (module.name ?? '') ? { from: module.name ?? '', to: name } : undefined;
+    if (rename || renames.length > 0) changes.push({ kind: 'module', address: module.address, moduleType: module.type, ...(rename && { rename }), renames });
   }
   return changes;
 }

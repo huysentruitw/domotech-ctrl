@@ -6,6 +6,8 @@ import { changeKey, useStore } from '../state/store';
 import { useChanges, useProblems } from './hooks';
 import { filterTypeLabel, moduleTypeLabel } from './labels';
 
+const describeName = (what: string, name: string): string => `${what} ${name ? `“${name}”` : 'unnamed'}`;
+
 export function ChangesBar() {
   const changes = useChanges();
   const problems = useProblems();
@@ -60,8 +62,8 @@ export function ChangesBar() {
                 <span className="change-text">
                   {change.kind === 'module' && (
                     <>
-                      Name pins of <b>{moduleTypeLabel(change.moduleType)} A{change.address}</b>:{' '}
-                      {change.renames.map((r) => `${pinKey(r.pin)} ${r.to ? `“${r.to}”` : 'unnamed'}`).join(', ')}
+                      Name {change.rename ? '' : 'pins of '}<b>{moduleTypeLabel(change.moduleType)} A{change.address}</b>:{' '}
+                      {[...(change.rename ? [describeName('module', change.rename.to)] : []), ...change.renames.map((r) => describeName(pinKey(r.pin), r.to))].join(', ')}
                     </>
                   )}
                   {change.kind === 'create' && <>Create <b>{change.filter.name}</b> ({filterTypeLabel(change.filter.type)}, {change.filter.connections.length} wire{change.filter.connections.length === 1 ? '' : 's'})</>}

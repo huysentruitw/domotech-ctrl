@@ -8,7 +8,7 @@ import {
   type ModuleInfo,
   type Settings,
 } from '../api/model';
-import { filterNodeId, findPin, moduleNodeId, newKey, setPinName, validatePinName, type DraftFilter, type PinNameDraft } from './draft';
+import { filterNodeId, findPin, moduleNodeId, newKey, setModuleName, setPinName, validatePinName, type DraftFilter, type NameDraft } from './draft';
 import { filterLayoutKey, moduleLayoutKey, type XY } from './layout';
 
 export const BACKUP_FORMAT = 'domotech-configurator-backup';
@@ -17,6 +17,8 @@ export const BACKUP_VERSION = 1;
 export interface BackupModule {
   address: number;
   type: string;
+  /** Undefined in a backup taken before modules had names */
+  name?: string;
   pinNames: Record<string, string>;
   position?: XY;
 }
@@ -41,6 +43,7 @@ export function createBackup(modules: ModuleInfo[], filters: FilterConfig[], lay
     modules: modules.map((module) => ({
       address: module.address,
       type: module.type,
+      name: module.name,
       pinNames: Object.fromEntries([...module.inputs, ...module.outputs].filter((pin) => pin.name !== '').map((pin) => [pinKey(pin), pin.name])),
       position: layout[moduleLayoutKey(module.address)],
     })),
@@ -77,10 +80,12 @@ function readPosition(value: unknown): XY | undefined {
 function readModule(value: unknown): BackupModule | null {
   if (!isRecord(value) || !Number.isInteger(value.address) || !isString(value.type)) return null;
 
+  if (value.name !== undefined && !isString(value.name)) return null;
+
   const pinNames = value.pinNames ?? {};
   if (!isRecord(pinNames) || Object.entries(pinNames).some(([pin, name]) => !parsePinKey(pin) || !isString(name))) return null;
 
-  return { address: value.address as number, type: value.type, pinNames: pinNames as Record<string, string>, position: readPosition(value.position) };
+  return { address: value.address as number, type: value.type, name: value.name, pinNames: pinNames as Record<string, string>, position: readPosition(value.position) };
 }
 
 function readFilter(value: unknown): BackupFilter | null {
@@ -122,7 +127,7 @@ export function parseBackup(text: string): ParsedBackup {
 
 export interface RestoredBackup {
   draft: DraftFilter[];
-  pinNames: PinNameDraft;
+  names: NameDraft;
   positions: Record<string, XY>;
   warnings: string[];
 }
@@ -136,8 +141,8 @@ function restoreFilters(backup: Backup, device: FilterConfig[]): DraftFilter[] {
   });
 }
 
-function restorePinNames(backup: Backup, modules: ModuleInfo[]): { pinNames: PinNameDraft; warnings: string[] } {
-  let pinNames: PinNameDraft = {};
+function restoreNames(backup: Backup, modules: ModuleInfo[]): { names: NameDraft; warnings: string[] } {
+  let names: NameDraft = {};
   const warnings: string[] = [];
 
   for (const saved of backup.modules) {
@@ -145,6 +150,13 @@ function restorePinNames(backup: Backup, modules: ModuleInfo[]): { pinNames: Pin
     if (!module) continue;
 
     if (module.type !== saved.type) warnings.push(`Module A${module.address} is ${saved.type} in the backup, but ${module.type} on this controller`);
+
+    if (saved.name !== undefined) {
+      const problem = validatePinName(saved.name);
+      if (problem) warnings.push(`Module A${module.address} keeps its name: "${saved.name}" is not allowed (${problem})`);
+      else if (module.name !== undefined) names = setModuleName(names, modules, module.address, saved.name);
+      else if (saved.name !== '') warnings.push(`Module A${module.address} cannot be named "${saved.name}": update the firmware first`);
+    }
 
     for (const [key, name] of Object.entries(saved.pinNames)) {
       const pin = parsePinKey(key);
@@ -155,11 +167,11 @@ function restorePinNames(backup: Backup, modules: ModuleInfo[]): { pinNames: Pin
 
     for (const pin of [...module.inputs, ...module.outputs]) {
       const name = saved.pinNames[pinKey(pin)] ?? '';
-      if (validatePinName(name) === null) pinNames = setPinName(pinNames, modules, module.address, pin, name);
+      if (validatePinName(name) === null) names = setPinName(names, modules, module.address, pin, name);
     }
   }
 
-  return { pinNames, warnings };
+  return { names, warnings };
 }
 
 function restorePositions(backup: Backup, draft: DraftFilter[]): Record<string, XY> {
@@ -187,13 +199,13 @@ function describeMissingModules(backup: Backup, modules: ModuleInfo[]): string[]
       ...(named > 0 ? [`${named} pin name${named === 1 ? '' : 's'} cannot be restored`] : []),
       ...(wired.length > 0 ? [`${wired.join(', ')} ${wired.length === 1 ? 'is' : 'are'} wired to it`] : []),
     ];
-    const module = `Module A${address}${saved ? ` (${saved.type})` : ''} is not on this controller`;
+    const module = `Module A${address}${saved ? ` (${saved.name ? `${saved.name}, ` : ''}${saved.type})` : ''} is not on this controller`;
     return consequences.length > 0 ? `${module}: ${consequences.join('; ')}` : module;
   });
 }
 
 export function restoreBackup(backup: Backup, modules: ModuleInfo[], device: FilterConfig[]): RestoredBackup {
   const draft = restoreFilters(backup, device);
-  const { pinNames, warnings } = restorePinNames(backup, modules);
-  return { draft, pinNames, positions: restorePositions(backup, draft), warnings: [...describeMissingModules(backup, modules), ...warnings] };
+  const { names, warnings } = restoreNames(backup, modules);
+  return { draft, names, positions: restorePositions(backup, draft), warnings: [...describeMissingModules(backup, modules), ...warnings] };
 }

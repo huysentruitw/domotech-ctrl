@@ -93,6 +93,7 @@ describe('parseBackup', () => {
     expect(parseBackup(corrupt((json) => delete json.filters))).toEqual({ ok: false, reason: 'The backup is damaged' });
     expect(parseBackup(corrupt((json) => (json.filters[1].connections = 'I0=B3')))).toEqual({ ok: false, reason: 'Filter 2 in the backup is damaged' });
     expect(parseBackup(corrupt((json) => (json.filters[0].settings = { Delay: 'long' })))).toEqual({ ok: false, reason: 'Filter 1 in the backup is damaged' });
+    expect(parseBackup(corrupt((json) => (json.modules[0].name = 5)))).toEqual({ ok: false, reason: 'Module 1 in the backup is damaged' });
     expect(parseBackup(corrupt((json) => (json.modules[1].pinNames = { Input0: 'Bureau' })))).toEqual({ ok: false, reason: 'Module 2 in the backup is damaged' });
     expect(parseBackup(corrupt((json) => (json.modules[0].address = '3')))).toEqual({ ok: false, reason: 'Module 1 in the backup is damaged' });
   });
@@ -102,7 +103,7 @@ describe('restoreBackup', () => {
   it('changes nothing on the controller it was taken from', () => {
     const restored = restoreBackup(backup(), MODULES, FILTERS);
     expect(computeChanges(FILTERS, restored.draft)).toEqual([]);
-    expect(computeModuleChanges(MODULES, restored.pinNames)).toEqual([]);
+    expect(computeModuleChanges(MODULES, restored.names)).toEqual([]);
     expect(restored.warnings).toEqual([]);
   });
 
@@ -132,7 +133,28 @@ describe('restoreBackup', () => {
   it('names the pins like the backup and unnames the others', () => {
     const renamed = MODULES.map((m) => (m.address === 5 ? { ...m, inputs: pins('I', 8, { 0: 'Office', 1: 'Garden' }) } : m));
     const restored = restoreBackup(backup(), renamed, FILTERS);
-    expect(restored.pinNames).toEqual({ '5:I0': 'Bureau', '5:I1': '' });
+    expect(restored.names).toEqual({ '5:I0': 'Bureau', '5:I1': '' });
+  });
+
+  it('names the modules like the backup', () => {
+    const name = (names: Array<string | undefined>) => MODULES.map((m, i) => ({ ...m, name: names[i] }));
+    const saved = createBackup(name(['Hall buttons', '']), FILTERS, LAYOUT, new Date());
+    const parsed = parseBackup(serializeBackup(saved));
+    expect(parsed.ok && parsed.backup.modules.map((m) => m.name)).toEqual(['Hall buttons', '']);
+
+    expect(restoreBackup(saved, name(['', 'Fuse box']), FILTERS)).toMatchObject({ names: { '3': 'Hall buttons', '5': '' }, warnings: [] });
+    // Taken before modules had names: leaves them alone
+    expect(restoreBackup(backup(), name(['', 'Fuse box']), FILTERS)).toMatchObject({ names: {}, warnings: [] });
+  });
+
+  it('skips module names the controller cannot store', () => {
+    const saved = createBackup(MODULES.map((m) => ({ ...m, name: m.address === 3 ? 'Hall, left' : 'Fuse box' })), FILTERS, LAYOUT, new Date());
+    const restored = restoreBackup(saved, MODULES, FILTERS);
+    expect(restored.names).toEqual({});
+    expect(restored.warnings).toEqual([
+      'Module A3 keeps its name: "Hall, left" is not allowed (No commas)',
+      'Module A5 cannot be named "Fuse box": update the firmware first',
+    ]);
   });
 
   it('places the nodes where the backup had them', () => {
@@ -149,7 +171,7 @@ describe('restoreBackup', () => {
     const restored = restoreBackup(backup(), withoutTeleruptor, []);
 
     expect(restored.warnings).toEqual(['Module A5 (Teleruptor) is not on this controller: 1 pin name cannot be restored; Lamp bureau, Garden are wired to it']);
-    expect(restored.pinNames).toEqual({});
+    expect(restored.names).toEqual({});
     expect(validateDraft({ draft: restored.draft, modules: withoutTeleruptor, filterTypes: TYPES }).get(restored.draft[1].key)).toEqual([
       'O0 is wired to module A5, which is gone',
     ]);
@@ -163,7 +185,7 @@ describe('restoreBackup', () => {
       'Module A3 is PushButton in the backup, but Input on this controller',
       'Module A3 has no pin O1, so "Living door" is not restored',
     ]);
-    expect(restored.pinNames).toEqual({ '3:O0': 'Bureau door' });
+    expect(restored.names).toEqual({ '3:O0': 'Bureau door' });
   });
 
   it('skips pin names the controller cannot store', () => {
@@ -172,7 +194,7 @@ describe('restoreBackup', () => {
     const restored = restoreBackup(edited, renamed, FILTERS);
 
     expect(restored.warnings).toEqual(['Pin I0 of module A5 keeps its name: "Bureau, left" is not allowed (No commas)']);
-    expect(restored.pinNames).toEqual({});
+    expect(restored.names).toEqual({});
   });
 });
 

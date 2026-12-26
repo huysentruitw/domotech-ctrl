@@ -93,7 +93,6 @@ std::shared_ptr<Filter> RegisteredFilter(std::string_view id)
     return nullptr;
 }
 
-// The module pin that the control output of a light is connected to
 std::shared_ptr<Pin> ControlledPin(std::string_view id)
 {
     const auto light = std::static_pointer_cast<LightFilter>(RegisteredFilter(id));
@@ -318,7 +317,6 @@ void UpdateFilter_ConnectionFails_KeepsTheExistingFilterConnected()
     TEST_ASSERT_EQUAL(0, bridge->Unregistered.size());
     TEST_ASSERT_EQUAL_STRING(Filters, ReadFile("Filter.ini").c_str());
 
-    // It was reconnected
     TEST_ASSERT_TRUE(ControlledPin(LampId) == teleruptor);
 }
 

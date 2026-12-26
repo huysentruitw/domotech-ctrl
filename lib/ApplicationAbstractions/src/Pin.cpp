@@ -59,18 +59,17 @@ bool Pin::Connect(std::weak_ptr<Pin> inputPin, std::weak_ptr<Pin> outputPin) noe
     const auto outputPinPtr = outputPin.lock();
 
     if (!inputPinPtr || !outputPinPtr)
-        return false; // Invalid pins
+        return false;
 
     if (inputPinPtr->m_direction != PinDirection::Input || outputPinPtr->m_direction != PinDirection::Output)
-        return false; // Invalid pin directions
+        return false;
 
     if (inputPinPtr->m_state.index() != outputPinPtr->m_state.index())
-        return false; // State types do not match
+        return false;
 
     if (inputPinPtr->IsConnectedTo(outputPinPtr))
-        return false; // Already connected to this output
+        return false;
 
-    // Connect the pins
     inputPinPtr->m_connectedPins.push_back(outputPin);
     outputPinPtr->m_connectedPins.push_back(inputPin);
 
@@ -84,13 +83,13 @@ bool Pin::Disconnect(std::weak_ptr<Pin> inputPin, std::weak_ptr<Pin> outputPin) 
     const auto outputPinPtr = outputPin.lock();
 
     if (!inputPinPtr || !outputPinPtr)
-        return false; // Invalid pins
+        return false;
 
     if (inputPinPtr->m_direction != PinDirection::Input || outputPinPtr->m_direction != PinDirection::Output)
-        return false; // Invalid pin directions
+        return false;
 
     if (!inputPinPtr->IsConnectedTo(outputPinPtr))
-        return false; // Not connected
+        return false;
 
     // Input last: its observer must see both sides disconnected
     outputPinPtr->RemoveConnectedPin(inputPinPtr);
@@ -133,13 +132,11 @@ void Pin::NotifyConnectedInputPins() noexcept
         }
         else
         {
-            // Remove expired input pointers
             m_connectedPins.erase(m_connectedPins.begin() + i);
         }
     }
 }
 
-// Also removes the pins that no longer exist
 void Pin::RemoveConnectedPin(const std::shared_ptr<Pin>& pinToRemove) noexcept
 {
     std::erase_if(m_connectedPins, [&](const std::weak_ptr<Pin>& p) { return p.expired() || p.lock() == pinToRemove; });
@@ -150,7 +147,6 @@ void Pin::RemoveConnectedPin(const std::shared_ptr<Pin>& pinToRemove) noexcept
 
 PinState Pin::GetStateFromOutputs() const noexcept
 {
-    // The highest value wins, so a digital input is on while any of its outputs is on
     std::shared_ptr<Pin> highest;
     for (const auto& connectedPin : m_connectedPins)
     {

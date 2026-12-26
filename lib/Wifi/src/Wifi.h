@@ -7,6 +7,7 @@
 #include "esp_event.h"
 
 #include <atomic>
+#include <optional>
 #include <string_view>
 
 #define WIFI_CONNECTED_BIT BIT0
@@ -43,7 +44,7 @@ public:
     // interface up for this; blocks for the ~2 seconds a scan of all channels takes.
     bool Scan(WifiNetworkList& networks) noexcept;
 
-    int8_t GetRssi() const noexcept;
+    std::optional<int8_t> TryGetRssi() const noexcept;
     static int8_t RssiToQuality(int8_t rssi) noexcept;
 
 private:

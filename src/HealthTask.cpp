@@ -1,6 +1,6 @@
 #include "HealthTask.h"
 
-#include "WebServer.h"
+#include "LastRestart.h"
 
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -21,43 +21,40 @@ namespace
 
     struct Context
     {
-        std::string_view firmwareVersion;
         Manager& manager;
+        const SystemClock& systemClock;
         const Wifi& wifi;
         HomeAssistantBridge& homeAssistantBridge;
     };
 
-    std::optional<int8_t> TryGetRssi(const Wifi& wifi) noexcept
+    std::optional<time_t> TryGetStartTime(const SystemClock& systemClock) noexcept
     {
-        const int8_t rssi = wifi.GetRssi();
-        return rssi > INT8_MIN ? std::optional<int8_t>(rssi) : std::nullopt;
+        const auto now = systemClock.TryGetTime();
+        if (!now)
+            return std::nullopt;
+
+        const time_t secondsSinceStart = esp_timer_get_time() / 1000000;
+        return *now - secondsSinceStart;
     }
 
-    std::optional<time_t> TryGetStartTime() noexcept
-    {
-        constexpr time_t Year2025 = 1735689600;
-        const time_t now = time(nullptr);
-        const bool isClockSet = now >= Year2025;
-        return isClockSet ? std::optional<time_t>(now - esp_timer_get_time() / 1000000) : std::nullopt;
-    }
-
-    void Run(void* arg)
+    void Run(void* arg) noexcept
     {
         const std::unique_ptr<Context> context(static_cast<Context*>(arg));
 
         ControllerHealth health = {};
-        health.FirmwareVersion = context->firmwareVersion;
         health.LastRestart = DescribeLastRestart();
 
-        for (uint32_t i = 0;; i++)
+        for (uint32_t reportCount = 0;; reportCount++)
         {
-            if (i % ReportsPerMinute == 0)
-                health.WifiRssi = TryGetRssi(context->wifi);
+            // The signal always varies a little, so reading it for every report would publish every report
+            const bool isWifiSignalDue = reportCount % ReportsPerMinute == 0;
+            if (isWifiSignalDue)
+                health.WifiRssi = context->wifi.TryGetRssi();
 
             if (!health.StartedAt)
-                health.StartedAt = TryGetStartTime();
+                health.StartedAt = TryGetStartTime(context->systemClock);
 
-            health.SilentModules = context->manager.DescribeModulesNotAnswering();
+            health.ModulesNotAnswering = context->manager.DescribeModulesNotAnswering();
             context->homeAssistantBridge.ReportHealth(health);
 
             vTaskDelay(pdMS_TO_TICKS(SecondsBetweenReports * 1000));
@@ -65,9 +62,9 @@ namespace
     }
 }
 
-void HealthTask::Start(std::string_view firmwareVersion, Manager& manager, const Wifi& wifi, HomeAssistantBridge& homeAssistantBridge) noexcept
+void HealthTask::Start(Manager& manager, const SystemClock& systemClock, const Wifi& wifi, HomeAssistantBridge& homeAssistantBridge) noexcept
 {
-    auto context = std::unique_ptr<Context>(new Context { firmwareVersion, manager, wifi, homeAssistantBridge });
+    auto context = std::unique_ptr<Context>(new Context { manager, systemClock, wifi, homeAssistantBridge });
     if (xTaskCreate(Run, TAG, 6144, context.get(), 1, nullptr) == pdPASS)
         context.release();
     else

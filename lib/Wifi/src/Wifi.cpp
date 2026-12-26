@@ -178,7 +178,7 @@ bool Wifi::Scan(WifiNetworkList& networks) noexcept
     return true;
 }
 
-int8_t Wifi::GetRssi() const noexcept
+std::optional<int8_t> Wifi::TryGetRssi() const noexcept
 {
     if (m_mode == WifiMode::Station)
     {
@@ -187,7 +187,7 @@ int8_t Wifi::GetRssi() const noexcept
             return apInfo.rssi;
     }
 
-    return INT8_MIN;
+    return std::nullopt;
 }
 
 int8_t Wifi::RssiToQuality(int8_t rssi) noexcept

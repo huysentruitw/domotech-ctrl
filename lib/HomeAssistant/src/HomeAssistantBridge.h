@@ -11,11 +11,12 @@
 #include <IGraphAccess.h>
 
 #include <memory>
+#include <string_view>
 
 class HomeAssistantBridge final : public IBridge
 {
 public:
-    void Init(const char* uri, const char* username, const char* password, IGraphAccess& graph) noexcept;
+    void Init(const char* uri, const char* username, const char* password, std::string_view firmwareVersion, IGraphAccess& graph) noexcept;
     void Connect() noexcept;
 
     bool RegisterAsDevice(std::weak_ptr<Filter> filter) noexcept override;
@@ -27,7 +28,7 @@ public:
     const MqttStatus& GetMqttStatus() const noexcept { return m_mqttStatus; }
 
 private:
-    MqttStatus m_mqttStatus; // Before m_mqttClient, which writes to it until destroyed
+    MqttStatus m_mqttStatus; // Before m_mqttClient, which writes to it until destroyed, and m_healthReporter
     std::shared_ptr<Processor> m_processor;
     std::shared_ptr<EventBus> m_eventBus;
     std::shared_ptr<MqttClient> m_mqttClient;

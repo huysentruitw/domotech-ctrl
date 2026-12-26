@@ -72,7 +72,8 @@ RS-485 bus <-> Module <-pins-> Filter <-pins-> Device <-> MQTT <-> Home Assistan
 
 ### Tasks and locking
 
-Three tasks touch the modules and filters: `PROCESS` (polling and `Every100Ms`), `HA_LOOP` (MQTT events) and the HTTP server.
+Four tasks touch the modules and filters: `PROCESS` (polling and `Every100Ms`), `HA_LOOP` (MQTT events), `HEALTH` (which
+modules do not answer) and the HTTP server.
 
 - `Manager::m_syncRoot` (recursive) guards all modules, filters, pins and connections. Go through a `Manager` method, or
   `IGraphAccess::RunWithGraphLocked` from the Home Assistant side.

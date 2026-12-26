@@ -23,7 +23,7 @@ void HomeAssistantBridge_RegisterSwitchFilter_CreatesDevice()
 {
     // Arrange
     HomeAssistantBridge bridge;
-    bridge.Init("mqtt://localhost", "user", "pass", mockGraph);
+    bridge.Init("mqtt://localhost", "user", "pass", "v1.2.3", mockGraph);
     
     auto filter = std::shared_ptr<Filter>(FilterFactory::TryCreateFilterByTypeName(
         GetFilterTypeName(FilterType::Switch), "test-switch"));
@@ -41,7 +41,7 @@ void HomeAssistantBridge_RegisterLightFilter_CreatesDevice()
 {
     // Arrange
     HomeAssistantBridge bridge;
-    bridge.Init("mqtt://localhost", "user", "pass", mockGraph);
+    bridge.Init("mqtt://localhost", "user", "pass", "v1.2.3", mockGraph);
     
     auto filter = std::shared_ptr<Filter>(FilterFactory::TryCreateFilterByTypeName(
         GetFilterTypeName(FilterType::Light), "test-light"));
@@ -59,7 +59,7 @@ void HomeAssistantBridge_RegisterDimmerFilter_CreatesDevice()
 {
     // Arrange
     HomeAssistantBridge bridge;
-    bridge.Init("mqtt://localhost", "user", "pass", mockGraph);
+    bridge.Init("mqtt://localhost", "user", "pass", "v1.2.3", mockGraph);
     
     auto filter = std::shared_ptr<Filter>(FilterFactory::TryCreateFilterByTypeName(
         GetFilterTypeName(FilterType::Dimmer), "test-dimmer"));
@@ -77,7 +77,7 @@ void HomeAssistantBridge_RegisterShutterFilter_CreatesDevice()
 {
     // Arrange
     HomeAssistantBridge bridge;
-    bridge.Init("mqtt://localhost", "user", "pass", mockGraph);
+    bridge.Init("mqtt://localhost", "user", "pass", "v1.2.3", mockGraph);
     
     auto filter = std::shared_ptr<Filter>(FilterFactory::TryCreateFilterByTypeName(
         GetFilterTypeName(FilterType::Shutter), "test-shutter"));
@@ -95,7 +95,7 @@ void HomeAssistantBridge_RegisterClimateFilter_CreatesDevice()
 {
     // Arrange
     HomeAssistantBridge bridge;
-    bridge.Init("mqtt://localhost", "user", "pass", mockGraph);
+    bridge.Init("mqtt://localhost", "user", "pass", "v1.2.3", mockGraph);
     
     auto filter = std::shared_ptr<Filter>(FilterFactory::TryCreateFilterByTypeName(
         GetFilterTypeName(FilterType::Climate), "test-climate"));
@@ -113,7 +113,7 @@ void HomeAssistantBridge_RegisterDigitalPassthroughFilter_CreatesDevice()
 {
     // Arrange
     HomeAssistantBridge bridge;
-    bridge.Init("mqtt://localhost", "user", "pass", mockGraph);
+    bridge.Init("mqtt://localhost", "user", "pass", "v1.2.3", mockGraph);
     
     auto filter = std::shared_ptr<Filter>(FilterFactory::TryCreateFilterByTypeName(
         GetFilterTypeName(FilterType::DigitalPassthrough), "test-binary"));
@@ -131,7 +131,7 @@ void HomeAssistantBridge_RegisterTemperatureSensorFilter_CreatesDevice()
 {
     // Arrange
     HomeAssistantBridge bridge;
-    bridge.Init("mqtt://localhost", "user", "pass", mockGraph);
+    bridge.Init("mqtt://localhost", "user", "pass", "v1.2.3", mockGraph);
 
     auto filter = std::shared_ptr<Filter>(FilterFactory::TryCreateFilterByTypeName(
         GetFilterTypeName(FilterType::TemperatureSensor), "test-temperature"));
@@ -149,7 +149,7 @@ void HomeAssistantBridge_UnregisterDevice_ReturnsTrue()
 {
     // Arrange
     HomeAssistantBridge bridge;
-    bridge.Init("mqtt://localhost", "user", "pass", mockGraph);
+    bridge.Init("mqtt://localhost", "user", "pass", "v1.2.3", mockGraph);
     
     auto filter = std::shared_ptr<Filter>(FilterFactory::TryCreateFilterByTypeName(
         GetFilterTypeName(FilterType::Switch), "device-to-remove"));
@@ -169,7 +169,7 @@ void HomeAssistantBridge_RegisterNullWeakPtr_ReturnsFalse()
 {
     // Arrange
     HomeAssistantBridge bridge;
-    bridge.Init("mqtt://localhost", "user", "pass", mockGraph);
+    bridge.Init("mqtt://localhost", "user", "pass", "v1.2.3", mockGraph);
     std::weak_ptr<Filter> nullPtr;
 
     // Act
@@ -184,7 +184,7 @@ void HomeAssistantBridge_UnregisterNullWeakPtr_ReturnsFalse()
 {
     // Arrange
     HomeAssistantBridge bridge;
-    bridge.Init("mqtt://localhost", "user", "pass", mockGraph);
+    bridge.Init("mqtt://localhost", "user", "pass", "v1.2.3", mockGraph);
     std::weak_ptr<Filter> nullPtr;
 
     // Act
@@ -199,7 +199,7 @@ void HomeAssistantBridge_RegisterMultipleDevices_AllSucceed()
 {
     // Arrange
     HomeAssistantBridge bridge;
-    bridge.Init("mqtt://localhost", "user", "pass", mockGraph);
+    bridge.Init("mqtt://localhost", "user", "pass", "v1.2.3", mockGraph);
     
     auto switch1 = std::shared_ptr<Filter>(FilterFactory::TryCreateFilterByTypeName(
         GetFilterTypeName(FilterType::Switch), "switch-1"));

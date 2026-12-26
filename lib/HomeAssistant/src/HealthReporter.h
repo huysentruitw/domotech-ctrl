@@ -1,37 +1,36 @@
 #pragma once
 
 #include "IMqttClient.h"
+#include "MqttStatus.h"
 
 #include <cstdint>
 #include <ctime>
-#include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 
 struct ControllerHealth
 {
-    std::string FirmwareVersion;
-    std::string SilentModules;
+    std::string ModulesNotAnswering;
     std::optional<int8_t> WifiRssi;
     std::optional<time_t> StartedAt;
     std::string LastRestart;
 };
 
-// Publishes the health of the controller to Home Assistant
+// Shows the controller as a device in Home Assistant, with a sensor for each part of its health
 class HealthReporter final
 {
 public:
-    explicit HealthReporter(const IMqttClient& mqttClient) noexcept;
+    HealthReporter(const IMqttClient& mqttClient, const MqttStatus& mqttStatus, std::string_view firmwareVersion) noexcept;
 
-    void PublishChanges(const ControllerHealth& health) noexcept;
-    void PublishEverythingNextTime() noexcept;
+    // Publishes what the broker does not have yet; does nothing while there is no connection
+    void Report(const ControllerHealth& health) noexcept;
 
 private:
-    using PayloadByTopic = std::map<std::string, std::string>;
-
     const IMqttClient& m_mqttClient;
-    PayloadByTopic m_published;
-    bool m_publishEverything = true;
+    const MqttStatus& m_mqttStatus;
+    const std::string m_firmwareVersion;
+    std::optional<std::string> m_publishedState; // Empty until something is published on the current connection
 
-    static PayloadByTopic BuildMessages(const ControllerHealth& health) noexcept;
+    void PublishDiscovery() const noexcept;
 };

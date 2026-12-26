@@ -103,23 +103,18 @@ describe('connect', () => {
     expect(result.ok && result.draft[0].connections).toEqual([m('I0=A3:O1'), m('O0=A5:I1')]);
   });
 
-  it('replaces the wire on an occupied filter input', () => {
-    const result = connect([lamp('I0=A3:O1')], 'lamp', m('I0=A3:O2'));
-    expect(result.ok && result.replaced).toBe(1);
-    expect(result.ok && result.draft[0].connections).toEqual([m('I0=A3:O2')]);
-  });
+  it('adds a wire to an occupied input', () => {
+    const buttons = connect([lamp('I0=A3:O1')], 'lamp', m('I0=A3:O2'));
+    expect(buttons.ok && buttons.draft[0].connections).toEqual([m('I0=A3:O1'), m('I0=A3:O2')]);
 
-  it('takes an occupied module input away from another filter', () => {
-    const other = lamp('O0=A5:I1', { key: 'other', name: 'Other' });
-    const result = connect([lamp(''), other], 'lamp', m('O0=A5:I1'));
-    expect(result.ok && result.replaced).toBe(1);
-    expect(result.ok && result.draft[1].connections).toEqual([]);
+    const other = lamp('O0=A4:I1', { key: 'other', name: 'Other', type: 'Dimmer' });
+    const channel = connect([lamp('', { type: 'Dimmer' }), other], 'lamp', m('O0=A4:I1'));
+    expect(channel.ok && channel.draft.map((f) => f.connections.length)).toEqual([1, 1]);
   });
 
   it('lets one module output feed several filters', () => {
     const other = lamp('I0=A3:O1', { key: 'other', name: 'Other' });
     const result = connect([lamp(''), other], 'lamp', m('I0=A3:O1'));
-    expect(result.ok && result.replaced).toBe(0);
     expect(result.ok && result.draft[1].connections).toHaveLength(1);
   });
 

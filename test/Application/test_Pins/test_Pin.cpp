@@ -232,22 +232,70 @@ void PinConnection_ExpiredInputPin()
     TEST_ASSERT_TRUE(true);
 }
 
-void PinConnection_AlreadyConnected_ConnectFails()
+void DimmerInput_FollowsTheHighestPercentage()
 {
     // Arrange
-    StateObserver observer;
-    auto outputPin1 = PinFactory::CreateOutputPin<DigitalValue>(DigitalValue(false));
-    auto outputPin2 = PinFactory::CreateOutputPin<DigitalValue>(DigitalValue(true));
-    auto inputPin = PinFactory::CreateInputPin<DigitalValue>(&observer);
-    
+    auto outputPin1 = PinFactory::CreateOutputPin<DimmerControlValue>(DimmerControlValue(80, 0));
+    auto outputPin2 = PinFactory::CreateOutputPin<DimmerControlValue>(DimmerControlValue(30, 5));
+    auto inputPin = PinFactory::CreateInputPin<DimmerControlValue>();
+    TEST_ASSERT_TRUE(Pin::Connect(inputPin, outputPin1));
+    TEST_ASSERT_TRUE(Pin::Connect(inputPin, outputPin2));
+
+    // Act & Assert
+    TEST_ASSERT_TRUE(DimmerControlValue(80, 0) == inputPin->GetStateAs<DimmerControlValue>());
+
+    outputPin1->SetState(DimmerControlValue(20, 0));
+    TEST_ASSERT_TRUE(DimmerControlValue(30, 5) == inputPin->GetStateAs<DimmerControlValue>());
+}
+
+void DimmerInput_SwitchedOff_KeepsTheFadeTime()
+{
+    // Arrange
+    auto outputPin = PinFactory::CreateOutputPin<DimmerControlValue>(DimmerControlValue(80, 0));
+    auto inputPin = PinFactory::CreateInputPin<DimmerControlValue>();
+    Pin::Connect(inputPin, outputPin);
+
     // Act
-    bool result1 = Pin::Connect(inputPin, outputPin1);
-    bool result2 = Pin::Connect(inputPin, outputPin2); // Try to connect to second pin
-    
+    outputPin->SetState(DimmerControlValue(0, 2));
+
     // Assert
-    TEST_ASSERT_TRUE(result1); // First connection successful
-    TEST_ASSERT_FALSE(result2); // Second connection fails
-    TEST_ASSERT_EQUAL(DigitalValue(false), inputPin->GetStateAs<DigitalValue>()); // State should be from first pin
+    TEST_ASSERT_TRUE(DimmerControlValue(0, 2) == inputPin->GetStateAs<DimmerControlValue>());
+}
+
+void TemperatureInput_FollowsTheHighestKnownTemperature()
+{
+    // Arrange
+    auto outputPin1 = PinFactory::CreateOutputPin<TemperatureValue>();
+    auto outputPin2 = PinFactory::CreateOutputPin<TemperatureValue>(TemperatureValue(-5.0f));
+    auto inputPin = PinFactory::CreateInputPin<TemperatureValue>();
+    Pin::Connect(inputPin, outputPin1);
+    Pin::Connect(inputPin, outputPin2);
+
+    // Act & Assert: unknown is lower than any temperature, also below zero
+    TEST_ASSERT_TRUE(TemperatureValue(-5.0f) == inputPin->GetStateAs<TemperatureValue>());
+
+    outputPin1->SetState(TemperatureValue(-3.0f));
+    TEST_ASSERT_TRUE(TemperatureValue(-3.0f) == inputPin->GetStateAs<TemperatureValue>());
+
+    outputPin1->SetState(TemperatureValue());
+    outputPin2->SetState(TemperatureValue());
+    TEST_ASSERT_FALSE(inputPin->GetStateAs<TemperatureValue>().IsKnown());
+}
+
+void PinConnection_SwappedPins_Fails()
+{
+    // Arrange
+    auto inputPin = PinFactory::CreateInputPin<DigitalValue>();
+    auto outputPin = PinFactory::CreateOutputPin<DigitalValue>();
+
+    // Act & Assert
+    TEST_ASSERT_FALSE(Pin::Connect(outputPin, inputPin));
+    TEST_ASSERT_FALSE(inputPin->IsConnected());
+
+    Pin::Connect(inputPin, outputPin);
+    TEST_ASSERT_FALSE(Pin::Disconnect(outputPin, inputPin));
+    TEST_ASSERT_TRUE(inputPin->IsConnected());
+    TEST_ASSERT_TRUE(outputPin->IsConnected());
 }
 
 void PinConnection_IsConnectedTrue()
@@ -375,6 +423,121 @@ void SetName_KeepsItsOwnCopy()
     TEST_ASSERT_EQUAL_STRING("A name long enough to live on the heap", std::string(pin->GetName()).c_str());
 }
 
+void DigitalInput_IsOnWhileAnyOutputIsOn()
+{
+    // Arrange
+    StateObserver observer;
+    auto inputPin = PinFactory::CreateInputPin<DigitalValue>("Toggle", &observer);
+    auto outputPin1 = PinFactory::CreateOutputPin<DigitalValue>();
+    auto outputPin2 = PinFactory::CreateOutputPin<DigitalValue>();
+    TEST_ASSERT_TRUE(Pin::Connect(inputPin, outputPin1));
+    TEST_ASSERT_TRUE(Pin::Connect(inputPin, outputPin2));
+
+    // Act & Assert: overlapping presses are one press
+    outputPin1->SetState(DigitalValue(true));
+    TEST_ASSERT_TRUE(inputPin->GetStateAs<DigitalValue>());
+    outputPin2->SetState(DigitalValue(true));
+    outputPin1->SetState(DigitalValue(false));
+    TEST_ASSERT_TRUE(inputPin->GetStateAs<DigitalValue>());
+    TEST_ASSERT_EQUAL(1, observer.g_callbackCounter);
+
+    outputPin2->SetState(DigitalValue(false));
+    TEST_ASSERT_FALSE(inputPin->GetStateAs<DigitalValue>());
+    TEST_ASSERT_EQUAL(2, observer.g_callbackCounter);
+}
+
+void DigitalInput_ConnectOutputThatIsOff_StaysOn()
+{
+    // Arrange
+    auto inputPin = PinFactory::CreateInputPin<DigitalValue>("Toggle");
+    auto outputPin1 = PinFactory::CreateOutputPin<DigitalValue>(DigitalValue(true));
+    auto outputPin2 = PinFactory::CreateOutputPin<DigitalValue>();
+    Pin::Connect(inputPin, outputPin1);
+
+    // Act
+    Pin::Connect(inputPin, outputPin2);
+
+    // Assert
+    TEST_ASSERT_TRUE(inputPin->GetStateAs<DigitalValue>());
+}
+
+void DigitalInput_Disconnect_FollowsTheRemainingOutputs()
+{
+    // Arrange
+    auto inputPin = PinFactory::CreateInputPin<DigitalValue>("Toggle");
+    auto outputPin1 = PinFactory::CreateOutputPin<DigitalValue>(DigitalValue(true));
+    auto outputPin2 = PinFactory::CreateOutputPin<DigitalValue>(DigitalValue(true));
+    Pin::Connect(inputPin, outputPin1);
+    Pin::Connect(inputPin, outputPin2);
+
+    // Act & Assert
+    TEST_ASSERT_TRUE(Pin::Disconnect(inputPin, outputPin1));
+    TEST_ASSERT_FALSE(outputPin1->IsConnected());
+    TEST_ASSERT_TRUE(inputPin->IsConnected());
+    TEST_ASSERT_TRUE(inputPin->GetStateAs<DigitalValue>());
+
+    TEST_ASSERT_TRUE(Pin::Disconnect(inputPin, outputPin2));
+    TEST_ASSERT_FALSE(inputPin->IsConnected());
+    TEST_ASSERT_FALSE(inputPin->GetStateAs<DigitalValue>());
+}
+
+void DigitalInput_DestroyedOutput_FollowsTheRemainingOutputs()
+{
+    // Arrange
+    auto inputPin = PinFactory::CreateInputPin<DigitalValue>("Toggle");
+    auto outputPin1 = PinFactory::CreateOutputPin<DigitalValue>();
+    auto outputPin2 = PinFactory::CreateOutputPin<DigitalValue>(DigitalValue(true));
+    Pin::Connect(inputPin, outputPin1);
+    Pin::Connect(inputPin, outputPin2);
+
+    // Act: a module is removed while its button is pressed
+    outputPin2.reset();
+
+    // Assert
+    TEST_ASSERT_FALSE(inputPin->GetStateAs<DigitalValue>());
+    TEST_ASSERT_EQUAL(1, inputPin->GetConnectedPins().size());
+    outputPin1->SetState(DigitalValue(true));
+    TEST_ASSERT_TRUE(inputPin->GetStateAs<DigitalValue>());
+}
+
+void DigitalInput_Destroyed_DisconnectsEveryOutput()
+{
+    // Arrange
+    auto outputPin1 = PinFactory::CreateOutputPin<DigitalValue>();
+    auto outputPin2 = PinFactory::CreateOutputPin<DigitalValue>();
+    auto inputPin = PinFactory::CreateInputPin<DigitalValue>("Toggle");
+    Pin::Connect(inputPin, outputPin1);
+    Pin::Connect(inputPin, outputPin2);
+
+    // Act
+    inputPin.reset();
+
+    // Assert
+    TEST_ASSERT_FALSE(outputPin1->IsConnected());
+    TEST_ASSERT_FALSE(outputPin2->IsConnected());
+}
+
+void DigitalInput_SameOutputTwice_ConnectFails()
+{
+    // Arrange
+    auto inputPin = PinFactory::CreateInputPin<DigitalValue>("Toggle");
+    auto outputPin = PinFactory::CreateOutputPin<DigitalValue>();
+    Pin::Connect(inputPin, outputPin);
+
+    // Act & Assert
+    TEST_ASSERT_FALSE(Pin::Connect(inputPin, outputPin));
+    TEST_ASSERT_EQUAL(1, inputPin->GetConnectedPins().size());
+}
+
+void DigitalInput_OtherValueType_ConnectFails()
+{
+    auto inputPin = PinFactory::CreateInputPin<DigitalValue>("Toggle");
+    auto outputPin = PinFactory::CreateOutputPin<DimmerControlValue>();
+
+    TEST_ASSERT_FALSE(Pin::Connect(inputPin, outputPin));
+    TEST_ASSERT_FALSE(inputPin->IsConnected());
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -393,11 +556,21 @@ int main()
     RUN_TEST(PinConnection_Disconnect_InputResetsToDefaultState);
     RUN_TEST(PinConnection_ExpiredOutputPin);
     RUN_TEST(PinConnection_ExpiredInputPin);
-    RUN_TEST(PinConnection_AlreadyConnected_ConnectFails);
+    RUN_TEST(DimmerInput_FollowsTheHighestPercentage);
+    RUN_TEST(DimmerInput_SwitchedOff_KeepsTheFadeTime);
+    RUN_TEST(TemperatureInput_FollowsTheHighestKnownTemperature);
+    RUN_TEST(PinConnection_SwappedPins_Fails);
     RUN_TEST(PinConnection_IsConnectedTrue);
     RUN_TEST(PinConnection_Disconnect_IsConnectedFalse);
     RUN_TEST(PinConnection_ExpiredConnection_IsConnectedFalse);
     RUN_TEST(PinConnection_DestroyedInputPin_ReleasesItsMemory);
-    
+    RUN_TEST(DigitalInput_IsOnWhileAnyOutputIsOn);
+    RUN_TEST(DigitalInput_ConnectOutputThatIsOff_StaysOn);
+    RUN_TEST(DigitalInput_Disconnect_FollowsTheRemainingOutputs);
+    RUN_TEST(DigitalInput_DestroyedOutput_FollowsTheRemainingOutputs);
+    RUN_TEST(DigitalInput_Destroyed_DisconnectsEveryOutput);
+    RUN_TEST(DigitalInput_SameOutputTwice_ConnectFails);
+    RUN_TEST(DigitalInput_OtherValueType_ConnectFails);
+
     return UNITY_END();
 }

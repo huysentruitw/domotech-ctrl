@@ -14,6 +14,11 @@ public:
 
     constexpr bool operator==(const DimmerControlValue& other) const noexcept = default;
 
+    constexpr bool operator>(const DimmerControlValue& other) const noexcept
+    {
+        return m_percentage > other.m_percentage;
+    }
+
     constexpr uint8_t GetPercentage() const noexcept
     {
         return m_percentage;

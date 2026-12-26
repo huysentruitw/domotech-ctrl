@@ -7,6 +7,11 @@ public:
 
     constexpr bool operator==(const DigitalValue& other) const noexcept = default;
 
+    constexpr bool operator>(const DigitalValue& other) const noexcept
+    {
+        return m_value && !other.m_value;
+    }
+
     constexpr operator bool() const noexcept
     {
         return m_value;

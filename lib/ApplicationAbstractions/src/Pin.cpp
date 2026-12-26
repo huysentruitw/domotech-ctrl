@@ -10,21 +10,10 @@ Pin::Pin(const PinDirection direction, const PinState defaultState, IPinObserver
 
 Pin::~Pin()
 {
-    for (auto it = m_connectedInputPins.begin(); it != m_connectedInputPins.end(); ++it)
+    for (const auto& connectedPin : m_connectedPins)
     {
-        if (auto input = it->lock())
-        {
-            input->m_connectedOutputPin.reset(); // Clear the connection
-            input->SetState(input->m_defaultState);
-        }
-    }
-
-    if (auto output = m_connectedOutputPin.lock())
-    {
-        auto& inputs = output->m_connectedInputPins;
-        inputs.erase(
-            std::remove_if(inputs.begin(), inputs.end(), [](const std::weak_ptr<Pin>& p) { return p.expired(); }),
-            inputs.end());
+        if (const auto pin = connectedPin.lock())
+            pin->RemoveConnectedPin(nullptr); // This pin has expired already
     }
 }
 
@@ -56,7 +45,7 @@ bool Pin::SetState(const PinState& newState) noexcept
     m_state = newState;
 
     if (m_direction == PinDirection::Output)
-        NotifyConnectedInputPins(newState);
+        NotifyConnectedInputPins();
 
     if (m_observer)
         m_observer->OnPinStateChanged(*this);
@@ -70,23 +59,21 @@ bool Pin::Connect(std::weak_ptr<Pin> inputPin, std::weak_ptr<Pin> outputPin) noe
     const auto outputPinPtr = outputPin.lock();
 
     if (!inputPinPtr || !outputPinPtr)
-        return false; // Invalid pins
-
-    if (!inputPinPtr->m_connectedOutputPin.expired())
-        return false; // Input pin already connected to an output
+        return false;
 
     if (inputPinPtr->m_direction != PinDirection::Input || outputPinPtr->m_direction != PinDirection::Output)
-        return false; // Invalid pin directions
+        return false;
 
     if (inputPinPtr->m_state.index() != outputPinPtr->m_state.index())
-        return false; // State types do not match
+        return false;
 
-    // Connect the pins
-    inputPinPtr->m_connectedOutputPin = outputPin;
-    outputPinPtr->m_connectedInputPins.push_back(inputPin);
+    if (inputPinPtr->IsConnectedTo(outputPinPtr))
+        return false;
 
-    // Initialize state from output pin
-    inputPinPtr->SetState(outputPinPtr->m_state);
+    inputPinPtr->m_connectedPins.push_back(outputPin);
+    outputPinPtr->m_connectedPins.push_back(inputPin);
+
+    inputPinPtr->SetState(inputPinPtr->GetStateFromOutputs());
     return true;
 }
 
@@ -96,50 +83,35 @@ bool Pin::Disconnect(std::weak_ptr<Pin> inputPin, std::weak_ptr<Pin> outputPin) 
     const auto outputPinPtr = outputPin.lock();
 
     if (!inputPinPtr || !outputPinPtr)
-        return false; // Invalid pins
+        return false;
 
-    if (inputPinPtr->m_connectedOutputPin.lock() != outputPinPtr)
-        return false; // Not connected
+    if (inputPinPtr->m_direction != PinDirection::Input || outputPinPtr->m_direction != PinDirection::Output)
+        return false;
 
-    // Remove the connection
-    inputPinPtr->m_connectedOutputPin.reset();
-    outputPinPtr->m_connectedInputPins.erase(
-        std::remove_if(
-            outputPinPtr->m_connectedInputPins.begin(),
-            outputPinPtr->m_connectedInputPins.end(),
-            [inputPinPtr](const std::weak_ptr<Pin>& p)
-            {
-                return p.lock() == inputPinPtr;
-            }),
-        outputPinPtr->m_connectedInputPins.end());
+    if (!inputPinPtr->IsConnectedTo(outputPinPtr))
+        return false;
 
-    // Reset state on disconnected
-    inputPinPtr->SetState(inputPinPtr->m_defaultState);
+    // Input last: its observer must see both sides disconnected
+    outputPinPtr->RemoveConnectedPin(inputPinPtr);
+    inputPinPtr->RemoveConnectedPin(outputPinPtr);
     return true;
 }
 
 bool Pin::IsConnected() const noexcept
 {
-    if (!m_connectedOutputPin.expired())
-        return true;
+    return std::any_of(m_connectedPins.begin(), m_connectedPins.end(), [](const std::weak_ptr<Pin>& p) { return !p.expired(); });
+}
 
-    for (const auto& pin : m_connectedInputPins)
-    {
-        if (!pin.expired())
-            return true;
-    }
-
-    return false;
+bool Pin::IsConnectedTo(const std::shared_ptr<Pin>& other) const noexcept
+{
+    return std::any_of(m_connectedPins.begin(), m_connectedPins.end(), [&](const std::weak_ptr<Pin>& p) { return p.lock() == other; });
 }
 
 std::vector<std::weak_ptr<Pin>> Pin::GetConnectedPins() const noexcept
 {
     std::vector<std::weak_ptr<Pin>> connectedPins;
 
-    if (!m_connectedOutputPin.expired())
-        connectedPins.push_back(m_connectedOutputPin);
-
-    for (const auto& pin : m_connectedInputPins)
+    for (const auto& pin : m_connectedPins)
     {
         if (!pin.expired())
             connectedPins.push_back(pin);
@@ -148,20 +120,40 @@ std::vector<std::weak_ptr<Pin>> Pin::GetConnectedPins() const noexcept
     return connectedPins;
 }
 
-void Pin::NotifyConnectedInputPins(const PinState& newState) noexcept
+void Pin::NotifyConnectedInputPins() noexcept
 {
-    // Index based: an observer may connect or destroy pins while we notify, which would invalidate iterators into m_connectedInputPins
-    for (size_t i = 0; i < m_connectedInputPins.size();)
+    // Index based: an observer may connect or destroy pins while we notify, which would invalidate iterators into m_connectedPins
+    for (size_t i = 0; i < m_connectedPins.size();)
     {
-        if (auto input = m_connectedInputPins[i].lock())
+        if (auto input = m_connectedPins[i].lock())
         {
-            input->SetState(newState);
+            input->SetState(input->GetStateFromOutputs());
             ++i;
         }
         else
         {
-            // Remove expired input pointers
-            m_connectedInputPins.erase(m_connectedInputPins.begin() + i);
+            m_connectedPins.erase(m_connectedPins.begin() + i);
         }
     }
+}
+
+void Pin::RemoveConnectedPin(const std::shared_ptr<Pin>& pinToRemove) noexcept
+{
+    std::erase_if(m_connectedPins, [&](const std::weak_ptr<Pin>& p) { return p.expired() || p.lock() == pinToRemove; });
+
+    if (m_direction == PinDirection::Input)
+        SetState(GetStateFromOutputs());
+}
+
+PinState Pin::GetStateFromOutputs() const noexcept
+{
+    std::shared_ptr<Pin> highest;
+    for (const auto& connectedPin : m_connectedPins)
+    {
+        const auto output = connectedPin.lock();
+        if (output && (!highest || output->m_state > highest->m_state))
+            highest = output;
+    }
+
+    return highest ? highest->m_state : m_defaultState;
 }

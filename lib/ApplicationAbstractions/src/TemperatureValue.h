@@ -10,6 +10,11 @@ public:
 
     constexpr bool operator==(const TemperatureValue&) const noexcept = default;
 
+    constexpr bool operator>(const TemperatureValue& other) const noexcept
+    {
+        return m_isKnown && (!other.m_isKnown || m_value > other.m_value);
+    }
+
     constexpr bool IsKnown() const noexcept
     {
         return m_isKnown;

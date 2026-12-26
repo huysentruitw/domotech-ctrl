@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createMockController, type MockController } from '../../mock/controller.mjs';
+import { parseConnections } from '../api/model';
 import type { DeviceRequest } from '../api/transport';
 import { computeChanges, computeModuleChanges, filterNodeId, moduleNodeId } from '../domain/draft';
 
@@ -73,6 +74,7 @@ describe('apply', () => {
     state().renameFilter(passthrough.key, 'Hall');
 
     // Lamp bureau moves to button 5, Garden goes
+    state().removeMapping(filterKey('Lamp bureau'), parseConnections('I0=A3:O0')![0]);
     wire([moduleNodeId(3), 'O4'], [filterNodeId(filterKey('Lamp bureau')), 'I0']);
     state().removeFilter(filterKey('Garden'));
 
@@ -102,34 +104,41 @@ describe('apply', () => {
   });
 
   it('retries changes that depend on each other', async () => {
-    // Teleruptor input 2 moves from Garden to Lamp bureau: the device only accepts Lamp bureau's update once Garden's
-    // has freed the pin, but Lamp bureau comes first in the draft
+    // Older firmware takes one wire per input: it only accepts Lamp bureau's update once Garden's has freed the pin, but
+    // Lamp bureau comes first in the draft
+    const handle = device.controller!.handle;
+    device.controller!.handle = (method, path, ...rest) =>
+      path.endsWith('update-filter?id=1a2b3c01') && deviceFilter('Garden')!.connections.includes('O0=A5:I1')
+        ? [400, 'Pin connection failed at mapping 3']
+        : handle(method, path, ...rest);
+
     wire([filterNodeId(filterKey('Lamp bureau')), 'O1'], [moduleNodeId(5), 'I1']);
-    expect(state().draft.find((f) => f.name === 'Garden')!.connections).toHaveLength(2);
+    state().removeMapping(filterKey('Garden'), parseConnections('O0=A5:I1')![0]);
 
     await state().applyChanges();
 
     expect(state().applyErrors).toEqual({});
     expect(deviceFilter('Lamp bureau')?.connections).toContain('O1=A5:I1');
     expect(deviceFilter('Garden')?.connections).not.toContain('A5:I1');
+    expect(device.requests.filter((r) => r.endsWith('update-filter?id=1a2b3c01'))).toHaveLength(2);
   });
 
   it('keeps what failed, with the reason, and applies the rest', async () => {
-    // Someone else grabs teleruptor input 8 behind our back
-    device.controller!.handle('POST', '/configuration/filter', '[Filter]\nName=Intruder\nType=DigitalPassthrough\nConnections=I0=A3:O7,O0=A5:I5\n');
+    // Someone else forgets a module behind our back
+    device.controller!.handle('POST', '/configuration/forget-module?address=54');
 
     state().addFilter('DigitalPassthrough', { x: 0, y: 0 });
     const doomed = state().draft.at(-1)!;
-    wire([moduleNodeId(3), 'O6'], [filterNodeId(doomed.key), 'I0']);
+    wire([moduleNodeId(54), 'O0'], [filterNodeId(doomed.key), 'I0']);
     wire([filterNodeId(doomed.key), 'O0'], [moduleNodeId(5), 'I5']);
     state().renameFilter(filterKey('Garden'), 'Tuin');
 
     await state().applyChanges();
 
     expect(deviceFilter('Tuin')).toBeDefined();
-    expect(state().applyErrors[doomed.key]).toBe('Pin connection failed at mapping 1');
-    // The refused filter is still in the draft, still pending; the intruder shows up as a removal
-    expect(pendingChanges().map((c) => c.kind).sort()).toEqual(['create', 'remove']);
+    expect(state().applyErrors[doomed.key]).toBe('Unknown remote module at mapping 0');
+    // The refused filter is still in the draft, still pending
+    expect(pendingChanges().map((c) => c.kind)).toEqual(['create']);
   });
 
   it('refuses to apply an invalid draft', async () => {
@@ -268,6 +277,17 @@ describe('editing', () => {
     state().changeFilterType(filterKey('Lamp bureau'), 'Switch');
     expect(state().draft.find((f) => f.name === 'Lamp bureau')).toMatchObject({ type: 'Switch' });
     expect(state().draft.find((f) => f.name === 'Lamp bureau')!.connections).toHaveLength(3);
+  });
+
+  it('wires several buttons to one light', async () => {
+    const light = filterNodeId(filterKey('Lamp bureau'));
+    wire([moduleNodeId(3), 'O5'], [light, 'I0']);
+    wire([moduleNodeId(11), 'O3'], [light, 'I0']);
+    await state().applyChanges();
+
+    expect(state().applyErrors).toEqual({});
+    expect(pendingChanges()).toEqual([]);
+    expect(deviceFilter('Lamp bureau')!.connections).toBe('I0=A3:O0,O0=A5:I0,I1=A5:O0,I0=A3:O5,I0=A11:O3');
   });
 
   it('deleting a filter node removes the filter', () => {

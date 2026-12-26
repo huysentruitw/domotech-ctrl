@@ -68,10 +68,12 @@ private:
 
     std::string m_name; // Owned: module pin names are given by the user, not literals
 
-    std::weak_ptr<Pin> m_connectedOutputPin;
-    std::vector<std::weak_ptr<Pin>> m_connectedInputPins;
+    std::vector<std::weak_ptr<Pin>> m_connectedPins;
 
-    void NotifyConnectedInputPins(const PinState& newState) noexcept;
+    void NotifyConnectedInputPins() noexcept;
+    void RemoveConnectedPin(const std::shared_ptr<Pin>& pinToRemove) noexcept;
+    bool IsConnectedTo(const std::shared_ptr<Pin>& other) const noexcept;
+    PinState GetStateFromOutputs() const noexcept;
 };
 
 template<typename TContainer>

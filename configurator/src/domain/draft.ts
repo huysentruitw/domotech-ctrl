@@ -6,7 +6,6 @@ import {
   parsePinKey,
   pinKey,
   sameMapping,
-  samePin,
   type FilterConfig,
   type FilterDefinition,
   type FilterTypeDef,
@@ -114,39 +113,15 @@ export function describeValueType(valueType: string): string {
   }
 }
 
-export type ConnectResult = { ok: true; draft: DraftFilter[]; replaced: number } | { ok: false; reason: string };
+export type ConnectResult = { ok: true; draft: DraftFilter[] } | { ok: false; reason: string };
 
-/** An input takes one wire, so whatever was plugged into it is unplugged first */
 export function connect(draft: DraftFilter[], filterKey: string, mapping: Mapping): ConnectResult {
   const filter = draft.find((f) => f.key === filterKey);
   if (!filter) return { ok: false, reason: 'Unknown filter' };
-  if (filter.connections.some((m) => sameMapping(m, mapping))) return { ok: true, draft, replaced: 0 };
+  if (filter.connections.some((m) => sameMapping(m, mapping))) return { ok: true, draft };
+  if (filter.connections.length >= MAX_MAPPINGS_PER_FILTER) return { ok: false, reason: `A filter holds at most ${MAX_MAPPINGS_PER_FILTER} connections` };
 
-  const occupiesSameInput = (m: Mapping): boolean =>
-    mapping.local.direction === 'I'
-      ? m.local.direction === 'I' && samePin(m.local, mapping.local)
-      : m.address === mapping.address && samePin(m.remote, mapping.remote);
-
-  let replaced = 0;
-  const next = draft.map((f) => {
-    const relevant = mapping.local.direction === 'I' ? f.key === filterKey : true;
-    if (!relevant) return f;
-
-    const kept = f.connections.filter((m) => !occupiesSameInput(m));
-    replaced += f.connections.length - kept.length;
-    return kept.length === f.connections.length ? f : { ...f, connections: kept };
-  });
-
-  const updated = next.find((f) => f.key === filterKey)!;
-  if (updated.connections.length >= MAX_MAPPINGS_PER_FILTER) {
-    return { ok: false, reason: `A filter holds at most ${MAX_MAPPINGS_PER_FILTER} connections` };
-  }
-
-  return {
-    ok: true,
-    replaced,
-    draft: next.map((f) => (f.key === filterKey ? { ...f, connections: [...f.connections, mapping] } : f)),
-  };
+  return { ok: true, draft: draft.map((f) => (f.key === filterKey ? { ...f, connections: [...f.connections, mapping] } : f)) };
 }
 
 export function disconnect(draft: DraftFilter[], filterKey: string, mapping: Mapping): DraftFilter[] {

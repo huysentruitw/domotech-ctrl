@@ -406,7 +406,6 @@ export const useStore = create<Store>()((set, get) => {
         return;
       }
 
-      if (result.replaced > 0) get().toast('info', 'An input takes one wire: the previous wire was unplugged');
       setDraft(result.draft);
     },
 

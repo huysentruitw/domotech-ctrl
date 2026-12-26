@@ -32,7 +32,7 @@ public:
     const MqttStatus& GetMqttStatus() const noexcept { return m_mqttStatus; }
 
 private:
-    MqttStatus m_mqttStatus; // Before m_mqttClient, which writes to it until destroyed, and the reporters
+    MqttStatus m_mqttStatus;
     std::shared_ptr<Processor> m_processor;
     std::shared_ptr<EventBus> m_eventBus;
     std::shared_ptr<MqttClient> m_mqttClient;

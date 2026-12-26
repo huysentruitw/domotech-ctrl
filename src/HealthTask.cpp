@@ -17,7 +17,6 @@
 namespace
 {
     constexpr uint32_t SecondsBetweenReports = 5;
-    constexpr uint32_t ReportsPerMinute = 60 / SecondsBetweenReports;
 
     struct Context
     {
@@ -44,16 +43,12 @@ namespace
         ControllerHealth health = {};
         health.LastRestart = DescribeLastRestart();
 
-        for (uint32_t reportCount = 0;; reportCount++)
+        while (true)
         {
-            // The signal always varies a little, so reading it for every report would publish every report
-            const bool isWifiSignalDue = reportCount % ReportsPerMinute == 0;
-            if (isWifiSignalDue)
-                health.WifiRssi = context->wifi.TryGetRssi();
-
             if (!health.StartedAt)
                 health.StartedAt = TryGetStartTime(context->systemClock);
 
+            health.WifiRssi = context->wifi.TryGetRssi();
             health.ModulesNotAnswering = context->manager.DescribeModulesNotAnswering();
             context->homeAssistantBridge.ReportHealth(health);
             context->homeAssistantBridge.ReportFilterAvailability(context->manager.GetFilterAvailability());

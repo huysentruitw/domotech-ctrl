@@ -301,8 +301,8 @@ void DescribeModules_WritesTheDescriptorOfEveryModule()
 
     // Assert
     TEST_ASSERT_TRUE(completed);
-    TEST_ASSERT_TRUE(description.rfind("[Module]\nId=A3\nType=PushButton\nAddress=3\nOutput.0=,DigitalValue\n", 0) == 0);
-    TEST_ASSERT_TRUE(description.find("Output.7=,DigitalValue\n\n[Module]\nId=A5\nType=Teleruptor\nAddress=5\nInput.0=,DigitalValue\n") != std::string::npos);
+    TEST_ASSERT_TRUE(description.rfind("[Module]\nId=A3\nType=PushButton\nAddress=3\nName=\nOutput.0=,DigitalValue\n", 0) == 0);
+    TEST_ASSERT_TRUE(description.find("Output.7=,DigitalValue\n\n[Module]\nId=A5\nType=Teleruptor\nAddress=5\nName=\nInput.0=,DigitalValue\n") != std::string::npos);
     TEST_ASSERT_TRUE(description.find("Output.7=,DigitalValue\n", description.find("Id=A5")) != std::string::npos);
     TEST_ASSERT_TRUE(description.find("Output.8=") == std::string::npos);
 }
@@ -350,17 +350,17 @@ std::string DescribeAllModules(Manager& target)
     return description;
 }
 
-void UpdateModulePinNames_ShowsInTheDescriptorAndSurvivesARestart()
+void UpdateModule_ShowsInTheDescriptorAndSurvivesARestart()
 {
     // Act
-    const auto status = manager->UpdateModulePinNames(5, {
+    const auto status = manager->UpdateModule(5, std::nullopt, {
         { .Direction = PinDirection::Input, .Index = 0, .Name = "Lamp bureau" },
         { .Direction = PinDirection::Output, .Index = 0, .Name = "Lamp bureau state" },
     });
 
     // Assert
     TEST_ASSERT_EQUAL(UpdateModuleStatus::NoError, status);
-    TEST_ASSERT_TRUE(DescribeAllModules(*manager).find("Address=5\nInput.0=Lamp bureau,DigitalValue\n") != std::string::npos);
+    TEST_ASSERT_TRUE(DescribeAllModules(*manager).find("Address=5\nName=\nInput.0=Lamp bureau,DigitalValue\n") != std::string::npos);
     TEST_ASSERT_TRUE(ReadFile("Modules.ini").find("InitialData=0008\nInput.0=Lamp bureau\nOutput.0=Lamp bureau state\n") != std::string::npos);
 
     Manager restarted(*storage, *bridge);
@@ -368,9 +368,23 @@ void UpdateModulePinNames_ShowsInTheDescriptorAndSurvivesARestart()
     TEST_ASSERT_TRUE(DescribeAllModules(restarted).find("Output.0=Lamp bureau state,DigitalValue\n") != std::string::npos);
 }
 
-void UpdateModulePinNames_UnknownModule_Fails()
+void UpdateModule_ModuleName_ShowsInTheDescriptorAndSurvivesARestart()
 {
-    TEST_ASSERT_EQUAL(UpdateModuleStatus::UnknownModule, manager->UpdateModulePinNames(99, {}));
+    // Act
+    const auto status = manager->UpdateModule(5, "Fuse box", {});
+
+    // Assert
+    TEST_ASSERT_EQUAL(UpdateModuleStatus::NoError, status);
+    TEST_ASSERT_TRUE(Contains(DescribeAllModules(*manager), "Id=A5\nType=Teleruptor\nAddress=5\nName=Fuse box\nInput.0="));
+
+    Manager restarted(*storage, *bridge);
+    restarted.Start();
+    TEST_ASSERT_TRUE(Contains(DescribeAllModules(restarted), "Address=5\nName=Fuse box\n"));
+}
+
+void UpdateModule_UnknownModule_Fails()
+{
+    TEST_ASSERT_EQUAL(UpdateModuleStatus::UnknownModule, manager->UpdateModule(99, std::nullopt, {}));
 }
 
 constexpr char HeatingConnections[] = "I0=A5:O2,O0=A5:I2";
@@ -614,8 +628,9 @@ int main(int argc, char** argv)
     RUN_TEST(Start_InvalidSettingsInTheFile_FallsBackToTheDefaults);
     RUN_TEST(SettingThatNoLongerExists_IsDroppedWithTheNextUpdate);
 
-    RUN_TEST(UpdateModulePinNames_ShowsInTheDescriptorAndSurvivesARestart);
-    RUN_TEST(UpdateModulePinNames_UnknownModule_Fails);
+    RUN_TEST(UpdateModule_ShowsInTheDescriptorAndSurvivesARestart);
+    RUN_TEST(UpdateModule_ModuleName_ShowsInTheDescriptorAndSurvivesARestart);
+    RUN_TEST(UpdateModule_UnknownModule_Fails);
 
     RUN_TEST(UpdateFilter_SameConnections_TakesOverItsOwnPins);
     RUN_TEST(UpdateFilter_NewConnections_RewritesFileAndFreesOldPins);

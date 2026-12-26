@@ -10,10 +10,11 @@ authenticationType: null
 body:
   text: |
     [Module]
+    Name=Fuse box
     Input.0=Living
     Input.1=Kitchen
 bodyType: other
-description: Names pins of a module. Pins that are not listed keep their name; an empty value clears one. All or nothing.
+description: Names a module and its pins. What is not listed keeps its name; an empty value clears one. All or nothing.
 headers:
 - enabled: true
   name: Content-Type

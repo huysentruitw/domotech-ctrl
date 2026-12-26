@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 struct ProcessResponse
 {
@@ -27,6 +28,10 @@ public:
 
     uint8_t GetAddress() const noexcept;
     ModuleType GetType() const noexcept;
+
+    // Given by the user; empty when the module has no name
+    std::string_view GetName() const noexcept;
+    void SetName(std::string_view name) noexcept;
 
     // False once so many polls in a row failed that the module is polled at the lowest rate
     bool IsAnswering() const noexcept;
@@ -50,6 +55,7 @@ private:
     const Bus& m_bus;
     const uint8_t m_address;
     const ModuleType m_type;
+    std::string m_name;
 
     static constexpr uint8_t LowestPriority = 128; // Polled once every this many ticks
     const uint8_t m_defaultPriority;

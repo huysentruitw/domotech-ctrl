@@ -184,7 +184,7 @@ describe('pin names', () => {
     expect(state().applyErrors).toEqual({});
     expect(dimmerPin(0).name).toBe('');
     expect(dimmerPin(1).name).toBe('Kitchen');
-    expect(state().pinNames).toEqual({});
+    expect(state().names).toEqual({});
     expect(device.requests).toContain('POST /configuration/update-module?address=4');
     // Pin names go before the filter changes
     expect(device.controller!.handle('GET', '/files/Modules.ini')[1]).toContain('Input.1=Kitchen');
@@ -192,19 +192,19 @@ describe('pin names', () => {
 
   it('refuses names the controller cannot store', () => {
     expect(state().renameModulePin(4, I(1), 'Kitchen, left')).toBe(false);
-    expect(state().pinNames).toEqual({});
+    expect(state().names).toEqual({});
   });
 
   it('forgets a rename that is set back', () => {
     state().renameModulePin(4, I(0), 'Dining');
     state().renameModulePin(4, I(0), 'Living');
-    expect(state().pinNames).toEqual({});
+    expect(state().names).toEqual({});
   });
 
   it('discards renames with the other changes', async () => {
     state().renameModulePin(4, I(1), 'Kitchen');
     await state().discardChanges();
-    expect(state().pinNames).toEqual({});
+    expect(state().names).toEqual({});
   });
 
   it('keeps a rename the controller refused, with the reason', async () => {
@@ -217,9 +217,41 @@ describe('pin names', () => {
     state().renameModulePin(4, I(1), 'Kitchen');
     await state().applyChanges();
 
-    expect(state().pinNames).toEqual({ '4:I1': 'Kitchen' });
+    expect(state().names).toEqual({ '4:I1': 'Kitchen' });
     expect(state().applyErrors['module:4']).toBe('Failed to update the modules file');
     device.controller = controller;
+  });
+});
+
+describe('module names', () => {
+  const module = (address: number) => state().modules.find((m) => m.address === address)!;
+
+  it('names and unnames modules on Apply, together with their pins', async () => {
+    state().renameModule(4, ''); // Was "Fuse box"
+    state().renameModule(3, 'Hall buttons');
+    state().renameModulePin(3, { direction: 'O', index: 5 }, 'Garage');
+    expect(module(3).name).toBe(''); // Nothing sent yet
+
+    await state().applyChanges();
+
+    expect(state().applyErrors).toEqual({});
+    expect(state().names).toEqual({});
+    expect(module(4).name).toBe('');
+    expect(module(3).name).toBe('Hall buttons');
+    expect(module(3).outputs[5].name).toBe('Garage');
+    expect(device.requests.filter((r) => r === 'POST /configuration/update-module?address=3')).toHaveLength(1);
+  });
+
+  it('keeps the module name when only a pin is named', async () => {
+    state().renameModulePin(4, { direction: 'I', index: 1 }, 'Kitchen');
+    await state().applyChanges();
+    expect(module(4).name).toBe('Fuse box');
+  });
+
+  it('refuses names the controller cannot store', () => {
+    expect(state().renameModule(3, 'Hall, left')).toBe(false);
+    expect(state().names).toEqual({});
+    expect(device.controller!.handle('POST', '/configuration/update-module?address=3', '[Module]\nName=Hall, left\n')[0]).toBe(400);
   });
 });
 
@@ -309,7 +341,7 @@ describe('settings that no longer exist', () => {
 
 describe('backup', () => {
   const describeChanges = () => [
-    ...computeModuleChanges(state().modules, state().pinNames).map((c) => `name pins of A${c.address}`),
+    ...computeModuleChanges(state().modules, state().names).map((c) => `name pins of A${c.address}`),
     ...pendingChanges().map((c) => `${c.kind} ${c.kind === 'remove' ? c.original.name : c.filter.name}`),
   ];
   const configuration = (controller: MockController) =>

@@ -37,7 +37,7 @@ public:
     DetectModulesResult DetectModules() noexcept;
     bool DescribeModules(ChunkSinkFn sendChunk) noexcept;
     std::string DescribeModulesNotAnswering() noexcept;
-    UpdateModuleStatus UpdateModulePinNames(uint8_t address, const std::vector<PinNameUpdate>& updates) noexcept;
+    UpdateModuleStatus UpdateModule(uint8_t address, std::optional<std::string_view> name, const std::vector<PinNameUpdate>& pinNames) noexcept;
     bool ForgetModule(uint8_t address) noexcept;
     void ForgetEverything() noexcept;
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { parseConnections, type FilterConfig, type FilterTypeDef, type Mapping, type ModuleInfo, type PinDef } from '../api/model';
 import {
-  applyPinNames,
+  applyNames,
   changeType,
   computeChanges,
   computeModuleChanges,
@@ -11,8 +11,9 @@ import {
   edgeId,
   isMappingApplied,
   parseEdgeId,
-  prunePinNames,
+  pruneNames,
   resolveConnection,
+  setModuleName,
   setPinName,
   settingValue,
   suggestName,
@@ -289,11 +290,11 @@ describe('pin names', () => {
   });
 
   it('applies the draft to the modules', () => {
-    const modules = applyPinNames(named, { '4:I0': 'Living', '4:I1': '' });
+    const modules = applyNames(named, { '4:I0': 'Living', '4:I1': '' });
     const dimmer = modules.find((m) => m.address === 4)!;
     expect(dimmer.inputs[0].name).toBe('Living');
     expect(dimmer.inputs[1].name).toBe('');
-    expect(applyPinNames(named, {})).toBe(named);
+    expect(applyNames(named, {})).toBe(named);
   });
 
   it('lists the renames per module', () => {
@@ -313,7 +314,42 @@ describe('pin names', () => {
   });
 
   it('prunes names the controller now has and pins that are gone', () => {
-    expect(prunePinNames({ '4:I1': 'Kitchen', '4:I0': 'Living', '9:I0': 'Gone', '4:I99': 'Nope' }, named)).toEqual({ '4:I0': 'Living' });
+    expect(pruneNames({ '4:I1': 'Kitchen', '4:I0': 'Living', '9:I0': 'Gone', '4:I99': 'Nope' }, named)).toEqual({ '4:I0': 'Living' });
+  });
+});
+
+describe('module names', () => {
+  const [buttons, dimmer, teleruptor] = MODULES;
+  const named: ModuleInfo[] = [{ ...buttons, name: 'Hall buttons' }, { ...dimmer, name: '' }, teleruptor]; // The last one as older firmware describes it
+
+  it('keeps only names that differ from the controller', () => {
+    let names = setModuleName({}, named, 4, 'Fuse box');
+    names = setModuleName(names, named, 3, 'Hall buttons'); // Unchanged
+    expect(names).toEqual({ '4': 'Fuse box' });
+    expect(setModuleName(names, named, 4, '')).toEqual({});
+  });
+
+  it('applies the draft to the modules, without touching their pins', () => {
+    const modules = applyNames(named, { '3': '', '4': 'Fuse box' });
+    expect(modules.map((m) => m.name)).toEqual(['', 'Fuse box', undefined]);
+    expect(modules[1].inputs).toEqual(dimmer.inputs);
+  });
+
+  it('puts the name and the pins of a module in one change', () => {
+    expect(computeModuleChanges(named, { '3': '', '4': 'Fuse box', '4:I0': 'Living' })).toEqual([
+      { kind: 'module', address: 3, moduleType: 'PushButton', rename: { from: 'Hall buttons', to: '' }, renames: [] },
+      {
+        kind: 'module',
+        address: 4,
+        moduleType: 'Dimmer',
+        rename: { from: '', to: 'Fuse box' },
+        renames: [{ pin: { direction: 'I', index: 0 }, from: '', to: 'Living' }],
+      },
+    ]);
+  });
+
+  it('prunes names the controller now has or cannot store, and modules that are gone', () => {
+    expect(pruneNames({ '3': 'Hall buttons', '4': 'Fuse box', '5': 'Too old', '9': 'Gone' }, named)).toEqual({ '4': 'Fuse box' });
   });
 });
 

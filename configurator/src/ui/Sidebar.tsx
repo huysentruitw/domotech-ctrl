@@ -5,7 +5,8 @@ import { moduleNodeId } from '../domain/draft';
 import { useStore } from '../state/store';
 import { FILTER_DRAG_TYPE } from './Canvas';
 import { describeValueType } from '../domain/draft';
-import { filterTypeHint, filterTypeLabel, moduleTypeLabel, valueTypeClass } from './labels';
+import { useModules } from './hooks';
+import { filterTypeHint, filterTypeLabel, moduleLabel, moduleTypeLabel, valueTypeClass } from './labels';
 import { filterIcon, moduleIcon } from './nodes';
 
 function FilterPalette() {
@@ -55,7 +56,7 @@ function FilterPalette() {
 }
 
 function ModuleList() {
-  const modules = useStore((s) => s.modules);
+  const modules = useModules();
   const draft = useStore((s) => s.draft);
   const busy = useStore((s) => s.busy);
   const detectModules = useStore((s) => s.detectModules);
@@ -77,10 +78,12 @@ function ModuleList() {
           const wired = draft.filter((f) => f.connections.some((m) => m.address === module.address)).length;
           return (
             <li key={module.address}>
-              <button className="module-item" onClick={() => select(moduleNodeId(module.address))}>
+              <button className="module-item" onClick={() => select(moduleNodeId(module.address))} title={module.name ? `${module.name} (${moduleTypeLabel(module.type)})` : undefined}>
                 <span className="node-icon"><Icon size={14} /></span>
-                <span className="module-name">{moduleTypeLabel(module.type)}</span>
-                <span className="module-meta">{wired > 0 ? `${wired} filter${wired === 1 ? '' : 's'}` : 'unused'}</span>
+                <span className="module-text">
+                  <span className="module-name">{moduleLabel(module)}</span>
+                  <span className="module-meta">{wired > 0 ? `${wired} filter${wired === 1 ? '' : 's'}` : 'unused'}</span>
+                </span>
                 <span className="address-badge">A{module.address}</span>
               </button>
             </li>

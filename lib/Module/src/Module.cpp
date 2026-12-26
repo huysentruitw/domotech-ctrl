@@ -77,6 +77,16 @@ ModuleType Module::GetType() const noexcept
     return m_type;
 }
 
+std::string_view Module::GetName() const noexcept
+{
+    return m_name;
+}
+
+void Module::SetName(std::string_view name) noexcept
+{
+    m_name = name;
+}
+
 bool Module::IsAnswering() const noexcept
 {
     return m_priority < LowestPriority;
@@ -88,6 +98,7 @@ void Module::WriteDescriptor(IniWriter& iniWriter) const noexcept
     iniWriter.WriteKeyValue("Id", GetId());
     iniWriter.WriteKeyValue("Type", GetModuleTypeName(GetType()));
     iniWriter.WriteKeyValue("Address", std::to_string(GetAddress()));
+    iniWriter.WriteKeyValue("Name", GetName()); // Also when empty: it tells the configurator that modules can be named
 
     char key[16];
     char value[64];

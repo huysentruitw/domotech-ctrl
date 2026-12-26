@@ -6,8 +6,8 @@ import { findPin, parseNodeId, validateName, type DraftFilter } from '../domain/
 import { orderModulePins } from '../domain/layout';
 import { useStore } from '../state/store';
 import { useFilterStatus, useModule, useProblems } from './hooks';
-import { PinNameField } from './PinName';
-import { filterTypeHint, filterTypeLabel, formatDuration, modulePinLabel, moduleTypeLabel, settingHint, settingLabel, unitLabel, valueTypeClass } from './labels';
+import { filterTypeHint, filterTypeLabel, formatDuration, moduleLabel, modulePinLabel, settingHint, settingLabel, unitLabel, valueTypeClass } from './labels';
+import { ModuleNameField, PinNameField } from './ModuleNames';
 import { filterIcon, moduleIcon } from './nodes';
 
 function NameField({ filter }: { filter: DraftFilter }) {
@@ -48,7 +48,7 @@ function MappingRow({ filter, mapping }: { filter: DraftFilter; mapping: Mapping
   const localPin = findPin(filterType, mapping.local);
   const remotePin = findPin(module, mapping.remote);
   const local = localPin?.name || pinKey(mapping.local);
-  const remote = module && remotePin ? `${modulePinLabel(module.type, remotePin)} · A${mapping.address}` : `A${mapping.address}:${pinKey(mapping.remote)}`;
+  const remote = module && remotePin ? `${modulePinLabel(module.type, remotePin)} · ${module.name || `A${mapping.address}`}` : `A${mapping.address}:${pinKey(mapping.remote)}`;
   const incoming = mapping.local.direction === 'I';
 
   return (
@@ -193,7 +193,7 @@ function ModuleInspector({ address }: { address: number }) {
       <div className="inspector-heading module">
         <span className="node-icon"><Icon size={16} /></span>
         <div>
-          <div className="inspector-title">{moduleTypeLabel(module.type)}</div>
+          <div className="inspector-title">{moduleLabel(module)}</div>
           <div className="inspector-subtitle">{module.type} at bus address {module.address}</div>
         </div>
       </div>
@@ -203,6 +203,8 @@ function ModuleInspector({ address }: { address: number }) {
           <li><b>Controller:</b> {applyError}</li>
         </ul>
       )}
+
+      <ModuleNameField key={address} module={module} />
 
       <div className="field">
         <span className="field-label">Pin names <span className="count">{module.inputs.length + module.outputs.length}</span></span>
@@ -258,7 +260,7 @@ export function Inspector() {
             <li><b>Drag</b> a filter from the left onto the canvas.</li>
             <li><b>Wire</b> by dragging from a pin to a pin; colors must match.</li>
             <li><b>Select</b> a wire or filter and press <kbd>Delete</kbd> to remove it.</li>
-            <li><b>Double-click</b> a module pin to give it a name.</li>
+            <li><b>Double-click</b> the title of a module or one of its pins to name it.</li>
             <li>Nothing reaches the controller until you <b>Apply</b> (<kbd>Ctrl</kbd>+<kbd>S</kbd>).</li>
           </ul>
         </div>

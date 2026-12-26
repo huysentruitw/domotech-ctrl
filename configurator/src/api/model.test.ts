@@ -11,9 +11,9 @@ import {
   parseDeviceInfo,
   parseFiltersFile,
   parseKnownFilters,
+  moduleNamesToIni,
   parseModuleDescriptors,
   parseSettings,
-  pinNamesToIni,
   validatePassword,
 } from './model';
 
@@ -140,18 +140,27 @@ describe('modules', () => {
   });
 });
 
-describe('module pin names', () => {
+describe('module and pin names', () => {
   it('reads names from the descriptor', () => {
     const [dimmer] = parseModuleDescriptors('[Module]\nId=A4\nType=Dimmer\nAddress=4\nInput.0=Living,DimmerControlValue\nInput.1=,DimmerControlValue\n');
     expect(dimmer.inputs.map((p) => p.name)).toEqual(['Living', '']);
   });
 
+  it('tells an unnamed module from firmware that cannot name modules', () => {
+    const modules = parseModuleDescriptors(
+      '[Module]\nId=A4\nType=Dimmer\nAddress=4\nName=Fuse box\n\n[Module]\nId=A5\nType=Dimmer\nAddress=5\nName=\n\n[Module]\nId=A6\nType=Dimmer\nAddress=6\n',
+    );
+    expect(modules.map((m) => m.name)).toEqual(['Fuse box', '', undefined]);
+  });
+
   it('writes the update-module body, with an empty value to clear', () => {
-    const body = writeIni([pinNamesToIni([
-      { pin: { direction: 'I', index: 0 }, name: 'Living' },
-      { pin: { direction: 'O', index: 3 }, name: '' },
-    ])]);
-    expect(body).toBe('[Module]\nInput.0=Living\nOutput.3=\n');
+    const pins = [
+      { pin: { direction: 'I' as const, index: 0 }, name: 'Living' },
+      { pin: { direction: 'O' as const, index: 3 }, name: '' },
+    ];
+    expect(writeIni([moduleNamesToIni({ pins })])).toBe('[Module]\nInput.0=Living\nOutput.3=\n');
+    expect(writeIni([moduleNamesToIni({ name: 'Fuse box', pins })])).toBe('[Module]\nName=Fuse box\nInput.0=Living\nOutput.3=\n');
+    expect(writeIni([moduleNamesToIni({ name: '', pins: [] })])).toBe('[Module]\nName=\n');
   });
 });
 

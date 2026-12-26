@@ -36,7 +36,7 @@ npm run dev          # then open http://127.0.0.1:5173/?host=127.0.0.1:8099
 
 CI runs the native tests, the same tests under address and undefined behavior sanitizers (`native-sanitizers`, Linux/macOS
 only), the firmware build, and the configurator's tests and build (type check included). It does not build the Tauri
-desktop app.
+desktop app. Path filters skip the workflows that a change cannot affect.
 
 Native tests do not compile `src/` or anything inside `#ifndef NATIVE_BUILD`. After touching either, also run
 `pio run -e esp32s3`.

@@ -3,8 +3,14 @@ name: Configurator build
 on:
   push:
     branches: [ main ]
+    paths:
+      - 'configurator/**'
+      - '.github/workflows/configurator-build.yml'
   pull_request:
     branches: [ main ]
+    paths:
+      - 'configurator/**'
+      - '.github/workflows/configurator-build.yml'
 
 jobs:
   build-configurator:

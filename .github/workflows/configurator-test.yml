@@ -3,8 +3,14 @@ name: Configurator tests
 on:
   push:
     branches: [ main ]
+    paths:
+      - 'configurator/**'
+      - '.github/workflows/configurator-test.yml'
   pull_request:
     branches: [ main ]
+    paths:
+      - 'configurator/**'
+      - '.github/workflows/configurator-test.yml'
 
 jobs:
   test-configurator:

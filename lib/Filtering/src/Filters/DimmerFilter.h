@@ -57,8 +57,7 @@ private:
     uint8_t m_pressDurationInHundredMs = 0;
     DimmingDirection m_dimmingDirection = DimmingDirection::Down;
     uint32_t m_onTimeLeftIn100Ms = 0; // 0 when the timer is not running
-    bool m_restorePending = true; // Until the module is told the state after a start
-    State m_stateToRestore;
+    bool m_resumeOnTimer = false;
     State m_savedState;
     State m_previousState;
     uint8_t m_unchangedForIn100Ms = 0;
@@ -70,7 +69,7 @@ private:
     void OnPulseOnOnInput() noexcept;
     void SwitchOnWithTimer() noexcept;
     void CountDownOnTimer() noexcept;
-    void RestoreState() noexcept;
+    void ResumeOnTimer() noexcept;
     void LoadState() noexcept;
     void SaveStateWhenSettled() noexcept;
     void HandleLongPress() noexcept;

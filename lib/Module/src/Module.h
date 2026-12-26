@@ -42,7 +42,8 @@ protected:
     ScanResponse Exchange(const uint16_t data, const bool forceDataExchange) const noexcept;
 
     // Sends the state of an input pin to the module. When the module does not confirm it, Tick sends it again after
-    // the next successful poll, with the state the pin has by then.
+    // the next successful poll, with the state the pin has by then. Switching on waits while an output still has to be
+    // switched off: the two can be the directions of one motor.
     void UpdateOutput(const Pin& pin) noexcept;
 
     // Returns whether the module confirmed the command; for modules with outputs to override
@@ -61,5 +62,13 @@ private:
     const uint8_t m_defaultPriority;
     uint8_t m_priority;
 
-    void ResendUnconfirmedOutputs() noexcept;
+    uint16_t m_unconfirmedOutputs = 0; // One bit per input pin; no module has more than 16
+
+    // The outputs keep their state while the controller restarts, so after a start they are all sent once. That waits for
+    // the second answer: by then every module was polled, so an output that must stay on is not switched off in between
+    bool m_hasAnswered = false;
+
+    void SendUnconfirmedOutputs() noexcept;
+    void MarkConnectedOutputsUnconfirmed() noexcept;
+    bool IsWaitingForOff() const noexcept;
 };

@@ -1,9 +1,8 @@
 #include "Pin.h"
 
-Pin::Pin(const PinDirection direction, const PinState defaultState, IPinObserver* observer) noexcept
+Pin::Pin(const PinDirection direction, const PinState initialState, IPinObserver* observer) noexcept
     : m_direction(direction)
-    , m_defaultState(defaultState)
-    , m_state(defaultState)
+    , m_state(initialState)
     , m_observer(observer)
 {
 }
@@ -51,24 +50,6 @@ bool Pin::SetState(const PinState& newState) noexcept
         m_observer->OnPinStateChanged(*this);
 
     return true;
-}
-
-void Pin::Resend() noexcept
-{
-    if (m_direction == PinDirection::Output)
-        NotifyConnectedInputPins(true);
-}
-
-bool Pin::IsConfirmed() const noexcept
-{
-    if (m_direction == PinDirection::Input)
-        return m_confirmed;
-
-    return std::all_of(m_connectedPins.begin(), m_connectedPins.end(), [](const std::weak_ptr<Pin>& p)
-    {
-        const auto input = p.lock();
-        return !input || input->m_confirmed;
-    });
 }
 
 bool Pin::Connect(std::weak_ptr<Pin> inputPin, std::weak_ptr<Pin> outputPin) noexcept
@@ -138,17 +119,14 @@ std::vector<std::weak_ptr<Pin>> Pin::GetConnectedPins() const noexcept
     return connectedPins;
 }
 
-void Pin::NotifyConnectedInputPins(bool alsoWhenUnchanged) noexcept
+void Pin::NotifyConnectedInputPins() noexcept
 {
     // Index based: an observer may connect or destroy pins while we notify, which would invalidate iterators into m_connectedPins
     for (size_t i = 0; i < m_connectedPins.size();)
     {
         if (auto input = m_connectedPins[i].lock())
         {
-            const bool changed = input->SetState(input->GetStateFromOutputs());
-            if (!changed && alsoWhenUnchanged && input->m_observer)
-                input->m_observer->OnPinStateChanged(*input);
-
+            input->SetState(input->GetStateFromOutputs());
             ++i;
         }
         else
@@ -176,5 +154,9 @@ PinState Pin::GetStateFromOutputs() const noexcept
             highest = output;
     }
 
-    return highest ? highest->m_state : m_defaultState;
+    if (highest)
+        return highest->m_state;
+
+    // Not connected: the default of the value type
+    return std::visit([]<typename TState>(const TState&) { return PinState(TState{}); }, m_state);
 }

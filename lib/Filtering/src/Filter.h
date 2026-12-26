@@ -26,7 +26,7 @@ public:
 
     virtual void Every100Ms() noexcept { }
 
-    // Called after loading, before the first Every100Ms, when the power was off: what was on must then not come back on
+    // Called when the filter is loaded after a power cut, before its pins are connected: what was on must not come back on
     virtual void OnPowerLost() noexcept { }
 
     std::span<const SettingDescriptor> GetSettingDescriptors() const noexcept;
@@ -38,16 +38,9 @@ protected:
     void DefineSettings(std::span<const SettingDescriptor> descriptors) noexcept;
     float GetSetting(size_t index) const noexcept;
 
-    // Call from Every100Ms. The modules keep their state while the controller restarts, so tell them once what it is now.
-    // This waits until the modules had time to report their inputs: an output that stays on must not go off in between
-    void SendOutputsOnceAfterStart() noexcept;
-
 private:
-    static constexpr uint8_t SendOutputsAfterIn100Ms = 10;
-
     const FilterType m_type;
     std::string m_name;
     std::span<const SettingDescriptor> m_settingDescriptors;
     std::vector<float> m_settingValues;
-    uint8_t m_sendOutputsIn100Ms = SendOutputsAfterIn100Ms; // 0 when sent
 };

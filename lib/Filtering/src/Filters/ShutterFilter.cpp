@@ -50,8 +50,6 @@ void ShutterFilter::Every100Ms() noexcept
     if (m_reversePauseLeftIn100Ms > 0)
         m_reversePauseLeftIn100Ms--;
 
-    ReleaseOnceAfterStart();
-
     if (m_currentShutterCommand == ShutterCommand::Stop)
         return;
 
@@ -129,26 +127,9 @@ void ShutterFilter::Run(ShutterCommand direction) noexcept
     const uint32_t travelTime = GetTravelTimeIn100Ms(direction);
     m_runTimeLeftIn100Ms = travelTime > 0 ? travelTime + travelTime / 10 + 1 : DefaultRunTimeIn100Ms;
 
-    ReleaseOnceAfterStart();
-
     // Never energize both directions: always release the opposite output first
     SwitchOff(Opposite(direction));
     SwitchOnWhenAllowed();
-}
-
-void ShutterFilter::ReleaseOnceAfterStart() noexcept
-{
-    if (m_releasedAfterStart)
-        return;
-
-    m_releasedAfterStart = true;
-
-    // The relays keep their state while the controller restarts, so the motor can still run, without a time limit
-    SwitchOff(ShutterCommand::Open);
-    SwitchOff(ShutterCommand::Close);
-
-    // It is not known in which direction, so this pause goes for both
-    StartReversePause(ShutterCommand::Stop);
 }
 
 void ShutterFilter::SwitchOnWhenAllowed() noexcept
@@ -158,13 +139,6 @@ void ShutterFilter::SwitchOnWhenAllowed() noexcept
     // If the opposite relay still reports active, wait for its feedback to drop
     if (FeedbackInputPin(Opposite(direction))->GetStateAs<DigitalValue>())
         return;
-
-    // Without feedback, at least the module must have got the command; the motor's rest starts then
-    if (!OutputPin(Opposite(direction))->IsConfirmed())
-    {
-        StartReversePause(Opposite(direction));
-        return;
-    }
 
     if (m_reversePauseLeftIn100Ms > 0 && m_lastDirection != direction)
         return;
@@ -176,8 +150,6 @@ void ShutterFilter::SwitchOff(ShutterCommand direction) noexcept
 {
     if (OutputPin(direction)->SetState(DigitalValue(false)))
         StartReversePause(direction);
-    else
-        OutputPin(direction)->Resend(); // The relay can be on without the controller knowing
 }
 
 void ShutterFilter::StartReversePause(ShutterCommand direction) noexcept

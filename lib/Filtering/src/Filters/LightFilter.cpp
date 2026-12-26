@@ -38,9 +38,7 @@ void LightFilter::SetState(DigitalValue state) noexcept
     m_onTimeLeftIn100Ms = 0;
     m_resumeOnTimer = false;
 
-    // Also when it did not change: without feedback, the module can be in another state than the pin says
-    if (!ControlOutputPin()->SetState(state))
-        ControlOutputPin()->Resend();
+    ControlOutputPin()->SetState(state);
 
     // If no feedback input is connected, use optimistic value
     if (!FeedbackInputPin()->IsConnected())

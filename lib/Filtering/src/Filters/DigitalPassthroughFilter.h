@@ -16,8 +16,6 @@ public:
     std::weak_ptr<Pin> GetOutputPin() const noexcept { return OutputPin(); }
 
 private:
-    void Every100Ms() noexcept override { SendOutputsOnceAfterStart(); }
-
     const std::shared_ptr<Pin>& InputPin() const noexcept { return m_inputPins[0]; }
     const std::shared_ptr<Pin>& OutputPin() const noexcept { return m_outputPins[0]; }
 

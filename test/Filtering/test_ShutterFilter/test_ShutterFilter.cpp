@@ -27,7 +27,7 @@ static void Wait(ShutterFilter& filter, int ticks)
 // After a start, the shutter pauses before it moves in any direction
 static void WaitUntilStarted(ShutterFilter& filter)
 {
-    Wait(filter, ShutterFilter::ReversePauseIn100Ms + 1);
+    Wait(filter, ShutterFilter::StartPauseIn100Ms);
 }
 
 static bool IsOpening(const ShutterFilter& filter)
@@ -593,6 +593,16 @@ struct ShutterAfterRestart
         TEST_ASSERT_TRUE(Pin::Connect(Module.GetPin(PinDirection::Input, 0), Filter.GetOpenOutputPin()));
         TEST_ASSERT_TRUE(Pin::Connect(Module.GetPin(PinDirection::Input, 1), Filter.GetCloseOutputPin()));
     }
+
+    void Poll() { Module.Tick(0); }
+
+    bool WasReleasedBeforeSwitchingOn(int released, int switchedOn) const
+    {
+        const auto& sent = Bus.SentData;
+        const auto off = std::find(sent.begin(), sent.end(), RelayOff(released));
+        const auto on = std::find(sent.begin(), sent.end(), RelayOn(switchedOn));
+        return off != sent.end() && on != sent.end() && off < on;
+    }
 };
 
 void ShutterFilter_Restart_ReleasesBothOutputsOnce()
@@ -601,12 +611,17 @@ void ShutterFilter_Restart_ReleasesBothOutputsOnce()
     ShutterAfterRestart shutter;
 
     // Act
-    Wait(shutter.Filter, 100);
+    for (auto i = 0; i < 5; i++)
+    {
+        Wait(shutter.Filter, 20);
+        shutter.Poll();
+    }
 
     // Assert
     TEST_ASSERT_EQUAL(1, CountSent(shutter.Bus, RelayOff(0)));
     TEST_ASSERT_EQUAL(1, CountSent(shutter.Bus, RelayOff(1)));
-    TEST_ASSERT_EQUAL(2, shutter.Bus.SentData.size());
+    TEST_ASSERT_EQUAL(0, CountSent(shutter.Bus, RelayOn(0)));
+    TEST_ASSERT_EQUAL(0, CountSent(shutter.Bus, RelayOn(1)));
 }
 
 void ShutterFilter_Restart_ButtonBeforeTheFirstTick_FirstReleasesAndPauses()
@@ -620,80 +635,68 @@ void ShutterFilter_Restart_ButtonBeforeTheFirstTick_FirstReleasesAndPauses()
         const auto button = open ? shutter.Filter.GetOpenInputPin() : shutter.Filter.GetCloseInputPin();
         button.lock()->SetState(DigitalValue(true));
         button.lock()->SetState(DigitalValue(false));
+        shutter.Poll();
+        shutter.Poll();
 
         // Assert: It is not known in which direction the motor still turns
-        TEST_ASSERT_GREATER_THAN(0, CountSent(shutter.Bus, RelayOff(0)));
-        TEST_ASSERT_GREATER_THAN(0, CountSent(shutter.Bus, RelayOff(1)));
-        Wait(shutter.Filter, ShutterFilter::ReversePauseIn100Ms - 1);
+        TEST_ASSERT_EQUAL(1, CountSent(shutter.Bus, RelayOff(0)));
+        TEST_ASSERT_EQUAL(1, CountSent(shutter.Bus, RelayOff(1)));
+        Wait(shutter.Filter, ShutterFilter::StartPauseIn100Ms - 1);
         TEST_ASSERT_FALSE(IsOpening(shutter.Filter) || IsClosing(shutter.Filter));
 
         Wait(shutter.Filter, 1);
         TEST_ASSERT_EQUAL(open, IsOpening(shutter.Filter));
         TEST_ASSERT_EQUAL(!open, IsClosing(shutter.Filter));
+        TEST_ASSERT_EQUAL(1, CountSent(shutter.Bus, RelayOn(open ? 0 : 1)));
     }
 }
 
-void ShutterFilter_Restart_OppositeRelayNotReleased_WaitsUntilItIs()
+void ShutterFilter_Restart_ModuleAnswersLater_ReleasesBeforeSwitchingOn()
 {
-    // Arrange: the module does not answer yet
-    ShutterAfterRestart shutter;
-    shutter.Bus.SucceedsWhenQueueIsEmpty = false;
+    for (const bool open : { true, false })
+    {
+        // Arrange: the module does not answer yet
+        ShutterAfterRestart shutter;
+        shutter.Bus.SucceedsWhenQueueIsEmpty = false;
+        open ? shutter.Filter.Open() : shutter.Filter.Close();
+        Wait(shutter.Filter, 100);
+        shutter.Poll();
+        shutter.Bus.ClearCalls();
+        shutter.Bus.SucceedsWhenQueueIsEmpty = true;
 
-    // Act & Assert
-    shutter.Filter.Close();
-    Wait(shutter.Filter, 100);
-    TEST_ASSERT_FALSE(IsClosing(shutter.Filter));
+        // Act
+        shutter.Poll();
+        shutter.Poll();
 
-    // The module answers its next poll, which also gets the lost commands
-    shutter.Bus.ClearCalls();
-    shutter.Bus.SucceedsWhenQueueIsEmpty = true;
-    for (auto tick = 0; tick < 128; tick++)
-        shutter.Module.Tick(tick);
-    TEST_ASSERT_EQUAL(1, CountSent(shutter.Bus, RelayOff(0)));
-    TEST_ASSERT_EQUAL(0, CountSent(shutter.Bus, RelayOn(1)));
-
-    Wait(shutter.Filter, ShutterFilter::ReversePauseIn100Ms - 1);
-    TEST_ASSERT_FALSE(IsClosing(shutter.Filter));
-    Wait(shutter.Filter, 1);
-    TEST_ASSERT_TRUE(IsClosing(shutter.Filter));
-    TEST_ASSERT_EQUAL(1, CountSent(shutter.Bus, RelayOn(1)));
+        // Assert
+        TEST_ASSERT_TRUE(shutter.WasReleasedBeforeSwitchingOn(open ? 1 : 0, open ? 0 : 1));
+    }
 }
 
-void ShutterFilter_Reversal_ReleaseGetsLost_WaitsUntilItArrives()
+void ShutterFilter_Reversal_ReleaseGetsLost_ReleasesBeforeSwitchingOn()
 {
-    // Arrange
-    ShutterAfterRestart shutter;
-    WaitUntilStarted(shutter.Filter);
-    shutter.Filter.Open();
-    TEST_ASSERT_TRUE(IsOpening(shutter.Filter));
+    for (const bool open : { true, false })
+    {
+        // Arrange
+        ShutterAfterRestart shutter;
+        shutter.Poll();
+        shutter.Poll();
+        WaitUntilStarted(shutter.Filter);
+        open ? shutter.Filter.Close() : shutter.Filter.Open();
+        TEST_ASSERT_EQUAL(1, CountSent(shutter.Bus, RelayOn(open ? 1 : 0)));
 
-    // Act
-    shutter.Bus.SucceedsWhenQueueIsEmpty = false;
-    shutter.Filter.Close();
-    shutter.Bus.SucceedsWhenQueueIsEmpty = true;
-    Wait(shutter.Filter, 20);
+        // Act
+        shutter.Bus.SucceedsWhenQueueIsEmpty = false;
+        open ? shutter.Filter.Open() : shutter.Filter.Close();
+        shutter.Bus.SucceedsWhenQueueIsEmpty = true;
+        shutter.Bus.ClearCalls();
+        Wait(shutter.Filter, 20);
 
-    // Assert
-    TEST_ASSERT_FALSE(IsClosing(shutter.Filter));
-    for (auto tick = 0; tick < 8; tick++)
-        shutter.Module.Tick(tick);
-    Wait(shutter.Filter, ShutterFilter::ReversePauseIn100Ms);
-    TEST_ASSERT_TRUE(IsClosing(shutter.Filter));
-}
-
-void ShutterFilter_Stop_AlreadyStopped_IsSentAgain()
-{
-    // Arrange
-    ShutterAfterRestart shutter;
-    WaitUntilStarted(shutter.Filter);
-    shutter.Bus.ClearCalls();
-
-    // Act
-    shutter.Filter.Stop();
-
-    // Assert
-    TEST_ASSERT_EQUAL(1, CountSent(shutter.Bus, RelayOff(0)));
-    TEST_ASSERT_EQUAL(1, CountSent(shutter.Bus, RelayOff(1)));
+        // Assert
+        TEST_ASSERT_EQUAL(0, CountSent(shutter.Bus, RelayOn(open ? 0 : 1)));
+        shutter.Poll();
+        TEST_ASSERT_TRUE(shutter.WasReleasedBeforeSwitchingOn(open ? 1 : 0, open ? 0 : 1));
+    }
 }
 
 int main(int argc, char** argv)
@@ -725,9 +728,8 @@ int main(int argc, char** argv)
     RUN_TEST(ShutterFilter_SetPosition_ButtonTakesOver);
     RUN_TEST(ShutterFilter_Restart_ReleasesBothOutputsOnce);
     RUN_TEST(ShutterFilter_Restart_ButtonBeforeTheFirstTick_FirstReleasesAndPauses);
-    RUN_TEST(ShutterFilter_Restart_OppositeRelayNotReleased_WaitsUntilItIs);
-    RUN_TEST(ShutterFilter_Reversal_ReleaseGetsLost_WaitsUntilItArrives);
-    RUN_TEST(ShutterFilter_Stop_AlreadyStopped_IsSentAgain);
+    RUN_TEST(ShutterFilter_Restart_ModuleAnswersLater_ReleasesBeforeSwitchingOn);
+    RUN_TEST(ShutterFilter_Reversal_ReleaseGetsLost_ReleasesBeforeSwitchingOn);
 
     return UNITY_END();
 }

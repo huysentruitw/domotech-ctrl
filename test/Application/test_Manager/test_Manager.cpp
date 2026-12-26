@@ -575,7 +575,6 @@ void RunningTimer_SurvivesAnUpdateAndARestart()
     manager.reset();
     Manager restarted(*storage, *bridge);
     restarted.Start(StartReason::Restart);
-    restarted.Every100Ms();
     TEST_ASSERT_TRUE(isOn(hall.Id));
     for (auto i = 0; i < 600; i++)
         restarted.Every100Ms();
@@ -717,7 +716,6 @@ void Start_DimmerThatWasOn_IsOnAgainUnlessThePowerWasLost()
         // Act
         Manager restarted(*storage, *bridge);
         restarted.Start(reason);
-        restarted.Every100Ms();
 
         // Assert
         const auto dimmer = std::static_pointer_cast<DimmerFilter>(RegisteredFilter("0000000d"));

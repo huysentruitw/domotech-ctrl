@@ -71,15 +71,6 @@ float Filter::GetSetting(size_t index) const noexcept
     return index < m_settingValues.size() ? m_settingValues[index] : 0.0f;
 }
 
-void Filter::SendOutputsOnceAfterStart() noexcept
-{
-    if (m_sendOutputsIn100Ms == 0 || --m_sendOutputsIn100Ms > 0)
-        return;
-
-    for (const auto& pin : m_outputPins)
-        pin->Resend();
-}
-
 static std::string_view Trim(std::string_view text) noexcept
 {
     while (!text.empty() && text.front() == ' ')

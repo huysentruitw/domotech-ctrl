@@ -214,6 +214,9 @@ void HeatingSourceFilter_Restart_StopsTheBoilerAndRunsThePumpOn()
     TEST_ASSERT_TRUE(Pin::Connect(module.GetPin(PinDirection::Input, 1), heating.filter->GetPin(PinDirection::Output, 1)));
 
     // Act
+    heating.Wait(1);
+    module.Tick(0);
+    module.Tick(0);
     heating.WaitSeconds(299);
 
     // Assert
@@ -239,6 +242,8 @@ void HeatingSourceFilter_PowerLost_SwitchesBothOff()
 
     // Act
     heating.WaitSeconds(10);
+    module.Tick(0);
+    module.Tick(0);
 
     // Assert
     TEST_ASSERT_EQUAL(1, CountSent(bus, RelayOff(0)));

@@ -79,10 +79,11 @@ void DigitalPassthroughFilter_Restart_SendsTheStateOfTheInput()
         DigitalPassthroughFilter filter;
         TEST_ASSERT_TRUE(Pin::Connect(module.GetPin(PinDirection::Input, 0), filter.GetOutputPin()));
 
-        // Act: the first poll of the input takes a moment
-        for (auto i = 0; i < 5; i++) static_cast<Filter&>(filter).Every100Ms();
+        // Act: the input can be polled after the output
+        module.Tick(0);
         filter.GetInputPin().lock()->SetState(DigitalValue(on));
-        for (auto i = 0; i < 100; i++) static_cast<Filter&>(filter).Every100Ms();
+        module.Tick(0);
+        module.Tick(0);
 
         // Assert
         TEST_ASSERT_EQUAL(on ? 0 : 1, CountSent(bus, RelayOff(0)));

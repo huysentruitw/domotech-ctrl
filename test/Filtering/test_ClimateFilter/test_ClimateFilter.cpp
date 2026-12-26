@@ -382,8 +382,11 @@ void ClimateFilter_Restart_WarmRoom_ClosesTheValveOnce()
     TEST_ASSERT_TRUE(Pin::Connect(module.GetPin(PinDirection::Input, 0), room.filter->GetPin(PinDirection::Output, 0)));
 
     // Act
+    module.Tick(0);
     room.ConnectSensor(21.0f);
     room.Wait(100);
+    module.Tick(0);
+    module.Tick(0);
 
     // Assert
     TEST_ASSERT_EQUAL(1, CountSent(bus, RelayOff(0)));
@@ -399,10 +402,12 @@ void ClimateFilter_Restart_ColdRoom_DoesNotCloseTheValve()
     Room room;
     TEST_ASSERT_TRUE(Pin::Connect(module.GetPin(PinDirection::Input, 0), room.filter->GetPin(PinDirection::Output, 0)));
 
-    // Act: the first reading takes a moment
-    room.Wait(5);
+    // Act: the sensor can be polled after the valve
+    module.Tick(0);
     room.ConnectSensor(18.0f);
+    module.Tick(0);
     room.Wait(100);
+    module.Tick(0);
 
     // Assert
     TEST_ASSERT_EQUAL(0, CountSent(bus, RelayOff(0)));

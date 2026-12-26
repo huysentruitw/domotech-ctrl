@@ -538,47 +538,19 @@ void DigitalInput_OtherValueType_ConnectFails()
     TEST_ASSERT_FALSE(inputPin->IsConnected());
 }
 
-void OutputPin_Resend_NotifiesTheInputsOnce()
+void DigitalInput_CreatedOn_IsOffAfterDisconnecting()
 {
     // Arrange
-    class CountingObserver final : public IPinObserver
-    {
-    public:
-        int Calls = 0;
-        void OnPinStateChanged(const Pin&) noexcept override { Calls++; }
-    } observer;
-    auto inputPin = PinFactory::CreateInputPin<DigitalValue>(&observer);
-    auto outputPin = PinFactory::CreateOutputPin<DigitalValue>();
-    auto otherOutputPin = PinFactory::CreateOutputPin<DigitalValue>(DigitalValue(true));
+    auto inputPin = PinFactory::CreateInputPin<DigitalValue>(nullptr, DigitalValue(true));
+    auto outputPin = PinFactory::CreateOutputPin<DigitalValue>(DigitalValue(true));
+    TEST_ASSERT_TRUE(inputPin->GetStateAs<DigitalValue>());
     Pin::Connect(inputPin, outputPin);
-    Pin::Connect(inputPin, otherOutputPin);
-    observer.Calls = 0;
 
     // Act
-    outputPin->Resend();
+    Pin::Disconnect(inputPin, outputPin);
 
-    // Assert: The highest value still counts
-    TEST_ASSERT_EQUAL(1, observer.Calls);
-    TEST_ASSERT_TRUE(inputPin->GetStateAs<DigitalValue>());
-}
-
-void OutputPin_IsConfirmed_OnlyWhenEveryInputIs()
-{
-    // Arrange
-    auto outputPin = PinFactory::CreateOutputPin<DigitalValue>();
-    auto inputPin1 = PinFactory::CreateInputPin<DigitalValue>();
-    auto inputPin2 = PinFactory::CreateInputPin<DigitalValue>();
-    TEST_ASSERT_TRUE(outputPin->IsConfirmed());
-    Pin::Connect(inputPin1, outputPin);
-    Pin::Connect(inputPin2, outputPin);
-    TEST_ASSERT_TRUE(outputPin->IsConfirmed());
-
-    // Act & Assert
-    inputPin2->SetConfirmed(false);
-    TEST_ASSERT_FALSE(outputPin->IsConfirmed());
-
-    inputPin2->SetConfirmed(true);
-    TEST_ASSERT_TRUE(outputPin->IsConfirmed());
+    // Assert: the initial state only counts until the first change
+    TEST_ASSERT_FALSE(inputPin->GetStateAs<DigitalValue>());
 }
 
 int main()
@@ -593,7 +565,6 @@ int main()
     RUN_TEST(InputPin_StateChange_TriggersCallback);
     RUN_TEST(OutputPin_InitialState);
     RUN_TEST(OutputPin_StateChange);
-    RUN_TEST(OutputPin_Resend_NotifiesTheInputsOnce);
     RUN_TEST(PinConnection_PropagatesInitialState);
     RUN_TEST(PinConnection_PropagatesStateChanges);
     RUN_TEST(PinConnection_OneOutputToMultipleInputs_AllInputsReceiveState);
@@ -615,7 +586,7 @@ int main()
     RUN_TEST(DigitalInput_Destroyed_DisconnectsEveryOutput);
     RUN_TEST(DigitalInput_SameOutputTwice_ConnectFails);
     RUN_TEST(DigitalInput_OtherValueType_ConnectFails);
-    RUN_TEST(OutputPin_IsConfirmed_OnlyWhenEveryInputIs);
+    RUN_TEST(DigitalInput_CreatedOn_IsOffAfterDisconnecting);
 
     return UNITY_END();
 }

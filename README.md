@@ -198,7 +198,7 @@ Device settings are persisted in NVS (Non-Volatile Storage) and on the device's 
 - What a filter has to remember: the last brightness of a dimmer and whether it is on, a timer that is running, and the mode and preset of a climate filter
 - Bus parameters
 
-After a firmware update or another restart, dimmers go back to the level they had. After a power cut they stay off. Shutters stop when the controller restarts, and a heating source switches off its boiler and lets the pump run on.
+After a firmware update or another restart, dimmers go back to the level they had. After a power cut they stay off. Lights and switches stay on when their feedback is connected; without it they go off. Shutters stop when the controller restarts, and a heating source switches off its boiler and lets the pump run on.
 
 After initial setup, the device will automatically connect to the configured WiFi network and Home Assistant MQTT broker on startup.
 

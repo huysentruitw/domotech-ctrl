@@ -10,26 +10,26 @@ class PinFactory final
 public:
     PinFactory() = delete; // Prevent instantiation of static class
 
-    template<typename TState> static const std::shared_ptr<Pin> CreateInputPin(IPinObserver* observer = nullptr, const TState& defaultState = TState()) noexcept
+    template<typename TState> static const std::shared_ptr<Pin> CreateInputPin(IPinObserver* observer = nullptr, const TState& initialState = TState()) noexcept
     {
-        return std::make_shared<Pin>(PinDirection::Input, defaultState, observer);
+        return std::make_shared<Pin>(PinDirection::Input, initialState, observer);
     }
 
-    template<typename TState> static const std::shared_ptr<Pin> CreateInputPin(std::string_view name, IPinObserver* observer = nullptr, const TState& defaultState = TState()) noexcept
+    template<typename TState> static const std::shared_ptr<Pin> CreateInputPin(std::string_view name, IPinObserver* observer = nullptr, const TState& initialState = TState()) noexcept
     {
-        const auto pin = std::make_shared<Pin>(PinDirection::Input, defaultState, observer);
+        const auto pin = std::make_shared<Pin>(PinDirection::Input, initialState, observer);
         pin->SetName(name);
         return pin;
     }
 
-    template<typename TState> static const std::shared_ptr<Pin> CreateOutputPin(const TState& defaultState = TState()) noexcept
+    template<typename TState> static const std::shared_ptr<Pin> CreateOutputPin(const TState& initialState = TState()) noexcept
     {
-        return std::make_shared<Pin>(PinDirection::Output, defaultState);
+        return std::make_shared<Pin>(PinDirection::Output, initialState);
     }
 
-    template<typename TState> static const std::shared_ptr<Pin> CreateOutputPin(std::string_view name, const TState& defaultState = TState()) noexcept
+    template<typename TState> static const std::shared_ptr<Pin> CreateOutputPin(std::string_view name, const TState& initialState = TState()) noexcept
     {
-        const auto pin = std::make_shared<Pin>(PinDirection::Output, defaultState);
+        const auto pin = std::make_shared<Pin>(PinDirection::Output, initialState);
         pin->SetName(name);
         return pin;
     }

@@ -39,19 +39,21 @@ DimmerFilter::DimmerFilter(std::string_view id, IFilterStateStore* stateStore) n
     : Filter(FilterType::Dimmer, id)
     , m_stateStore(stateStore)
 {
+    LoadState();
+
     m_inputPins = {
         PinFactory::CreateInputPin<DigitalValue>("Toggle", this),
         PinFactory::CreateInputPin<DigitalValue>("On", this),
         PinFactory::CreateInputPin<DigitalValue>("Off", this)
     };
 
+    // Start with the level from before the restart: the module cannot tell what it is
     m_outputPins = {
-        PinFactory::CreateOutputPin<DimmerControlValue>("Control"),
-        PinFactory::CreateOutputPin<DigitalValue>("Feedback")
+        PinFactory::CreateOutputPin("Control", DimmerControlValue(m_savedState.CurrentPercentage, 2)),
+        PinFactory::CreateOutputPin("Feedback", DigitalValue(m_savedState.CurrentPercentage > 0))
     };
 
     DefineSettings(Settings);
-    LoadState();
 }
 
 uint8_t DimmerFilter::GetLastOnPercentage() noexcept
@@ -62,7 +64,7 @@ uint8_t DimmerFilter::GetLastOnPercentage() noexcept
 void DimmerFilter::SetState(DimmerControlValue state) noexcept
 {
     m_onTimeLeftIn100Ms = 0;
-    m_restorePending = false;
+    m_resumeOnTimer = false;
 
     if (state.GetPercentage() > 0)
         m_lastOnPercentage = state.GetPercentage();
@@ -72,16 +74,13 @@ void DimmerFilter::SetState(DimmerControlValue state) noexcept
 
 void DimmerFilter::SetOutputs(DimmerControlValue state) noexcept
 {
-    // Also when it did not change: a dimmer gives no feedback, so it can be at another level than the pin says
-    if (!ControlOutputPin()->SetState(state))
-        ControlOutputPin()->Resend();
-
+    ControlOutputPin()->SetState(state);
     FeedbackOutputPin()->SetState(DigitalValue(state.GetPercentage() > 0));
 }
 
 void DimmerFilter::Every100Ms() noexcept
 {
-    RestoreState();
+    ResumeOnTimer();
     CountDownOnTimer();
     HandleLongPress();
     SaveStateWhenSettled();
@@ -101,9 +100,6 @@ void DimmerFilter::HandleLongPress() noexcept
 
 void DimmerFilter::OnPinStateChanged(const Pin& pin) noexcept
 {
-    // A button can be pressed before the first tick, and must then act on the restored state
-    RestoreState();
-
     if (pin == ToggleInputPin())
     {
         if (pin.GetStateAs<DigitalValue>() == DigitalValue(true))
@@ -131,6 +127,8 @@ void DimmerFilter::OnPulseOnOnInput() noexcept
     if (isOn && m_onTimeLeftIn100Ms == 0)
         return;
 
+    m_resumeOnTimer = false;
+
     if (isOn)
         m_onTimeLeftIn100Ms = static_cast<uint32_t>(GetSetting(OnDurationSetting) * 10);
     else
@@ -146,25 +144,22 @@ void DimmerFilter::SwitchOnWithTimer() noexcept
     m_onTimeLeftIn100Ms = static_cast<uint32_t>(GetSetting(OnDurationSetting) * 10);
 }
 
-void DimmerFilter::RestoreState() noexcept
+void DimmerFilter::ResumeOnTimer() noexcept
 {
-    if (!m_restorePending)
+    if (!m_resumeOnTimer)
         return;
 
-    m_restorePending = false;
+    m_resumeOnTimer = false;
 
-    // Also when it was off: the module keeps its level while the controller restarts, and cannot tell what it is
-    if (m_stateToRestore.OnTimerRunning && GetSetting(OnDurationSetting) > 0)
+    // Switches it on again, as a dimmer that counts as off would never be switched off when the time is over
+    if (GetSetting(OnDurationSetting) > 0)
         SwitchOnWithTimer();
-    else
-        SetOutputs(DimmerControlValue(m_stateToRestore.CurrentPercentage, 2));
 }
 
 void DimmerFilter::OnPowerLost() noexcept
 {
-    // Not m_savedState: the file must be updated too, or a later restart switches it on again
-    m_stateToRestore.OnTimerRunning = false;
-    m_stateToRestore.CurrentPercentage = 0;
+    m_resumeOnTimer = false;
+    SetOutputs(DimmerControlValue(0, 2));
 }
 
 void DimmerFilter::LoadState() noexcept
@@ -183,10 +178,11 @@ void DimmerFilter::LoadState() noexcept
                 m_savedState.OnTimerRunning = value == "Running";
         });
 
-    // The rest follows in RestoreState, as the settings and connections are not known yet
     m_lastOnPercentage = m_savedState.LastOnPercentage;
     m_previousState = m_savedState;
-    m_stateToRestore = m_savedState;
+
+    // Resumes on the first tick, as the settings and connections are not known yet
+    m_resumeOnTimer = m_savedState.OnTimerRunning;
 }
 
 void DimmerFilter::SaveStateWhenSettled() noexcept

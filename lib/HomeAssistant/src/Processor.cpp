@@ -9,7 +9,6 @@
 #else
     #define ESP_LOGI(...) {}
     #define ESP_LOGD(...) {}
-    #define ESP_LOGW(...) {}
 #endif
 
 #define TAG "HA_PROC"
@@ -201,11 +200,11 @@ void Processor::OnPublishState(const BridgeEvent& event) noexcept
     std::string_view id = event.GetDeviceId();
     ESP_LOGD(TAG, "OnPublishState (Id: %.*s)", (int)id.length(), id.data());
 
-    StateMessageList states;
+    std::vector<StateMessage> states;
     m_graph.RunWithGraphLocked([&]
     {
         if (auto device = TryGetDeviceById(id))
-            device->BuildStateMessages(states);
+            states = device->BuildStateMessages();
     });
 
     PublishStates(states);
@@ -218,13 +217,13 @@ void Processor::OnShutdown() noexcept
 
 void Processor::PublishDevice(IDevice& device, bool subscribe) noexcept
 {
-    StateMessageList states;
+    std::vector<StateMessage> states;
     m_graph.RunWithGraphLocked([&]
     {
         if (subscribe)
             device.SubscribeToStateChanges();
 
-        device.BuildStateMessages(states);
+        states = device.BuildStateMessages();
     });
 
     PublishDeviceDiscovery(device);
@@ -236,21 +235,13 @@ void Processor::PublishDeviceDiscovery(const IDevice& device) noexcept
     std::string_view id = device.GetId();
     ESP_LOGI(TAG, "PublishDeviceDiscovery (Id: %.*s)", (int)id.length(), id.data());
 
-    char topic[64];
-    char payload[1024];
-    if (!device.BuildDiscoveryTopic(topic, sizeof(topic)) || !device.BuildDiscoveryPayload(payload, sizeof(payload)))
-    {
-        ESP_LOGW(TAG, "Discovery of %.*s does not fit, not published", (int)id.length(), id.data());
-        return;
-    }
-
-    m_mqttClient.Publish(topic, payload, false);
+    m_mqttClient.Publish(device.BuildDiscoveryTopic().c_str(), device.BuildDiscoveryPayload().c_str(), false);
 }
 
-void Processor::PublishStates(const StateMessageList& states) noexcept
+void Processor::PublishStates(const std::vector<StateMessage>& states) noexcept
 {
-    for (size_t i = 0; i < states.Count(); i++)
-        m_mqttClient.Publish(states[i].Topic, states[i].Payload, states[i].Retain);
+    for (const auto& state : states)
+        m_mqttClient.Publish(state.Topic.c_str(), state.Payload.c_str(), state.Retain);
 }
 
 void Processor::PublishDeviceRemoval(const IDevice& device) noexcept
@@ -258,9 +249,7 @@ void Processor::PublishDeviceRemoval(const IDevice& device) noexcept
     std::string_view id = device.GetId();
     ESP_LOGI(TAG, "PublishDeviceRemoval (Id: %.*s)", (int)id.length(), id.data());
 
-    char topic[64];
-    device.BuildDiscoveryTopic(topic, sizeof(topic));
-    m_mqttClient.Publish(topic, "", true);
+    m_mqttClient.Publish(device.BuildDiscoveryTopic().c_str(), "", true);
 }
 
 std::shared_ptr<IDevice> Processor::TryGetDeviceById(std::string_view id) const noexcept

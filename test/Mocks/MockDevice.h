@@ -2,7 +2,7 @@
 
 #include <Devices/Device.h>
 #include <string>
-#include <cstring>
+#include <vector>
 
 class MockDevice : public IDevice
 {
@@ -21,36 +21,21 @@ public:
         return m_id;
     }
 
-    bool BuildDiscoveryTopic(char* buffer, size_t bufferLength) const noexcept override
+    std::string BuildDiscoveryTopic() const noexcept override
     {
-        const std::string topic = "homeassistant/switch/" + m_id + "/config";
-        if (topic.length() >= bufferLength)
-            return false;
-        std::strcpy(buffer, topic.c_str());
-        return true;
+        return "homeassistant/switch/" + m_id + "/config";
     }
 
-    bool BuildDiscoveryPayload(char* buffer, size_t bufferLength) const noexcept override
+    std::string BuildDiscoveryPayload() const noexcept override
     {
-        const std::string payload = R"({"name":")" + m_id + R"(","command_topic":"domo/dev/)" + m_id + R"(/set"})";
-        if (payload.length() >= bufferLength)
-            return false;
-        std::strcpy(buffer, payload.c_str());
-        return true;
+        return R"({"name":")" + m_id + R"(","command_topic":"domo/dev/)" + m_id + R"(/set"})";
     }
 
-    bool BuildStateMessages(StateMessageList& out) const noexcept override
+    std::vector<StateMessage> BuildStateMessages() const noexcept override
     {
-        StateMessage msg{};
-        const std::string topic = "domo/dev/" + m_id + "/state";
-        if (topic.length() >= sizeof(msg.Topic))
-            return false;
-
-        std::strcpy(msg.Topic, topic.c_str());
-        std::strcpy(msg.Payload, "ON");
-        msg.Retain = true;
-
-        return out.Add(msg);
+        return {
+            { .Topic = "domo/dev/" + m_id + "/state", .Payload = "ON", .Retain = true },
+        };
     }
 
     void SubscribeToStateChanges() noexcept override

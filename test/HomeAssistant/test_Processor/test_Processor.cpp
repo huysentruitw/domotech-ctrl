@@ -448,10 +448,10 @@ public:
     {
     }
 
-    bool BuildStateMessages(StateMessageList& out) const noexcept override
+    std::vector<StateMessage> BuildStateMessages() const noexcept override
     {
         AllCallsLocked &= m_graph.IsLocked();
-        return MockDevice::BuildStateMessages(out);
+        return MockDevice::BuildStateMessages();
     }
 
     void SubscribeToStateChanges() noexcept override

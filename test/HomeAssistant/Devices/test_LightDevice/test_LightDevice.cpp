@@ -37,15 +37,13 @@ void LightDevice_BuildDiscoveryTopic_ReturnsValidTopic()
     auto filter = std::make_shared<LightFilter>("test");
     auto eventBus = std::make_shared<MockEventBus>();
     LightDevice device("my-light", filter, eventBus);
-    char buffer[64];
 
     // Act
-    bool result = device.BuildDiscoveryTopic(buffer, sizeof(buffer));
+    const auto topic = device.BuildDiscoveryTopic();
 
     // Assert
-    TEST_ASSERT_TRUE(result);
-    TEST_ASSERT(strstr(buffer, "homeassistant/light") != NULL);
-    TEST_ASSERT(strstr(buffer, "my-light") != NULL);
+    TEST_ASSERT(strstr(topic.c_str(), "homeassistant/light") != NULL);
+    TEST_ASSERT(strstr(topic.c_str(), "my-light") != NULL);
 }
 
 // Test: BuildDiscoveryPayload returns valid JSON
@@ -55,31 +53,28 @@ void LightDevice_BuildDiscoveryPayload_ReturnsValidPayload()
     auto filter = std::make_shared<LightFilter>("test");
     auto eventBus = std::make_shared<MockEventBus>();
     LightDevice device("my-light", filter, eventBus);
-    char buffer[1024];
 
     // Act
-    bool result = device.BuildDiscoveryPayload(buffer, sizeof(buffer));
+    const auto payload = device.BuildDiscoveryPayload();
 
     // Assert
-    TEST_ASSERT_TRUE(result);
-    TEST_ASSERT(strstr(buffer, "\"name\"") != NULL);
-    TEST_ASSERT(strstr(buffer, "my-light") != NULL);
+    TEST_ASSERT(strstr(payload.c_str(), "\"name\"") != NULL);
+    TEST_ASSERT(strstr(payload.c_str(), "my-light") != NULL);
 }
 
-// Test: BuildStateMessages can be called
-void LightDevice_BuildStateMessages_ReturnsStateMessage()
+// Test: BuildStateMessages has nothing to tell before the device follows its filter
+void LightDevice_BuildStateMessages_NotSubscribed_ReturnsNothing()
 {
     // Arrange
     auto filter = std::make_shared<LightFilter>("test");
     auto eventBus = std::make_shared<MockEventBus>();
     LightDevice device("my-light", filter, eventBus);
-    StateMessageList list;
 
     // Act
-    device.BuildStateMessages(list);
+    const auto messages = device.BuildStateMessages();
 
-    // Assert - Just verify it doesn't crash
-    TEST_ASSERT_TRUE(true);
+    // Assert
+    TEST_ASSERT_TRUE(messages.empty());
 }
 
 // Test: SubscribeToStateChanges succeeds
@@ -119,13 +114,12 @@ void LightDevice_BuildDiscoveryPayload_DoesNotRetainCommands()
     auto filter = std::make_shared<LightFilter>("test");
     auto eventBus = std::make_shared<MockEventBus>();
     LightDevice device("my-device", filter, eventBus);
-    char buffer[1024];
 
     // Act
-    device.BuildDiscoveryPayload(buffer, sizeof(buffer));
+    const auto payload = device.BuildDiscoveryPayload();
 
     // Assert
-    TEST_ASSERT_NOT_NULL(strstr(buffer, "\"retain\": false"));
+    TEST_ASSERT_NOT_NULL(strstr(payload.c_str(), "\"retain\": false"));
 }
 
 int main(void)
@@ -135,7 +129,7 @@ int main(void)
     RUN_TEST(LightDevice_Constructor_SetsId);
     RUN_TEST(LightDevice_BuildDiscoveryTopic_ReturnsValidTopic);
     RUN_TEST(LightDevice_BuildDiscoveryPayload_ReturnsValidPayload);
-    RUN_TEST(LightDevice_BuildStateMessages_ReturnsStateMessage);
+    RUN_TEST(LightDevice_BuildStateMessages_NotSubscribed_ReturnsNothing);
     RUN_TEST(LightDevice_SubscribeToStateChanges_Succeeds);
     RUN_TEST(LightDevice_ProcessCommand_HandlesSetCommand);
     RUN_TEST(LightDevice_BuildDiscoveryPayload_DoesNotRetainCommands);

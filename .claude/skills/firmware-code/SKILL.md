@@ -19,12 +19,14 @@ Read "How it works" in [AGENTS.md](../../../AGENTS.md) first when you touch pins
 
 ## Pitfalls
 
+- Use `std::string` to own or build text. It is fine on this board: `malloc()` uses the 8 MB of PSRAM. Do not build text on
+  every poll of the bus.
 - Take text as `std::string_view`. It has no terminating zero: print it with `%.*s` and an `(int)` length.
 - Take a `FunctionRef` for a callback that is only used during the call. It does not own the lambda, so never store it:
   use `std::function` for that.
-- Task stacks are 6 to 8 KB. Keep large buffers off the stack, and do not read a file from within the callback of another
-  read.
-- Check the length `snprintf` returns before using the result, as the `Build...` functions of the devices do.
+- Task stacks are 6 to 8 KB and in the scarce internal RAM. Keep large buffers off the stack, and do not read a file
+  from within the callback of another read.
+- Use `snprintf` for formatting numbers in a small buffer. Check the length it returns when the text may not fit.
 - `Pin::SetState` calls observers synchronously, so your own `OnPinStateChanged` can run before `SetState` returns. Update
   members first, then set pins.
 - React to a button on the rising edge only: check that the new state is `DigitalValue(true)`.

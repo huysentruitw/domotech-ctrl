@@ -89,9 +89,9 @@ at most 32 characters, without commas or line breaks.
 Module operations (detect, forget) act on the controller right away and reload the configuration.
 
 The canvas enforces what the firmware enforces: wires run from an output to an input of the same value type, between a
-filter and a module; an input takes one wire (a new one replaces it), except the inputs the controller lists in
-`CombinedInputs`, which take a wire from each button; a filter holds at most 8 wires and needs at least one. Node
-positions are remembered per controller in the browser (or app) storage; the controller does not store them.
+filter and a module; an on/off input takes several wires, any other input takes one (a new one replaces it); a filter holds
+at most 8 wires and needs at least one. Node positions are remembered per controller in the browser (or app) storage; the
+controller does not store them.
 
 ## Backups
 

@@ -37,7 +37,6 @@ namespace
         "[Module]\nType=PushButton\nAddress=3\nInitialData=8000\n\n"
         "[Module]\nType=Teleruptor\nAddress=5\nInitialData=0008\n";
 
-    // "Lamp bureau" takes a teleruptor input, which accepts only one connection
     constexpr char LampId[] = "0000000b";
     constexpr char LampConnections[] = "I0=A3:O1,O0=A5:I1,I1=A5:O1";
     constexpr char Filters[] =
@@ -94,6 +93,13 @@ std::shared_ptr<Filter> RegisteredFilter(std::string_view id)
     return nullptr;
 }
 
+// The module pin that the control output of a light is connected to
+std::shared_ptr<Pin> ControlledPin(std::string_view id)
+{
+    const auto light = std::static_pointer_cast<LightFilter>(RegisteredFilter(id));
+    return light->GetControlOutputPin().lock()->GetConnectedPins().at(0).lock();
+}
+
 void Start_LoadsTheNames()
 {
     TEST_ASSERT_EQUAL_STRING("Lamp bureau", RegisteredFilter(LampId)->GetName().c_str());
@@ -143,18 +149,41 @@ void RemoveFilter_RemovesItFromFileAndBridge()
 
 void RemoveFilter_DisconnectsItsModulePins()
 {
+    const auto teleruptor = ControlledPin(LampId);
+    TEST_ASSERT_TRUE(teleruptor->IsConnected());
+
     TEST_ASSERT_EQUAL(RemoveFilterStatus::NoError, manager->RemoveFilter(LampId));
 
-    // Connecting the same pins again only works when the old connections are gone
-    const auto result = manager->CreateFilter("Lamp bureau", "Light", LampConnections);
-    TEST_ASSERT_EQUAL(CreateFilterStatus::NoError, result.Status);
+    TEST_ASSERT_FALSE(teleruptor->IsConnected());
 }
 
-void CreateFilter_OnPinsInUse_Fails()
+void CreateFilter_SameWireTwice_Fails()
 {
-    // Guards the test above: without removing first, the same pins cannot be connected again
-    const auto result = manager->CreateFilter("Other lamp", "Light", LampConnections);
+    const auto result = manager->CreateFilter("Hall", "Light", "I0=A3:O2,I0=A3:O2,O0=A5:I2");
+
     TEST_ASSERT_EQUAL(CreateFilterStatus::PinConnectionFailed, result.Status);
+    TEST_ASSERT_EQUAL(1, *result.FailedAtMappingIndex);
+}
+
+void CreateFilter_OnModuleInputInUse_IsOnWhileAnyFilterIsOn()
+{
+    // Arrange
+    const auto first = manager->CreateFilter("First", "Light", "O0=A5:I2");
+    const auto second = manager->CreateFilter("Second", "Light", "O0=A5:I2");
+    TEST_ASSERT_EQUAL(CreateFilterStatus::NoError, second.Status);
+    const auto light1 = std::static_pointer_cast<LightFilter>(RegisteredFilter(first.Id));
+    const auto light2 = std::static_pointer_cast<LightFilter>(RegisteredFilter(second.Id));
+    const auto teleruptor = ControlledPin(first.Id);
+    TEST_ASSERT_TRUE(teleruptor == ControlledPin(second.Id));
+
+    // Act & Assert
+    light1->SetState(DigitalValue(true));
+    light2->SetState(DigitalValue(true));
+    light1->SetState(DigitalValue(false));
+    TEST_ASSERT_TRUE(teleruptor->GetStateAs<DigitalValue>());
+
+    light2->SetState(DigitalValue(false));
+    TEST_ASSERT_FALSE(teleruptor->GetStateAs<DigitalValue>());
 }
 
 void RemoveFilter_Unknown_ReturnsUnknownFilter()
@@ -193,6 +222,9 @@ void UpdateFilter_SameConnections_TakesOverItsOwnPins()
 
 void UpdateFilter_NewConnections_RewritesFileAndFreesOldPins()
 {
+    // Arrange
+    const auto oldTeleruptor = ControlledPin(LampId);
+
     // Act
     const auto result = manager->UpdateFilter(LampId, "", "", "I0=A3:O2,O0=A5:I2,I1=A5:O2");
 
@@ -203,8 +235,8 @@ void UpdateFilter_NewConnections_RewritesFileAndFreesOldPins()
     TEST_ASSERT_TRUE(Contains(file, "Id=0000000b\nName=Lamp bureau\nType=Light\nConnections=I0=A3:O2,O0=A5:I2,I1=A5:O2\n"));
     TEST_ASSERT_TRUE(Contains(file, "Name=Wouter"));
 
-    // The teleruptor input it used before is free again
-    TEST_ASSERT_EQUAL(CreateFilterStatus::NoError, manager->CreateFilter("Other lamp", "Light", LampConnections).Status);
+    TEST_ASSERT_FALSE(oldTeleruptor->IsConnected());
+    TEST_ASSERT_TRUE(ControlledPin(LampId) != oldTeleruptor);
 }
 
 void UpdateFilter_RegistersTheReplacementUnderTheSameId()
@@ -245,7 +277,7 @@ void UpdateFilter_OtherType_Fails()
     TEST_ASSERT_EQUAL(UpdateFilterStatus::TypeMismatch, result.Status);
     TEST_ASSERT_EQUAL(2, bridge->Registered.size());
     TEST_ASSERT_EQUAL_STRING(Filters, ReadFile("Filter.ini").c_str());
-    TEST_ASSERT_EQUAL(CreateFilterStatus::PinConnectionFailed, manager->CreateFilter("Other lamp", "Light", LampConnections).Status);
+    TEST_ASSERT_TRUE(ControlledPin(LampId)->IsConnected());
 }
 
 void UpdateFilter_InvalidName_Fails()
@@ -270,10 +302,13 @@ void UpdateFilter_Unknown_ReturnsUnknownFilter()
     TEST_ASSERT_EQUAL_STRING(Filters, ReadFile("Filter.ini").c_str());
 }
 
-void UpdateFilter_PinTakenByOtherFilter_KeepsTheExistingFilterConnected()
+void UpdateFilter_ConnectionFails_KeepsTheExistingFilterConnected()
 {
-    // Act
-    const auto result = manager->UpdateFilter(LampId, "", "", "I0=A3:O1,O0=A5:I0,I1=A5:O1");
+    // Arrange
+    const auto teleruptor = ControlledPin(LampId);
+
+    // Act: the same wire twice
+    const auto result = manager->UpdateFilter(LampId, "", "", "I0=A3:O1,I0=A3:O1,O0=A5:I0");
 
     // Assert
     TEST_ASSERT_EQUAL(UpdateFilterStatus::InvalidReplacement, result.Status);
@@ -283,8 +318,8 @@ void UpdateFilter_PinTakenByOtherFilter_KeepsTheExistingFilterConnected()
     TEST_ASSERT_EQUAL(0, bridge->Unregistered.size());
     TEST_ASSERT_EQUAL_STRING(Filters, ReadFile("Filter.ini").c_str());
 
-    // Its teleruptor input is still taken, so it was reconnected
-    TEST_ASSERT_EQUAL(CreateFilterStatus::PinConnectionFailed, manager->CreateFilter("Other lamp", "Light", LampConnections).Status);
+    // It was reconnected
+    TEST_ASSERT_TRUE(ControlledPin(LampId) == teleruptor);
 }
 
 void DescribeModules_WritesTheDescriptorOfEveryModule()
@@ -642,21 +677,14 @@ void CreateFilter_SeveralButtonsOnOneInput_EachButtonToggles()
     }
 }
 
-void CreateFilter_SeveralWiresOnFeedback_Fails()
-{
-    const auto result = manager->CreateFilter("Hall", "Light", "I1=A5:O2,I1=A5:O3,O0=A5:I2");
-
-    TEST_ASSERT_EQUAL(CreateFilterStatus::PinConnectionFailed, result.Status);
-}
-
 void UpdateFilter_SeveralButtons_Fails_KeepsEveryButtonConnected()
 {
     // Arrange
     const auto hall = manager->CreateFilter("Hall", "Light", "I0=A3:O2,I0=A3:O3,O0=A5:I2");
     const auto light = std::static_pointer_cast<LightFilter>(bridge->Filters.back().lock());
 
-    // Act: the teleruptor input belongs to "Lamp bureau"
-    const auto result = manager->UpdateFilter(hall.Id, "", "", "I0=A3:O2,O0=A5:I1");
+    // Act: the same wire twice
+    const auto result = manager->UpdateFilter(hall.Id, "", "", "I0=A3:O2,O0=A5:I2,O0=A5:I2");
 
     // Assert
     TEST_ASSERT_TRUE(result.Status != UpdateFilterStatus::NoError);
@@ -708,7 +736,7 @@ int main(int argc, char** argv)
     RUN_TEST(UpdateFilter_OtherType_Fails);
     RUN_TEST(UpdateFilter_InvalidName_Fails);
     RUN_TEST(UpdateFilter_Unknown_ReturnsUnknownFilter);
-    RUN_TEST(UpdateFilter_PinTakenByOtherFilter_KeepsTheExistingFilterConnected);
+    RUN_TEST(UpdateFilter_ConnectionFails_KeepsTheExistingFilterConnected);
     RUN_TEST(DescribeModules_WritesTheDescriptorOfEveryModule);
     RUN_TEST(DescribeModules_SendsEachModuleAsItsOwnChunk);
     RUN_TEST(DescribeModules_SendFails_StopsAndReturnsFalse);
@@ -720,12 +748,12 @@ int main(int argc, char** argv)
     RUN_TEST(CreateFilter_InvalidName_Fails);
     RUN_TEST(RemoveFilter_RemovesItFromFileAndBridge);
     RUN_TEST(RemoveFilter_DisconnectsItsModulePins);
-    RUN_TEST(CreateFilter_OnPinsInUse_Fails);
+    RUN_TEST(CreateFilter_SameWireTwice_Fails);
+    RUN_TEST(CreateFilter_OnModuleInputInUse_IsOnWhileAnyFilterIsOn);
     RUN_TEST(RemoveFilter_Unknown_ReturnsUnknownFilter);
     RUN_TEST(RemoveFilter_Twice_SecondIsUnknown);
     RUN_TEST(RemoveFilter_Last_RemovesFile);
     RUN_TEST(CreateFilter_SeveralButtonsOnOneInput_EachButtonToggles);
-    RUN_TEST(CreateFilter_SeveralWiresOnFeedback_Fails);
     RUN_TEST(UpdateFilter_SeveralButtons_Fails_KeepsEveryButtonConnected);
     RUN_TEST(UpdateFilter_OneButtonLess_FreesOnlyThatButton);
 

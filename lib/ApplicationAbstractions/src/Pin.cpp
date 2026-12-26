@@ -14,12 +14,11 @@ namespace
     }
 }
 
-Pin::Pin(const PinDirection direction, const PinState defaultState, IPinObserver* observer, const PinSources sources) noexcept
+Pin::Pin(const PinDirection direction, const PinState defaultState, IPinObserver* observer) noexcept
     : m_direction(direction)
     , m_defaultState(defaultState)
     , m_state(defaultState)
     , m_observer(observer)
-    , m_combinesSources(sources == PinSources::Combined && direction == PinDirection::Input && std::holds_alternative<DigitalValue>(defaultState))
 {
 }
 
@@ -30,7 +29,7 @@ Pin::~Pin()
         if (auto input = it->lock())
         {
             RemoveExpiredPins(input->m_connectedOutputPins); // This pin has expired already
-            input->OnOutputPinRemoved();
+            input->SetState(input->GetStateFromOutputs());
         }
     }
 
@@ -69,17 +68,12 @@ bool Pin::SetState(const PinState& newState) noexcept
     m_state = newState;
 
     if (m_direction == PinDirection::Output)
-        NotifyConnectedInputPins(newState);
+        NotifyConnectedInputPins();
 
     if (m_observer)
         m_observer->OnPinStateChanged(*this);
 
     return true;
-}
-
-bool Pin::CombinesSources() const noexcept
-{
-    return m_combinesSources;
 }
 
 bool Pin::Connect(std::weak_ptr<Pin> inputPin, std::weak_ptr<Pin> outputPin) noexcept
@@ -93,7 +87,7 @@ bool Pin::Connect(std::weak_ptr<Pin> inputPin, std::weak_ptr<Pin> outputPin) noe
     auto& outputPins = inputPinPtr->m_connectedOutputPins;
     RemoveExpiredPins(outputPins);
 
-    if (!outputPins.empty() && !inputPinPtr->m_combinesSources)
+    if (!outputPins.empty() && !inputPinPtr->IsDigital())
         return false; // Input pin already connected to an output
 
     if (std::any_of(outputPins.begin(), outputPins.end(), [&](const std::weak_ptr<Pin>& p) { return p.lock() == outputPinPtr; }))
@@ -109,8 +103,7 @@ bool Pin::Connect(std::weak_ptr<Pin> inputPin, std::weak_ptr<Pin> outputPin) noe
     outputPins.push_back(outputPin);
     outputPinPtr->m_connectedInputPins.push_back(inputPin);
 
-    // Initialize state from output pin
-    inputPinPtr->SetState(inputPinPtr->m_combinesSources ? inputPinPtr->CombineSources() : outputPinPtr->m_state);
+    inputPinPtr->SetState(inputPinPtr->GetStateFromOutputs());
     return true;
 }
 
@@ -130,7 +123,7 @@ bool Pin::Disconnect(std::weak_ptr<Pin> inputPin, std::weak_ptr<Pin> outputPin) 
     RemovePin(inputPinPtr->m_connectedOutputPins, outputPinPtr);
     RemovePin(outputPinPtr->m_connectedInputPins, inputPinPtr);
 
-    inputPinPtr->OnOutputPinRemoved();
+    inputPinPtr->SetState(inputPinPtr->GetStateFromOutputs());
     return true;
 }
 
@@ -161,14 +154,14 @@ std::vector<std::weak_ptr<Pin>> Pin::GetConnectedPins() const noexcept
     return connectedPins;
 }
 
-void Pin::NotifyConnectedInputPins(const PinState& newState) noexcept
+void Pin::NotifyConnectedInputPins() noexcept
 {
     // Index based: an observer may connect or destroy pins while we notify, which would invalidate iterators into m_connectedInputPins
     for (size_t i = 0; i < m_connectedInputPins.size();)
     {
         if (auto input = m_connectedInputPins[i].lock())
         {
-            input->SetState(input->m_combinesSources ? input->CombineSources() : newState);
+            input->SetState(input->GetStateFromOutputs());
             ++i;
         }
         else
@@ -179,20 +172,25 @@ void Pin::NotifyConnectedInputPins(const PinState& newState) noexcept
     }
 }
 
-void Pin::OnOutputPinRemoved() noexcept
+bool Pin::IsDigital() const noexcept
 {
-    // The other sources of a combined input may still keep it on
-    SetState(m_connectedOutputPins.empty() ? m_defaultState : CombineSources());
+    return std::holds_alternative<DigitalValue>(m_state);
 }
 
-PinState Pin::CombineSources() const noexcept
+PinState Pin::GetStateFromOutputs() const noexcept
 {
-    const bool isAnyOn = std::any_of(m_connectedOutputPins.begin(), m_connectedOutputPins.end(),
-        [](const std::weak_ptr<Pin>& p)
-        {
-            const auto output = p.lock();
-            return output && output->GetStateAs<DigitalValue>() == DigitalValue(true);
-        });
+    PinState state = m_defaultState;
 
-    return DigitalValue(isAnyOn);
+    for (const auto& connectedOutputPin : m_connectedOutputPins)
+    {
+        const auto output = connectedOutputPin.lock();
+        if (!output)
+            continue;
+
+        state = output->m_state;
+        if (state == PinState(DigitalValue(true)))
+            break; // A digital input is on while any of its outputs is on
+    }
+
+    return state;
 }

@@ -55,12 +55,10 @@ RS-485 bus <-> Module <-pins-> Filter <-pins-> Device <-> MQTT <-> Home Assistan
 ```
 
 - **Pin** (`lib/ApplicationAbstractions`): holds a `DigitalValue`, `DimmerControlValue` or `TemperatureValue`. An output
-  feeds any number of inputs, an input has at most one output, and both must have the same value type. `SetState` does
-  nothing when the value is unchanged; otherwise it propagates synchronously to the connected inputs and calls the owner's
-  `OnPinStateChanged`. A disconnected input goes back to its default state.
-- **Combined input** (`PinFactory::CreateCombinedInputPin`): the exception, a digital input that takes several outputs and is
-  on while any of them is on. Used for the toggle, on and off inputs of lights, dimmers and switches. Never use it for
-  feedback. `GET /known-filters` lists these inputs in `CombinedInputs`.
+  feeds any number of inputs, and both must have the same value type. A digital input takes any number of outputs and is on
+  while any of them is on (OR); any other input has at most one output. `SetState` does nothing when the value is unchanged;
+  otherwise it propagates synchronously to the connected inputs and calls the owner's `OnPinStateChanged`. A disconnected
+  input goes back to its default state.
 - **Directions are seen from the node itself.** A push button module has output pins; a relay module has input pins, plus
   output pins for the feedback.
 - **Module** (`lib/Module`): a physical device at bus address 1-127, polled from `Tick`. Modules that do not answer are

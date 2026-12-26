@@ -103,15 +103,27 @@ describe('connect', () => {
     expect(result.ok && result.draft[0].connections).toEqual([m('I0=A3:O1'), m('O0=A5:I1')]);
   });
 
-  it('replaces the wire on an occupied filter input', () => {
-    const result = connect([lamp('I0=A3:O1')], 'lamp', m('I0=A3:O2'), TYPES);
-    expect(result.ok && result.replaced).toBe(1);
-    expect(result.ok && result.draft[0].connections).toEqual([m('I0=A3:O2')]);
+  it('adds a wire to an occupied on/off input', () => {
+    const buttons = connect([lamp('I0=A3:O1')], 'lamp', m('I0=A3:O2'), TYPES);
+    expect(buttons.ok && buttons.replaced).toBe(0);
+    expect(buttons.ok && buttons.draft[0].connections).toEqual([m('I0=A3:O1'), m('I0=A3:O2')]);
+
+    const other = lamp('O0=A5:I1', { key: 'other', name: 'Other' });
+    const relay = connect([lamp(''), other], 'lamp', m('O0=A5:I1'), TYPES);
+    expect(relay.ok && relay.replaced).toBe(0);
+    expect(relay.ok && relay.draft.map((f) => f.connections.length)).toEqual([1, 1]);
   });
 
-  it('takes an occupied module input away from another filter', () => {
-    const other = lamp('O0=A5:I1', { key: 'other', name: 'Other' });
-    const result = connect([lamp(''), other], 'lamp', m('O0=A5:I1'), TYPES);
+  it('replaces the wire on any other occupied filter input', () => {
+    const sensor: FilterTypeDef = { type: 'TemperatureSensor', inputs: pins('I', 1, 'TemperatureValue'), outputs: [], settings: [] };
+    const result = connect([lamp('I0=A11:O4', { type: 'TemperatureSensor' })], 'lamp', m('I0=A12:O4'), [sensor]);
+    expect(result.ok && result.replaced).toBe(1);
+    expect(result.ok && result.draft[0].connections).toEqual([m('I0=A12:O4')]);
+  });
+
+  it('takes any other occupied module input away from another filter', () => {
+    const other = lamp('O0=A4:I1', { key: 'other', name: 'Other', type: 'Dimmer' });
+    const result = connect([lamp('', { type: 'Dimmer' }), other], 'lamp', m('O0=A4:I1'), TYPES);
     expect(result.ok && result.replaced).toBe(1);
     expect(result.ok && result.draft[1].connections).toEqual([]);
   });
@@ -133,42 +145,6 @@ describe('connect', () => {
     const full = lamp(Array.from({ length: 8 }, (_, i) => `O0=A5:I${i}`).join(','));
     const result = connect([full], 'lamp', m('I0=A3:O0'), TYPES);
     expect(result.ok).toBe(false);
-  });
-});
-
-describe('combined inputs', () => {
-  const pin = (index: number, name: string, combined?: boolean): PinDef => ({ direction: 'I', index, name, valueType: 'DigitalValue', ...(combined && { combined }) });
-  const light: FilterTypeDef = { ...TYPES[0], inputs: [pin(0, 'Toggle', true), pin(1, 'Feedback'), pin(2, 'On', true), pin(3, 'Off', true)] };
-  const TWO_BUTTONS = 'I0=A3:O1,I0=A3:O2';
-
-  it('keeps the wires that are already there', () => {
-    const result = connect([lamp('I0=A3:O1')], 'lamp', m('I0=A3:O2'), [light]);
-    expect(result.ok && result.replaced).toBe(0);
-    expect(result.ok && result.draft[0].connections).toEqual(parseConnections(TWO_BUTTONS));
-  });
-
-  it('still replaces the wire on the feedback, and on a module input', () => {
-    const feedback = connect([lamp('I1=A5:O1')], 'lamp', m('I1=A5:O2'), [light]);
-    expect(feedback.ok && feedback.draft[0].connections).toEqual([m('I1=A5:O2')]);
-
-    const other = lamp('O0=A5:I1', { key: 'other', name: 'Other' });
-    const control = connect([lamp(TWO_BUTTONS), other], 'lamp', m('O0=A5:I1'), [light]);
-    expect(control.ok && control.draft.map((f) => f.connections.length)).toEqual([3, 0]);
-  });
-
-  it('drops the extra buttons when the new type takes one wire', () => {
-    const toSingle = changeType(lamp(TWO_BUTTONS), TYPES[1], light);
-    expect(toSingle.filter.connections).toEqual([m('I0=A3:O1')]);
-    expect(toSingle.dropped).toBe(1);
-
-    const toCombined = changeType(lamp(TWO_BUTTONS), { ...TYPES[1], inputs: [pin(0, 'Toggle', true)] }, light);
-    expect(toCombined.filter.connections).toEqual(parseConnections(TWO_BUTTONS));
-  });
-
-  it('flags several wires when the firmware takes one', () => {
-    const validate = (type: FilterTypeDef) => validateDraft({ draft: [lamp(TWO_BUTTONS)], modules: MODULES, filterTypes: [type] });
-    expect(validate(light).size).toBe(0);
-    expect(validate(TYPES[0]).get('lamp')).toEqual(['Toggle takes one wire, but has 2']);
   });
 });
 

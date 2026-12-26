@@ -232,13 +232,12 @@ void PinConnection_ExpiredInputPin()
     TEST_ASSERT_TRUE(true);
 }
 
-void PinConnection_AlreadyConnected_ConnectFails()
+void PinConnection_AlreadyConnected_NotDigital_ConnectFails()
 {
     // Arrange
-    StateObserver observer;
-    auto outputPin1 = PinFactory::CreateOutputPin<DigitalValue>(DigitalValue(false));
-    auto outputPin2 = PinFactory::CreateOutputPin<DigitalValue>(DigitalValue(true));
-    auto inputPin = PinFactory::CreateInputPin<DigitalValue>(&observer);
+    auto outputPin1 = PinFactory::CreateOutputPin<DimmerControlValue>(DimmerControlValue(10, 0));
+    auto outputPin2 = PinFactory::CreateOutputPin<DimmerControlValue>(DimmerControlValue(20, 0));
+    auto inputPin = PinFactory::CreateInputPin<DimmerControlValue>();
     
     // Act
     bool result1 = Pin::Connect(inputPin, outputPin1);
@@ -247,7 +246,7 @@ void PinConnection_AlreadyConnected_ConnectFails()
     // Assert
     TEST_ASSERT_TRUE(result1); // First connection successful
     TEST_ASSERT_FALSE(result2); // Second connection fails
-    TEST_ASSERT_EQUAL(DigitalValue(false), inputPin->GetStateAs<DigitalValue>()); // State should be from first pin
+    TEST_ASSERT_EQUAL(10, inputPin->GetStateAs<DimmerControlValue>().GetPercentage()); // State should be from first pin
 }
 
 void PinConnection_IsConnectedTrue()
@@ -375,11 +374,11 @@ void SetName_KeepsItsOwnCopy()
     TEST_ASSERT_EQUAL_STRING("A name long enough to live on the heap", std::string(pin->GetName()).c_str());
 }
 
-void CombinedInput_IsOnWhileAnyOutputIsOn()
+void DigitalInput_IsOnWhileAnyOutputIsOn()
 {
     // Arrange
     StateObserver observer;
-    auto inputPin = PinFactory::CreateCombinedInputPin("Toggle", &observer);
+    auto inputPin = PinFactory::CreateInputPin<DigitalValue>("Toggle", &observer);
     auto outputPin1 = PinFactory::CreateOutputPin<DigitalValue>();
     auto outputPin2 = PinFactory::CreateOutputPin<DigitalValue>();
     TEST_ASSERT_TRUE(Pin::Connect(inputPin, outputPin1));
@@ -398,10 +397,10 @@ void CombinedInput_IsOnWhileAnyOutputIsOn()
     TEST_ASSERT_EQUAL(2, observer.g_callbackCounter);
 }
 
-void CombinedInput_ConnectOutputThatIsOff_StaysOn()
+void DigitalInput_ConnectOutputThatIsOff_StaysOn()
 {
     // Arrange
-    auto inputPin = PinFactory::CreateCombinedInputPin("Toggle");
+    auto inputPin = PinFactory::CreateInputPin<DigitalValue>("Toggle");
     auto outputPin1 = PinFactory::CreateOutputPin<DigitalValue>(DigitalValue(true));
     auto outputPin2 = PinFactory::CreateOutputPin<DigitalValue>();
     Pin::Connect(inputPin, outputPin1);
@@ -413,10 +412,10 @@ void CombinedInput_ConnectOutputThatIsOff_StaysOn()
     TEST_ASSERT_TRUE(inputPin->GetStateAs<DigitalValue>());
 }
 
-void CombinedInput_Disconnect_FollowsTheRemainingOutputs()
+void DigitalInput_Disconnect_FollowsTheRemainingOutputs()
 {
     // Arrange
-    auto inputPin = PinFactory::CreateCombinedInputPin("Toggle");
+    auto inputPin = PinFactory::CreateInputPin<DigitalValue>("Toggle");
     auto outputPin1 = PinFactory::CreateOutputPin<DigitalValue>(DigitalValue(true));
     auto outputPin2 = PinFactory::CreateOutputPin<DigitalValue>(DigitalValue(true));
     Pin::Connect(inputPin, outputPin1);
@@ -433,10 +432,10 @@ void CombinedInput_Disconnect_FollowsTheRemainingOutputs()
     TEST_ASSERT_FALSE(inputPin->GetStateAs<DigitalValue>());
 }
 
-void CombinedInput_DestroyedOutput_FollowsTheRemainingOutputs()
+void DigitalInput_DestroyedOutput_FollowsTheRemainingOutputs()
 {
     // Arrange
-    auto inputPin = PinFactory::CreateCombinedInputPin("Toggle");
+    auto inputPin = PinFactory::CreateInputPin<DigitalValue>("Toggle");
     auto outputPin1 = PinFactory::CreateOutputPin<DigitalValue>();
     auto outputPin2 = PinFactory::CreateOutputPin<DigitalValue>(DigitalValue(true));
     Pin::Connect(inputPin, outputPin1);
@@ -452,12 +451,12 @@ void CombinedInput_DestroyedOutput_FollowsTheRemainingOutputs()
     TEST_ASSERT_TRUE(inputPin->GetStateAs<DigitalValue>());
 }
 
-void CombinedInput_Destroyed_DisconnectsEveryOutput()
+void DigitalInput_Destroyed_DisconnectsEveryOutput()
 {
     // Arrange
     auto outputPin1 = PinFactory::CreateOutputPin<DigitalValue>();
     auto outputPin2 = PinFactory::CreateOutputPin<DigitalValue>();
-    auto inputPin = PinFactory::CreateCombinedInputPin("Toggle");
+    auto inputPin = PinFactory::CreateInputPin<DigitalValue>("Toggle");
     Pin::Connect(inputPin, outputPin1);
     Pin::Connect(inputPin, outputPin2);
 
@@ -469,10 +468,10 @@ void CombinedInput_Destroyed_DisconnectsEveryOutput()
     TEST_ASSERT_FALSE(outputPin2->IsConnected());
 }
 
-void CombinedInput_SameOutputTwice_ConnectFails()
+void DigitalInput_SameOutputTwice_ConnectFails()
 {
     // Arrange
-    auto inputPin = PinFactory::CreateCombinedInputPin("Toggle");
+    auto inputPin = PinFactory::CreateInputPin<DigitalValue>("Toggle");
     auto outputPin = PinFactory::CreateOutputPin<DigitalValue>();
     Pin::Connect(inputPin, outputPin);
 
@@ -481,9 +480,9 @@ void CombinedInput_SameOutputTwice_ConnectFails()
     TEST_ASSERT_EQUAL(1, inputPin->GetConnectedPins().size());
 }
 
-void CombinedInput_OtherValueType_ConnectFails()
+void DigitalInput_OtherValueType_ConnectFails()
 {
-    auto inputPin = PinFactory::CreateCombinedInputPin("Toggle");
+    auto inputPin = PinFactory::CreateInputPin<DigitalValue>("Toggle");
     auto outputPin = PinFactory::CreateOutputPin<DimmerControlValue>();
 
     TEST_ASSERT_FALSE(Pin::Connect(inputPin, outputPin));
@@ -508,18 +507,18 @@ int main()
     RUN_TEST(PinConnection_Disconnect_InputResetsToDefaultState);
     RUN_TEST(PinConnection_ExpiredOutputPin);
     RUN_TEST(PinConnection_ExpiredInputPin);
-    RUN_TEST(PinConnection_AlreadyConnected_ConnectFails);
+    RUN_TEST(PinConnection_AlreadyConnected_NotDigital_ConnectFails);
     RUN_TEST(PinConnection_IsConnectedTrue);
     RUN_TEST(PinConnection_Disconnect_IsConnectedFalse);
     RUN_TEST(PinConnection_ExpiredConnection_IsConnectedFalse);
     RUN_TEST(PinConnection_DestroyedInputPin_ReleasesItsMemory);
-    RUN_TEST(CombinedInput_IsOnWhileAnyOutputIsOn);
-    RUN_TEST(CombinedInput_ConnectOutputThatIsOff_StaysOn);
-    RUN_TEST(CombinedInput_Disconnect_FollowsTheRemainingOutputs);
-    RUN_TEST(CombinedInput_DestroyedOutput_FollowsTheRemainingOutputs);
-    RUN_TEST(CombinedInput_Destroyed_DisconnectsEveryOutput);
-    RUN_TEST(CombinedInput_SameOutputTwice_ConnectFails);
-    RUN_TEST(CombinedInput_OtherValueType_ConnectFails);
+    RUN_TEST(DigitalInput_IsOnWhileAnyOutputIsOn);
+    RUN_TEST(DigitalInput_ConnectOutputThatIsOff_StaysOn);
+    RUN_TEST(DigitalInput_Disconnect_FollowsTheRemainingOutputs);
+    RUN_TEST(DigitalInput_DestroyedOutput_FollowsTheRemainingOutputs);
+    RUN_TEST(DigitalInput_Destroyed_DisconnectsEveryOutput);
+    RUN_TEST(DigitalInput_SameOutputTwice_ConnectFails);
+    RUN_TEST(DigitalInput_OtherValueType_ConnectFails);
 
     return UNITY_END();
 }

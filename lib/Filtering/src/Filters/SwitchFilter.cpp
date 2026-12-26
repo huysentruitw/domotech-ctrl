@@ -6,10 +6,10 @@ SwitchFilter::SwitchFilter(std::string_view id) noexcept
     : Filter(FilterType::Switch, id)
 {
     m_inputPins = {
-        PinFactory::CreateCombinedInputPin("Toggle", this),
+        PinFactory::CreateInputPin<DigitalValue>("Toggle", this),
         PinFactory::CreateInputPin<DigitalValue>("Feedback", this),
-        PinFactory::CreateCombinedInputPin("On", this),
-        PinFactory::CreateCombinedInputPin("Off", this)
+        PinFactory::CreateInputPin<DigitalValue>("On", this),
+        PinFactory::CreateInputPin<DigitalValue>("Off", this)
     };
 
     m_outputPins = {

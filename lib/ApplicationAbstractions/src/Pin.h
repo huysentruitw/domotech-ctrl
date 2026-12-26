@@ -29,16 +29,10 @@ constexpr const char* PinStateTypes[] = {
     "TemperatureValue"
 };
 
-enum class PinSources
-{
-    Single,
-    Combined // For digital inputs: on while any of the connected outputs is on
-};
-
 class Pin final
 {
 public:
-    Pin(const PinDirection direction, const PinState defaultState, IPinObserver* observer = nullptr, const PinSources sources = PinSources::Single) noexcept;
+    Pin(const PinDirection direction, const PinState defaultState, IPinObserver* observer = nullptr) noexcept;
 
     ~Pin() noexcept;
 
@@ -55,9 +49,7 @@ public:
 
     bool SetState(const PinState& newState) noexcept;
 
-    // Whether this input can be connected to more than one output
-    bool CombinesSources() const noexcept;
-
+    // A digital input can be connected to several outputs, and is on while any of them is on. Other inputs take one output.
     static bool Connect(std::weak_ptr<Pin> inputPin, std::weak_ptr<Pin> outputPin) noexcept;
     static bool Disconnect(std::weak_ptr<Pin> inputPin, std::weak_ptr<Pin> outputPin) noexcept;
     bool IsConnected() const noexcept;
@@ -74,16 +66,15 @@ private:
     const PinState m_defaultState;
     PinState m_state;
     IPinObserver* m_observer = nullptr;
-    const bool m_combinesSources;
 
     std::string m_name; // Owned: module pin names are given by the user, not literals
 
-    std::vector<std::weak_ptr<Pin>> m_connectedOutputPins; // At most one, unless m_combinesSources
+    std::vector<std::weak_ptr<Pin>> m_connectedOutputPins;
     std::vector<std::weak_ptr<Pin>> m_connectedInputPins;
 
-    void NotifyConnectedInputPins(const PinState& newState) noexcept;
-    void OnOutputPinRemoved() noexcept;
-    PinState CombineSources() const noexcept;
+    void NotifyConnectedInputPins() noexcept;
+    bool IsDigital() const noexcept;
+    PinState GetStateFromOutputs() const noexcept;
 };
 
 template<typename TContainer>

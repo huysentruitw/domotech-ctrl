@@ -116,17 +116,19 @@ export function describeValueType(valueType: string): string {
 
 export type ConnectResult = { ok: true; draft: DraftFilter[]; replaced: number } | { ok: false; reason: string };
 
-/** An input takes one wire, so whatever was plugged into it is unplugged first, unless it is a combined input */
+/** An on/off input takes several wires; any other input takes one, so whatever was plugged into it is unplugged first */
 export function connect(draft: DraftFilter[], filterKey: string, mapping: Mapping, filterTypes: FilterTypeDef[]): ConnectResult {
   const filter = draft.find((f) => f.key === filterKey);
   if (!filter) return { ok: false, reason: 'Unknown filter' };
   if (filter.connections.some((m) => sameMapping(m, mapping))) return { ok: true, draft, replaced: 0 };
 
-  const isCombined = findPin(filterTypes.find((t) => t.type === filter.type), mapping.local)?.combined === true;
-  const occupiesSameInput = (m: Mapping): boolean =>
-    mapping.local.direction === 'I'
-      ? !isCombined && m.local.direction === 'I' && samePin(m.local, mapping.local)
+  const takesSeveralWires = findPin(filterTypes.find((t) => t.type === filter.type), mapping.local)?.valueType === 'DigitalValue';
+  const occupiesSameInput = (m: Mapping): boolean => {
+    if (takesSeveralWires) return false;
+    return mapping.local.direction === 'I'
+      ? m.local.direction === 'I' && samePin(m.local, mapping.local)
       : m.address === mapping.address && samePin(m.remote, mapping.remote);
+  };
 
   let replaced = 0;
   const next = draft.map((f) => {
@@ -169,17 +171,9 @@ export function changeType(filter: DraftFilter, newType: FilterTypeDef, oldType:
     return oldPin === undefined || oldPin.valueType === newPin?.valueType ? newPin : undefined;
   };
 
-  const taken = new Set<string>();
   const connections = filter.connections.flatMap((m) => {
     const newPin = findNewPin(m.local);
-    if (!newPin) return [];
-
-    // Several buttons on one input: only the first one fits when the new input takes a single wire
-    if (newPin.direction === 'I' && !newPin.combined) {
-      if (taken.has(pinKey(newPin))) return [];
-      taken.add(pinKey(newPin));
-    }
-    return [{ ...m, local: { direction: newPin.direction, index: newPin.index } }];
+    return newPin ? [{ ...m, local: { direction: newPin.direction, index: newPin.index } }] : [];
   });
   return { filter: { ...filter, type: newType.type, connections, settings: defaultSettings(newType) }, dropped: filter.connections.length - connections.length };
 }
@@ -252,12 +246,6 @@ export function validateDraft(context: GraphContext): Map<string, string[]> {
       const module = context.modules.find((m) => m.address === mapping.address);
       if (!module) add(filter.key, `${pinKey(mapping.local)} is wired to module A${mapping.address}, which is gone`);
       else if (type && !findPin(type, mapping.local)) add(filter.key, `${filter.type} has no pin ${pinKey(mapping.local)}`);
-    }
-
-    // Such as a backup with several buttons on one input, restored on older firmware
-    for (const pin of type?.inputs ?? []) {
-      const wires = filter.connections.filter((m) => samePin(m.local, pin)).length;
-      if (wires > 1 && !pin.combined) add(filter.key, `${pin.name || pinKey(pin)} takes one wire, but has ${wires}`);
     }
 
     for (const [name, value] of Object.entries(filter.settings)) {

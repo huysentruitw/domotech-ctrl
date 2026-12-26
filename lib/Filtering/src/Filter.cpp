@@ -33,17 +33,6 @@ void Filter::WriteDescriptor(IniWriter& iniWriter) const noexcept
         }
     }
 
-    // Under a key of its own: a configurator that does not know it still understands the pins
-    std::string combinedInputs;
-    for (std::size_t i = 0; i < m_inputPins.size(); ++i)
-    {
-        if (m_inputPins[i] && m_inputPins[i]->CombinesSources())
-            combinedInputs.append(combinedInputs.empty() ? "" : ",").append(std::to_string(i));
-    }
-
-    if (!combinedInputs.empty())
-        iniWriter.WriteKeyValue("CombinedInputs", combinedInputs);
-
     for (std::size_t i = 0; i < m_outputPins.size(); ++i)
     {
         if (const auto& sharedPin = m_outputPins[i])

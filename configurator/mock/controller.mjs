@@ -1,9 +1,8 @@
-// A pin is [name, value type]; an input with 'combined' takes several wires
 const FILTER_TYPES = {
-  Switch: { inputs: [['Toggle', 'DigitalValue', 'combined'], ['Feedback', 'DigitalValue'], ['On', 'DigitalValue', 'combined'], ['Off', 'DigitalValue', 'combined']], outputs: [['Control', 'DigitalValue'], ['Feedback', 'DigitalValue']] },
-  Light: { inputs: [['Toggle', 'DigitalValue', 'combined'], ['Feedback', 'DigitalValue'], ['On', 'DigitalValue', 'combined'], ['Off', 'DigitalValue', 'combined']], outputs: [['Control', 'DigitalValue'], ['Feedback', 'DigitalValue']], settings: [['OnDuration', 'Seconds', 0, 0, 86400, 1]] },
+  Switch: { inputs: [['Toggle', 'DigitalValue'], ['Feedback', 'DigitalValue'], ['On', 'DigitalValue'], ['Off', 'DigitalValue']], outputs: [['Control', 'DigitalValue'], ['Feedback', 'DigitalValue']] },
+  Light: { inputs: [['Toggle', 'DigitalValue'], ['Feedback', 'DigitalValue'], ['On', 'DigitalValue'], ['Off', 'DigitalValue']], outputs: [['Control', 'DigitalValue'], ['Feedback', 'DigitalValue']], settings: [['OnDuration', 'Seconds', 0, 0, 86400, 1]] },
   Dimmer: {
-    inputs: [['Toggle', 'DigitalValue', 'combined'], ['On', 'DigitalValue', 'combined'], ['Off', 'DigitalValue', 'combined']],
+    inputs: [['Toggle', 'DigitalValue'], ['On', 'DigitalValue'], ['Off', 'DigitalValue']],
     outputs: [['Control', 'DimmerControlValue'], ['Feedback', 'DigitalValue']],
     settings: [['OnDuration', 'Seconds', 0, 0, 86400, 1], ['OnLevel', 'Percent', 0, 0, 100, 1]],
   },
@@ -145,30 +144,29 @@ export function createMockController({ restartMs = 2000 } = {}) {
       for (const m of parseMappings(other.connections) ?? []) if (m.local[0] === 'O') usedModuleInputs.add(`${m.address}:${m.remote[1]}`);
     }
 
-    const usedLocalInputs = new Set();
+    const used = new Set();
     for (const [i, m] of mappings.entries()) {
       if (m.local[0] === m.remote[0]) return `Pin directions mismatch at mapping ${i}`;
       const module = modules.find((x) => x.address === m.address);
       if (!module) return `Unknown remote module at mapping ${i}`;
-      const [, localType, combined] = (m.local[0] === 'I' ? type.inputs : type.outputs)[m.local[1]] ?? [];
+      const localType = (m.local[0] === 'I' ? type.inputs : type.outputs)[m.local[1]]?.[1];
       if (!localType) return `Local pin index out of range at mapping ${i}`;
       const pins = pinsOf(module);
       const remoteType = (m.remote[0] === 'I' ? pins.inputs : pins.outputs)[m.remote[1]];
       if (!remoteType) return `Remote pin index out of range at mapping ${i}`;
       if (localType !== remoteType) return `Pin connection failed at mapping ${i}`;
-      // A combined input only refuses the same wire twice
-      const wire = combined ? `:${m.address}:${m.remote[1]}` : '';
-      const inputKey = m.local[0] === 'I' ? `local:${m.local[1]}${wire}` : `${m.address}:${m.remote[1]}`;
-      if (usedLocalInputs.has(inputKey) || (m.local[0] === 'O' && usedModuleInputs.has(inputKey))) return `Pin connection failed at mapping ${i}`;
-      usedLocalInputs.add(inputKey);
+      const inputKey = m.local[0] === 'I' ? `local:${m.local[1]}` : `${m.address}:${m.remote[1]}`;
+      // A digital input takes several wires, but not the same one twice
+      const isDigital = localType === 'DigitalValue';
+      const key = isDigital ? `${m.local.join('')}=${m.address}:${m.remote.join('')}` : inputKey;
+      if (used.has(key) || (!isDigital && m.local[0] === 'O' && usedModuleInputs.has(inputKey))) return `Pin connection failed at mapping ${i}`;
+      used.add(key);
     }
     return null;
   }
 
   const describePins = (lines, inputs, outputs, nameOf) => {
     inputs.forEach((pin, i) => lines.push(`Input.${i}=${nameOf(pin, 'I', i)},${Array.isArray(pin) ? pin[1] : pin}`));
-    const combined = inputs.flatMap((pin, i) => (Array.isArray(pin) && pin[2] ? [i] : []));
-    if (combined.length > 0) lines.push(`CombinedInputs=${combined.join(',')}`);
     outputs.forEach((pin, i) => lines.push(`Output.${i}=${nameOf(pin, 'O', i)},${Array.isArray(pin) ? pin[1] : pin}`));
   };
 

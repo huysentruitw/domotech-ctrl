@@ -11,8 +11,6 @@ export interface PinRef {
 export interface PinDef extends PinRef {
   name: string;
   valueType: ValueType;
-  /** An input that takes several wires, and is on while any of them is; older firmware has none */
-  combined?: boolean;
 }
 
 export type SettingUnit = 'Seconds' | 'Celsius' | 'Percent' | (string & {});
@@ -147,11 +145,6 @@ function parsePins(section: IniSection): { inputs: PinDef[]; outputs: PinDef[] }
       valueType: separator >= 0 ? value.slice(separator + 1).trim() : value.trim(),
     };
     (pin.direction === 'I' ? inputs : outputs).push(pin);
-  }
-
-  for (const index of (getValue(section, 'CombinedInputs') ?? '').split(',')) {
-    const pin = inputs.find((p) => String(p.index) === index.trim());
-    if (pin) pin.combined = true;
   }
 
   const byIndex = (a: PinDef, b: PinDef) => a.index - b.index;

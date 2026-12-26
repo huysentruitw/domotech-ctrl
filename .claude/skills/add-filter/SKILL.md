@@ -29,9 +29,6 @@ Installed controllers keep their files across updates, so:
 
 A filter can have at most 8 connections.
 
-Create an input for push buttons with `PinFactory::CreateCombinedInputPin`, so that several buttons can be wired to it. Do
-not turn a combined input back into a single one: a stored filter with several wires on it would no longer load.
-
 ## Adding a type
 
 Everything above, and:

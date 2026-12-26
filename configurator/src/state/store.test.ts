@@ -104,26 +104,29 @@ describe('apply', () => {
   });
 
   it('retries changes that depend on each other', async () => {
-    // Teleruptor input 2 moves from Garden to Lamp bureau: the device only accepts Lamp bureau's update once Garden's
-    // has freed the pin, but Lamp bureau comes first in the draft
-    wire([filterNodeId(filterKey('Lamp bureau')), 'O1'], [moduleNodeId(5), 'I1']);
-    expect(state().draft.find((f) => f.name === 'Garden')!.connections).toHaveLength(2);
+    device.controller!.handle('POST', '/configuration/filter', '[Filter]\nName=Spots keuken\nType=Dimmer\nConnections=I0=A3:O5,O0=A4:I1\n');
+    await state().load();
+
+    // Dimmer channel 2 moves from Spots keuken to Spots living: the device only accepts Spots living's update once Spots
+    // keuken's has freed the pin, but Spots living comes first in the draft
+    wire([filterNodeId(filterKey('Spots living')), 'O0'], [moduleNodeId(4), 'I1']);
+    expect(state().draft.find((f) => f.name === 'Spots keuken')!.connections).toHaveLength(1);
 
     await state().applyChanges();
 
     expect(state().applyErrors).toEqual({});
-    expect(deviceFilter('Lamp bureau')?.connections).toContain('O1=A5:I1');
-    expect(deviceFilter('Garden')?.connections).not.toContain('A5:I1');
+    expect(deviceFilter('Spots living')?.connections).toContain('O0=A4:I1');
+    expect(deviceFilter('Spots keuken')?.connections).not.toContain('A4:I1');
   });
 
   it('keeps what failed, with the reason, and applies the rest', async () => {
-    // Someone else grabs teleruptor input 8 behind our back
-    device.controller!.handle('POST', '/configuration/filter', '[Filter]\nName=Intruder\nType=DigitalPassthrough\nConnections=I0=A3:O7,O0=A5:I5\n');
+    // Someone else grabs a dimmer channel behind our back
+    device.controller!.handle('POST', '/configuration/filter', '[Filter]\nName=Intruder\nType=Dimmer\nConnections=I0=A3:O7,O0=A4:I5\n');
 
-    state().addFilter('DigitalPassthrough', { x: 0, y: 0 });
+    state().addFilter('Dimmer', { x: 0, y: 0 });
     const doomed = state().draft.at(-1)!;
     wire([moduleNodeId(3), 'O6'], [filterNodeId(doomed.key), 'I0']);
-    wire([filterNodeId(doomed.key), 'O0'], [moduleNodeId(5), 'I5']);
+    wire([filterNodeId(doomed.key), 'O0'], [moduleNodeId(4), 'I5']);
     state().renameFilter(filterKey('Garden'), 'Tuin');
 
     await state().applyChanges();

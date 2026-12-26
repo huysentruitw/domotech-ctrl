@@ -50,8 +50,7 @@ Commit messages and pull request titles follow
 
 ## Before opening it
 
-Run the tests that the `testing` skill lists for what changed, and read the whole diff against `main`. CI does not run the
-configurator's tests.
+Run the tests that the `testing` skill lists for what changed, and read the whole diff against `main`.
 
 ## Title and description
 

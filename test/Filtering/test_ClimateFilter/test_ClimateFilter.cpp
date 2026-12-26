@@ -393,7 +393,7 @@ void ClimateFilter_Restart_WarmRoom_ClosesTheValveOnce()
     TEST_ASSERT_EQUAL(0, CountSent(bus, RelayOn(0)));
 }
 
-void ClimateFilter_Restart_ColdRoom_DoesNotCloseTheValve()
+void ClimateFilter_Restart_ColdRoom_OpensTheValveWithTheFirstTemperature()
 {
     // Arrange
     MockBus bus;
@@ -401,17 +401,13 @@ void ClimateFilter_Restart_ColdRoom_DoesNotCloseTheValve()
     RelaisModule module(bus, 0x10, 8);
     Room room;
     TEST_ASSERT_TRUE(Pin::Connect(module.GetPin(PinDirection::Input, 0), room.filter->GetPin(PinDirection::Output, 0)));
-
-    // Act: the sensor can be polled after the valve
     module.Tick(0);
+
+    // Act
     room.ConnectSensor(18.0f);
-    module.Tick(0);
-    room.Wait(100);
-    module.Tick(0);
 
-    // Assert
-    TEST_ASSERT_EQUAL(0, CountSent(bus, RelayOff(0)));
-    TEST_ASSERT_GREATER_THAN(0, CountSent(bus, RelayOn(0)));
+    // Assert: without waiting for the minimum time between two switches
+    TEST_ASSERT_EQUAL(RelayOn(0), bus.LastExchangeData);
 }
 
 int main()
@@ -437,7 +433,7 @@ int main()
     RUN_TEST(ClimateFilter_State_IgnoresWhatItDoesNotKnow);
     RUN_TEST(ClimateFilter_State_IsSavedOnANewModeOrPreset);
     RUN_TEST(ClimateFilter_Restart_WarmRoom_ClosesTheValveOnce);
-    RUN_TEST(ClimateFilter_Restart_ColdRoom_DoesNotCloseTheValve);
+    RUN_TEST(ClimateFilter_Restart_ColdRoom_OpensTheValveWithTheFirstTemperature);
 
     return UNITY_END();
 }

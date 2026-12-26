@@ -296,127 +296,29 @@ void RelaisModule_LostCommands_AreAllSentAgain()
     TEST_ASSERT_TRUE(bus.ResponseQueue.empty());
 }
 
-// A module with two outputs in use; nothing uses the others
-struct ConnectedRelais
+void RelaisModule_Start_SendsOnlyTheConnectedOutputsOnce()
 {
-    static constexpr uint16_t Poll = 0x06;
-    static constexpr uint16_t On(int index) { return 0x01 | (index << 4); }
-    static constexpr uint16_t Off(int index) { return 0x02 | (index << 4); }
-
-    MockBus Bus;
-    RelaisModule Module { Bus, 0x20, 4 };
-    std::shared_ptr<Pin> First = PinFactory::CreateOutputPin<DigitalValue>();
-    std::shared_ptr<Pin> Second = PinFactory::CreateOutputPin<DigitalValue>();
-
-    ConnectedRelais()
+    for (const int failedPolls : { 0, 10 })
     {
-        Bus.SucceedsWhenQueueIsEmpty = true;
-        Pin::Connect(Module.GetPin(PinDirection::Input, 0), First);
-        Pin::Connect(Module.GetPin(PinDirection::Input, 1), Second);
+        // Arrange: the relais can still be in the state from before the restart
+        MockBus bus;
+        RelaisModule module(bus, 0x20, 4);
+        const auto output = PinFactory::CreateOutputPin<DigitalValue>();
+        Pin::Connect(module.GetPin(PinDirection::Input, 2), output);
+        for (auto i = 0; i < failedPolls; i++)
+            module.Tick(0);
+        bus.SucceedsWhenQueueIsEmpty = true;
+        bus.ClearCalls();
+
+        // Act: long enough for a module that is polled less often because it did not answer
+        for (auto tick = 0; tick < 256; tick++)
+            module.Tick(tick);
+
+        // Assert
+        const auto commands = std::count_if(bus.SentData.begin(), bus.SentData.end(), [](uint16_t data) { return data != 0x06; });
+        TEST_ASSERT_EQUAL(1, commands);
+        TEST_ASSERT_EQUAL(1, std::count(bus.SentData.begin(), bus.SentData.end(), 0x22)); // CMD2 (0x02) | (index(2) << 4)
     }
-
-    void AssertSent(const std::vector<uint16_t>& expected)
-    {
-        TEST_ASSERT_EQUAL(expected.size(), Bus.SentData.size());
-        for (size_t i = 0; i < expected.size(); i++)
-            TEST_ASSERT_EQUAL_HEX16(expected[i], Bus.SentData[i]);
-        Bus.ClearCalls();
-    }
-};
-
-void RelaisModule_Start_SendsTheConnectedOutputsOnceAtTheSecondPoll()
-{
-    // Arrange: the relais can still be in the state from before the restart
-    ConnectedRelais relais;
-
-    // Act & Assert
-    relais.Module.Tick(0);
-    relais.AssertSent({ relais.Poll });
-    relais.Module.Tick(0);
-    relais.AssertSent({ relais.Poll, relais.Off(0), relais.Off(1) });
-    relais.Module.Tick(0);
-    relais.AssertSent({ relais.Poll });
-}
-
-void RelaisModule_Start_NotAnsweringYet_SendsTheOutputsOnceItDoes()
-{
-    // Arrange
-    ConnectedRelais relais;
-    relais.Bus.SucceedsWhenQueueIsEmpty = false;
-    for (auto i = 0; i < 10; i++)
-        relais.Module.Tick(0);
-    relais.Bus.ClearCalls();
-    relais.Bus.SucceedsWhenQueueIsEmpty = true;
-
-    // Act: it is polled less often now
-    for (auto tick = 0; tick < 256; tick++)
-        relais.Module.Tick(tick);
-
-    // Assert
-    const auto& sent = relais.Bus.SentData;
-    TEST_ASSERT_EQUAL(1, std::count(sent.begin(), sent.end(), relais.Off(0)));
-    TEST_ASSERT_EQUAL(1, std::count(sent.begin(), sent.end(), relais.Off(1)));
-}
-
-void RelaisModule_Start_SwitchedOnAtOnce_FirstSwitchesTheOtherOff()
-{
-    // Arrange
-    ConnectedRelais relais;
-
-    // Act: the second one can still be on
-    relais.First->SetState(DigitalValue(true));
-
-    // Assert
-    relais.AssertSent({ });
-    relais.Module.Tick(0);
-    relais.AssertSent({ relais.Poll });
-    relais.Module.Tick(0);
-    relais.AssertSent({ relais.Poll, relais.Off(1), relais.On(0) });
-}
-
-void RelaisModule_LostOff_HoldsBackOnUntilItArrives()
-{
-    // Arrange
-    ConnectedRelais relais;
-    relais.Module.Tick(0);
-    relais.Second->SetState(DigitalValue(true));
-    relais.Module.Tick(0);
-    relais.Bus.SucceedsWhenQueueIsEmpty = false;
-    relais.Second->SetState(DigitalValue(false)); // Lost
-    relais.Bus.SucceedsWhenQueueIsEmpty = true;
-    relais.Bus.ClearCalls();
-
-    // Act
-    relais.First->SetState(DigitalValue(true));
-
-    // Assert
-    relais.AssertSent({ });
-    relais.Module.Tick(0);
-    relais.AssertSent({ relais.Poll, relais.Off(1), relais.On(0) });
-
-    // Nothing waits any more
-    relais.Second->SetState(DigitalValue(true));
-    relais.AssertSent({ relais.On(1) });
-}
-
-void RelaisModule_LostOff_LostAgain_StillHoldsBackOn()
-{
-    // Arrange
-    ConnectedRelais relais;
-    relais.Module.Tick(0);
-    relais.Module.Tick(0);
-    relais.Second->SetState(DigitalValue(true));
-    relais.Bus.SucceedsWhenQueueIsEmpty = false;
-    relais.Second->SetState(DigitalValue(false)); // Lost
-    relais.First->SetState(DigitalValue(true));
-    relais.Bus.ClearCalls();
-
-    // Act
-    relais.Bus.QueueResponse({ .Success = true }); // Poll; the command gets lost again
-    relais.Module.Tick(0);
-
-    // Assert
-    relais.AssertSent({ relais.Poll, relais.Off(1) });
 }
 
 int main()
@@ -434,11 +336,7 @@ int main()
     RUN_TEST(RelaisModule_LostCommand_IsSentAgainWithTheLatestState);
     RUN_TEST(RelaisModule_LostCommand_IsNotSentWhileTheModuleIsAbsent);
     RUN_TEST(RelaisModule_LostCommands_AreAllSentAgain);
-    RUN_TEST(RelaisModule_Start_SendsTheConnectedOutputsOnceAtTheSecondPoll);
-    RUN_TEST(RelaisModule_Start_NotAnsweringYet_SendsTheOutputsOnceItDoes);
-    RUN_TEST(RelaisModule_Start_SwitchedOnAtOnce_FirstSwitchesTheOtherOff);
-    RUN_TEST(RelaisModule_LostOff_HoldsBackOnUntilItArrives);
-    RUN_TEST(RelaisModule_LostOff_LostAgain_StillHoldsBackOn);
+    RUN_TEST(RelaisModule_Start_SendsOnlyTheConnectedOutputsOnce);
     
     return UNITY_END();
 }

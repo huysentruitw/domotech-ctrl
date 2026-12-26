@@ -24,7 +24,7 @@ HeatingSourceFilter::HeatingSourceFilter(std::string_view id) noexcept
 
     m_outputPins = {
         PinFactory::CreateOutputPin<DigitalValue>("Boiler"),
-        PinFactory::CreateOutputPin<DigitalValue>("Pump"),
+        PinFactory::CreateOutputPin("Pump", DigitalValue(true)), // The boiler can still be hot from before a restart
     };
 
     DefineSettings(Settings);
@@ -33,11 +33,6 @@ HeatingSourceFilter::HeatingSourceFilter(std::string_view id) noexcept
 void HeatingSourceFilter::Every100Ms() noexcept
 {
     Update(true);
-}
-
-void HeatingSourceFilter::OnPowerLost() noexcept
-{
-    m_startOverrun = false;
 }
 
 bool HeatingSourceFilter::IsBoilerOn() const noexcept
@@ -60,8 +55,7 @@ void HeatingSourceFilter::Update(bool timePassed) noexcept
     const uint32_t startDelay = static_cast<uint32_t>(GetSetting(StartDelaySetting) * 10);
     bool boilerOn = IsBoilerOn();
 
-    // The boiler can have been on until a restart, so let the pump cool it down. Not in the constructor, as the settings
-    // are not known there yet
+    // Not in the constructor, as the settings are not known there yet
     if (m_startOverrun)
     {
         m_startOverrun = false;

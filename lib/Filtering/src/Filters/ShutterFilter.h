@@ -25,10 +25,6 @@ public:
     // Rest between the two directions: reversing a motor that still turns damages it
     static constexpr uint8_t ReversePauseIn100Ms = 5;
 
-    // The motor can still turn after a restart, in an unknown direction, until the module has released both outputs.
-    // Longer than the pause above, as that takes a moment
-    static constexpr uint8_t StartPauseIn100Ms = 10;
-
     ShutterFilter(std::string_view id = {}) noexcept;
 
     void Open() noexcept;
@@ -64,7 +60,7 @@ private:
     uint32_t m_runTimeLeftIn100Ms = 0;
 
     ShutterCommand m_lastDirection = ShutterCommand::Stop;
-    uint8_t m_reversePauseLeftIn100Ms = StartPauseIn100Ms;
+    uint8_t m_reversePauseLeftIn100Ms = 0;
 
     std::optional<float> m_position;
     std::optional<uint8_t> m_targetPosition;
@@ -75,6 +71,7 @@ private:
     void Run(ShutterCommand direction) noexcept;
     void SwitchOnWhenAllowed() noexcept;
     void SwitchOff(ShutterCommand direction) noexcept;
+    void OnFeedback(ShutterCommand direction, bool isOn) noexcept;
     void StartReversePause(ShutterCommand direction) noexcept;
     void RunTowardsTarget() noexcept;
     void TrackMovement() noexcept;

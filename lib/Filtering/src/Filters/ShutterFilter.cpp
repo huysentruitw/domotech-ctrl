@@ -261,13 +261,22 @@ void ShutterFilter::OnPinStateChanged(const Pin& pin) noexcept
     }
     else if (pin == OpenFeedbackInputPin())
     {
-        // The relay has only released now, so the motor's rest starts here
-        if (pin.GetStateAs<DigitalValue>() == DigitalValue(false))
-            StartReversePause(ShutterCommand::Open);
+        OnFeedback(ShutterCommand::Open, pin.GetStateAs<DigitalValue>());
     }
     else if (pin == CloseFeedbackInputPin())
     {
-        if (pin.GetStateAs<DigitalValue>() == DigitalValue(false))
-            StartReversePause(ShutterCommand::Close);
+        OnFeedback(ShutterCommand::Close, pin.GetStateAs<DigitalValue>());
     }
+}
+
+void ShutterFilter::OnFeedback(ShutterCommand direction, bool isOn) noexcept
+{
+    const bool hasNotMovedYet = m_currentShutterCommand == ShutterCommand::Stop && m_lastDirection == ShutterCommand::Stop;
+
+    // The relay has only released now, so the motor's rest starts here
+    if (!isOn)
+        StartReversePause(direction);
+    // It was moving when the controller restarted: go on, so it stops at the end
+    else if (hasNotMovedYet)
+        Run(direction);
 }

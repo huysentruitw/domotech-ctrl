@@ -26,9 +26,6 @@ public:
 
     virtual void Every100Ms() noexcept { }
 
-    // Called when the filter is loaded after a power cut, before its pins are connected: what was on must not come back on
-    virtual void OnPowerLost() noexcept { }
-
     std::span<const SettingDescriptor> GetSettingDescriptors() const noexcept;
 
     bool TryApplySettings(std::string_view settings) noexcept;

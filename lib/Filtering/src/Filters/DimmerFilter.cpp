@@ -156,12 +156,6 @@ void DimmerFilter::ResumeOnTimer() noexcept
         SwitchOnWithTimer();
 }
 
-void DimmerFilter::OnPowerLost() noexcept
-{
-    m_resumeOnTimer = false;
-    SetOutputs(DimmerControlValue(0, 2));
-}
-
 void DimmerFilter::LoadState() noexcept
 {
     if (!m_stateStore)

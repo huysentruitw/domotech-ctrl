@@ -25,7 +25,7 @@ Manager::Manager(IStorage& storage, IBridge& bridge) noexcept
 {
 }
 
-void Manager::Start(StartReason reason) noexcept
+void Manager::Start() noexcept
 {
     LockGuard guard(m_syncRoot);
 
@@ -41,16 +41,13 @@ void Manager::Start(StartReason reason) noexcept
         [&](std::string_view id, std::string_view name, std::string_view typeName, std::string_view connections, std::string_view settings)
         {
             CreateFilterResult result{};
-            auto filter = CreateAndConnectFilter(id, name, typeName, connections, settings, result, reason);
+            auto filter = CreateAndConnectFilter(id, name, typeName, connections, settings, result);
 
             if (result.Status == CreateFilterStatus::InvalidSettings)
-                filter = CreateAndConnectFilter(id, name, typeName, connections, {}, result, reason);
+                filter = CreateAndConnectFilter(id, name, typeName, connections, {}, result);
 
             return filter;
         });
-
-    // Now, so a filter that has to switch something on again does it before the modules are told to switch off the rest
-    Every100Ms();
 
     for (auto& filter : m_filters)
         m_bridge.RegisterAsDevice(filter);
@@ -283,7 +280,7 @@ RemoveFilterStatus Manager::RemoveFilter(std::string_view id) noexcept
     return stored ? RemoveFilterStatus::NoError : RemoveFilterStatus::FailedToStoreFilters;
 }
 
-std::unique_ptr<Filter> Manager::CreateAndConnectFilter(std::string_view id, std::string_view name, std::string_view typeName, std::string_view connections, std::string_view settings, CreateFilterResult& result, StartReason reason) noexcept
+std::unique_ptr<Filter> Manager::CreateAndConnectFilter(std::string_view id, std::string_view name, std::string_view typeName, std::string_view connections, std::string_view settings, CreateFilterResult& result) noexcept
 {
     std::vector<std::pair<std::weak_ptr<Pin>, std::weak_ptr<Pin>>> pinConnections;
     auto fail = [&](CreateFilterStatus status, std::optional<size_t> failedAtMappingIndex = std::nullopt) -> std::unique_ptr<Filter>
@@ -306,9 +303,6 @@ std::unique_ptr<Filter> Manager::CreateAndConnectFilter(std::string_view id, std
 
     if (!filter->TryApplySettings(settings))
         return fail(CreateFilterStatus::InvalidSettings);
-
-    if (reason == StartReason::PowerOn)
-        filter->OnPowerLost();
 
     const auto mappings = TryParseConnections<MaxConnectionsPerFilter>(connections);
     if (!mappings)

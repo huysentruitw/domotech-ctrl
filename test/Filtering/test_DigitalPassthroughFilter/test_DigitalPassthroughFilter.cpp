@@ -86,8 +86,8 @@ void DigitalPassthroughFilter_Restart_SendsTheStateOfTheInput()
         module.Tick(0);
 
         // Assert
-        TEST_ASSERT_EQUAL(on ? 0 : 1, CountSent(bus, RelayOff(0)));
-        TEST_ASSERT_EQUAL(on, CountSent(bus, RelayOn(0)) > 0);
+        TEST_ASSERT_EQUAL(1, CountSent(bus, RelayOff(0)));
+        TEST_ASSERT_EQUAL(on ? 1 : 0, CountSent(bus, RelayOn(0)));
     }
 }
 

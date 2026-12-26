@@ -68,7 +68,7 @@ void setUp(void)
     storage->AddTestFile("Filter.ini", Filters);
     bridge = std::make_unique<RecordingBridge>();
     manager = std::make_unique<Manager>(*storage, *bridge);
-    manager->Start(StartReason::Restart);
+    manager->Start();
 }
 
 void tearDown(void)
@@ -398,7 +398,7 @@ void UpdateModule_ShowsInTheDescriptorAndSurvivesARestart()
     TEST_ASSERT_TRUE(ReadFile("Modules.ini").find("InitialData=0008\nInput.0=Lamp bureau\nOutput.0=Lamp bureau state\n") != std::string::npos);
 
     Manager restarted(*storage, *bridge);
-    restarted.Start(StartReason::Restart);
+    restarted.Start();
     TEST_ASSERT_TRUE(DescribeAllModules(restarted).find("Output.0=Lamp bureau state,DigitalValue\n") != std::string::npos);
 }
 
@@ -412,7 +412,7 @@ void UpdateModule_ModuleName_ShowsInTheDescriptorAndSurvivesARestart()
     TEST_ASSERT_TRUE(Contains(DescribeAllModules(*manager), "Id=A5\nType=Teleruptor\nAddress=5\nName=Fuse box\nInput.0="));
 
     Manager restarted(*storage, *bridge);
-    restarted.Start(StartReason::Restart);
+    restarted.Start();
     TEST_ASSERT_TRUE(Contains(DescribeAllModules(restarted), "Address=5\nName=Fuse box\n"));
 }
 
@@ -493,7 +493,7 @@ void Start_InvalidSettingsInTheFile_FallsBackToTheDefaults()
 
     // Act
     Manager restarted(*storage, *bridge);
-    restarted.Start(StartReason::Restart);
+    restarted.Start();
 
     // Assert
     TEST_ASSERT_EQUAL(RemoveFilterStatus::NoError, restarted.RemoveFilter("0000000c"));
@@ -520,7 +520,7 @@ void Start_RestoresTheClimateState()
 
     // Act
     Manager restarted(*storage, *bridge);
-    restarted.Start(StartReason::Restart);
+    restarted.Start();
 
     // Assert
     TEST_ASSERT_EQUAL(ClimateMode::Off, RegisteredClimate(room.Id)->GetMode());
@@ -542,7 +542,7 @@ void SettingThatNoLongerExists_IsDroppedWithTheNextUpdate()
 
     // Act & Assert: it still loads
     Manager restarted(*storage, *bridge);
-    restarted.Start(StartReason::Restart);
+    restarted.Start();
     TEST_ASSERT_NOT_NULL(RegisteredFilter(SwitchId).get());
 
     // Act & Assert
@@ -574,7 +574,8 @@ void RunningTimer_SurvivesAnUpdateAndARestart()
     // Act & Assert: so does the filter after a restart, until the time is over
     manager.reset();
     Manager restarted(*storage, *bridge);
-    restarted.Start(StartReason::Restart);
+    restarted.Start();
+    restarted.Every100Ms();
     TEST_ASSERT_TRUE(isOn(hall.Id));
     for (auto i = 0; i < 600; i++)
         restarted.Every100Ms();
@@ -595,7 +596,7 @@ void Start_ClimateFilterBeforeOthers_RestoresItsState()
 
     // Act
     Manager restarted(*storage, *bridge);
-    restarted.Start(StartReason::Restart);
+    restarted.Start();
 
     // Assert
     TEST_ASSERT_EQUAL(ClimateMode::Off, RegisteredClimate("0000000c")->GetMode());
@@ -653,7 +654,7 @@ void CreateFilter_SeveralButtonsOnOneInput_EachButtonToggles()
     // Act: load the stored filter again
     RecordingBridge otherBridge;
     Manager restarted(*storage, otherBridge);
-    restarted.Start(StartReason::Restart);
+    restarted.Start();
 
     // Assert
     std::shared_ptr<LightFilter> light;
@@ -703,24 +704,21 @@ void UpdateFilter_OneButtonLess_FreesOnlyThatButton()
     TEST_ASSERT_EQUAL(1, light->GetToggleInputPin().lock()->GetConnectedPins().size());
 }
 
-void Start_DimmerThatWasOn_IsOnAgainUnlessThePowerWasLost()
+void Start_DimmerThatWasOn_IsOnAgain()
 {
-    for (const auto& [reason, expected] : { std::pair(StartReason::Restart, 60), std::pair(StartReason::PowerOn, 0) })
-    {
-        // Arrange
-        manager.reset();
-        storage->WriteFile("Modules.ini", "[Module]\nType=Dimmer\nAddress=4\nInitialData=0000\n");
-        storage->WriteFile("Filter.ini", "[Filter]\nId=0000000d\nName=Living\nType=Dimmer\nConnections=O0=A4:I0\n");
-        storage->WriteFile("State_0000000d.ini", "[State]\nLevel=60\nOnTimer=Stopped\nCurrent=60\n");
+    // Arrange
+    manager.reset();
+    storage->WriteFile("Modules.ini", "[Module]\nType=Dimmer\nAddress=4\nInitialData=0000\n");
+    storage->WriteFile("Filter.ini", "[Filter]\nId=0000000d\nName=Living\nType=Dimmer\nConnections=O0=A4:I0\n");
+    storage->WriteFile("State_0000000d.ini", "[State]\nLevel=60\nOnTimer=Stopped\nCurrent=60\n");
 
-        // Act
-        Manager restarted(*storage, *bridge);
-        restarted.Start(reason);
+    // Act
+    Manager restarted(*storage, *bridge);
+    restarted.Start();
 
-        // Assert
-        const auto dimmer = std::static_pointer_cast<DimmerFilter>(RegisteredFilter("0000000d"));
-        TEST_ASSERT_EQUAL(expected, dimmer->GetControlOutputPin().lock()->GetStateAs<DimmerControlValue>().GetPercentage());
-    }
+    // Assert
+    const auto dimmer = std::static_pointer_cast<DimmerFilter>(RegisteredFilter("0000000d"));
+    TEST_ASSERT_EQUAL(60, dimmer->GetControlOutputPin().lock()->GetStateAs<DimmerControlValue>().GetPercentage());
 }
 
 int main(int argc, char** argv)
@@ -728,7 +726,7 @@ int main(int argc, char** argv)
     UNITY_BEGIN();
 
     RUN_TEST(Start_RestoresTheClimateState);
-    RUN_TEST(Start_DimmerThatWasOn_IsOnAgainUnlessThePowerWasLost);
+    RUN_TEST(Start_DimmerThatWasOn_IsOnAgain);
     RUN_TEST(RunningTimer_SurvivesAnUpdateAndARestart);
     RUN_TEST(Start_ClimateFilterBeforeOthers_RestoresItsState);
     RUN_TEST(UpdateFilter_KeepsTheClimateState);

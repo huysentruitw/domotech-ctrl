@@ -1,14 +1,5 @@
 #include "Module.h"
 
-namespace
-{
-    // Never for a dimmer: its outputs do not have to wait for each other
-    bool IsOn(const Pin& pin) noexcept
-    {
-        return pin.GetStateAs<DigitalValue>();
-    }
-}
-
 Module::Module(const Bus& bus, const uint8_t address, const ModuleType type) noexcept
     : m_bus(bus)
     , m_address(address)
@@ -31,13 +22,16 @@ void Module::Tick(uint16_t tick) noexcept
     if (response.Success)
     {
         m_priority = response.BoostPriority ? 1 : m_defaultPriority;
-        SendUnconfirmedOutputs();
 
+        // The outputs kept their state while the controller restarted, so send what they have to be now. Filters with
+        // feedback just got it from this first poll, and so keep on what is on
         if (!m_hasAnswered)
         {
             m_hasAnswered = true;
             MarkConnectedOutputsUnconfirmed();
         }
+
+        ResendUnconfirmedOutputs();
     }
     else
     {
@@ -61,32 +55,10 @@ void Module::UpdateOutput(const Pin& pin) noexcept
         return;
 
     const uint16_t mask = 1 << index;
-    const bool mustWait = IsOn(pin) && IsWaitingForOff();
-    if (!mustWait && SendOutput(index, pin))
+    if (SendOutput(index, pin))
         m_unconfirmedOutputs &= ~mask;
     else
         m_unconfirmedOutputs |= mask;
-}
-
-void Module::SendUnconfirmedOutputs() noexcept
-{
-    for (const bool on : { false, true })
-    {
-        if (on && IsWaitingForOff())
-            return;
-
-        for (uint8_t i = 0; m_unconfirmedOutputs != 0 && i < m_inputPins.size(); ++i)
-        {
-            const uint16_t mask = 1 << i;
-            if ((m_unconfirmedOutputs & mask) == 0 || IsOn(*m_inputPins[i]) != on)
-                continue;
-
-            if (!SendOutput(i, *m_inputPins[i]))
-                return; // Try again after the next poll
-
-            m_unconfirmedOutputs &= ~mask;
-        }
-    }
 }
 
 void Module::MarkConnectedOutputsUnconfirmed() noexcept
@@ -99,16 +71,19 @@ void Module::MarkConnectedOutputsUnconfirmed() noexcept
     }
 }
 
-bool Module::IsWaitingForOff() const noexcept
+void Module::ResendUnconfirmedOutputs() noexcept
 {
-    for (uint8_t i = 0; i < m_inputPins.size(); ++i)
+    for (uint8_t i = 0; m_unconfirmedOutputs != 0 && i < m_inputPins.size(); ++i)
     {
-        const bool isUnconfirmed = (m_unconfirmedOutputs & (1 << i)) != 0 || (!m_hasAnswered && m_inputPins[i]->IsConnected());
-        if (isUnconfirmed && !IsOn(*m_inputPins[i]))
-            return true;
-    }
+        const uint16_t mask = 1 << i;
+        if ((m_unconfirmedOutputs & mask) == 0)
+            continue;
 
-    return false;
+        if (!SendOutput(i, *m_inputPins[i]))
+            return; // Try again after the next poll
+
+        m_unconfirmedOutputs &= ~mask;
+    }
 }
 
 uint8_t Module::GetAddress() const noexcept

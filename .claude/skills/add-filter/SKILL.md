@@ -49,9 +49,9 @@ Start from `DigitalPassthroughFilter` for a simple filter, or `LightFilter` for 
   `LightFilter` does.
 - Time only comes from `Every100Ms()`. Count in steps of 100 ms.
 - With a feedback input connected, the feedback decides what the state is. Without it, assume the command worked.
-- A module keeps its state while the controller restarts, and is then told once what every connected output is. What must
-  stay on without feedback needs saved state: create its output pin with that as the initial value, as `DimmerFilter` does,
-  and undo it in `OnPowerLost`.
+- Modules keep their state while the controller restarts. At its first answer, a module is sent the state of every connected
+  output: what the feedback just reported, or else what the output pin was created with. That is off, unless the filter
+  saved it, as `DimmerFilter` does.
 - To save state, take an `IFilterStateStore*`, which may be null, pass it on in `FilterFactory`, and save only after the
   state has been stable for `SaveDelayIn100Ms`.
 

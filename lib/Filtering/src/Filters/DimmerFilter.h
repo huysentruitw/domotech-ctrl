@@ -63,7 +63,6 @@ private:
     uint8_t m_unchangedForIn100Ms = 0;
 
     void Every100Ms() noexcept override;
-    void OnPowerLost() noexcept override;
     void OnPinStateChanged(const Pin& pin) noexcept override;
 
     void OnPulseOnOnInput() noexcept;

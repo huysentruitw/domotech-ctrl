@@ -561,13 +561,10 @@ struct DimmerAfterRestart
     DimmerModule Module { Bus, 0x10, 16 };
     DimmerFilter Filter;
 
-    explicit DimmerAfterRestart(MockFilterStateStore* store = nullptr, bool powerLost = false)
+    explicit DimmerAfterRestart(MockFilterStateStore* store)
         : Filter("living", store)
     {
         Bus.SucceedsWhenQueueIsEmpty = true;
-        TEST_ASSERT_TRUE(Filter.TryApplySettings("OnDuration:10"));
-        if (powerLost)
-            static_cast<::Filter&>(Filter).OnPowerLost();
         TEST_ASSERT_TRUE(Pin::Connect(Module.GetPin(PinDirection::Input, 0), Filter.GetControlOutputPin()));
     }
 
@@ -676,27 +673,6 @@ void DimmerFilter_Restart_ToggledBeforeTheFirstTick_SwitchesOff()
     TEST_ASSERT_EQUAL(0, LevelOf(dimmer.Filter));
 }
 
-void DimmerFilter_PowerLost_StaysOff()
-{
-    for (const char* timer : { "Stopped", "Running" })
-    {
-        // Arrange
-        MockFilterStateStore store;
-        store.States["living"] = std::string("[State]\nLevel=40\nOnTimer=") + timer + "\nCurrent=40\n";
-
-        // Act
-        DimmerAfterRestart dimmer(&store, true);
-        dimmer.Poll();
-        WaitTicks(dimmer.Filter, 500);
-
-        // Assert: it does not even light up for a moment
-        dimmer.AssertOnlySent(0, timer);
-        TEST_ASSERT_EQUAL(40, dimmer.Filter.GetLastOnPercentage());
-        TEST_ASSERT_EQUAL(0, LevelOf(dimmer.Filter));
-        TEST_ASSERT_EQUAL_STRING("[State]\nLevel=40\nOnTimer=Stopped\nCurrent=0\n", store.States["living"].c_str());
-    }
-}
-
 int main()
 {
     UNITY_BEGIN();
@@ -736,7 +712,6 @@ int main()
     RUN_TEST(DimmerFilter_Restart_WasOn_SendsTheSameLevel);
     RUN_TEST(DimmerFilter_Restart_WasOffOrUnknown_SendsOff);
     RUN_TEST(DimmerFilter_Restart_ToggledBeforeTheFirstTick_SwitchesOff);
-    RUN_TEST(DimmerFilter_PowerLost_StaysOff);
     RUN_TEST(DimmerFilter_Restart_ModuleAnswersLater_StillGetsTheLevel);
 
     return UNITY_END();

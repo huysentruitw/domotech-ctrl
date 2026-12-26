@@ -14,7 +14,6 @@ public:
     HeatingSourceFilter(std::string_view id = {}) noexcept;
 
     void Every100Ms() noexcept override;
-    void OnPowerLost() noexcept override;
 
     bool IsBoilerOn() const noexcept;
     bool IsPumpOn() const noexcept;

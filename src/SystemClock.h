@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <ctime>
+#include <optional>
 
 class SystemClock final
 {
@@ -10,6 +11,7 @@ public:
 
     void Init() const noexcept;
 
+    std::optional<time_t> TryGetTime() const noexcept;
     struct tm GetCurrentTime() const noexcept;
     size_t WriteCurrentTime(char* buffer, size_t bufferSize) const noexcept;
 

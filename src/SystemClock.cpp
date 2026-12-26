@@ -2,6 +2,11 @@
 
 #include "esp_sntp.h"
 
+namespace
+{
+    constexpr time_t InvalidTime = 1735689600; // Start of 2025
+}
+
 SystemClock::SystemClock(const char* posixTimeZone) noexcept
     : m_posixTimeZone(posixTimeZone)
 {
@@ -15,6 +20,12 @@ void SystemClock::Init() const noexcept
     esp_sntp_setoperatingmode(ESP_SNTP_OPMODE_POLL);
     esp_sntp_setservername(0, "pool.ntp.org");
     esp_sntp_init();
+}
+
+std::optional<time_t> SystemClock::TryGetTime() const noexcept
+{
+    const time_t now = time(nullptr);
+    return now >= InvalidTime ? std::optional<time_t>(now) : std::nullopt;
 }
 
 struct tm SystemClock::GetCurrentTime() const noexcept

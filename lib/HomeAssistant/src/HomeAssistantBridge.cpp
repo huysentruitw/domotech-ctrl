@@ -25,12 +25,13 @@
 
 #define TAG "HA_BRIDGE"
 
-void HomeAssistantBridge::Init(const char* uri, const char* username, const char* password, IGraphAccess& graph) noexcept
+void HomeAssistantBridge::Init(const char* uri, const char* username, const char* password, std::string_view firmwareVersion, IGraphAccess& graph) noexcept
 {
     ESP_LOGI(TAG, "Init");
     m_eventBus = std::make_shared<EventBus>();
     m_mqttClient = std::make_shared<MqttClient>(uri, username, password, *m_eventBus, m_mqttStatus);
     m_processor = std::make_shared<Processor>(*m_mqttClient, *m_eventBus, graph);
+    m_healthReporter = std::make_unique<HealthReporter>(*m_mqttClient, m_mqttStatus, firmwareVersion);
 
     m_eventBus->Start(m_processor);
 }
@@ -38,6 +39,11 @@ void HomeAssistantBridge::Init(const char* uri, const char* username, const char
 void HomeAssistantBridge::Connect() noexcept
 {
     m_mqttClient->Connect();
+}
+
+void HomeAssistantBridge::ReportHealth(const ControllerHealth& health) noexcept
+{
+    m_healthReporter->Report(health);
 }
 
 bool HomeAssistantBridge::RegisterAsDevice(std::weak_ptr<Filter> filter) noexcept

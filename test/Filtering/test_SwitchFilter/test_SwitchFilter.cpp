@@ -84,6 +84,22 @@ void SwitchFilter_ToggleInput_ChangesControlOutput()
     TEST_ASSERT_EQUAL(DigitalValue(false), feedbackOutputPin->GetStateAs<DigitalValue>());
 }
 
+void SwitchFilter_FeedbackDisconnected_KeepsItsState()
+{
+    // Arrange
+    SwitchFilter filter;
+    auto modulePin = PinFactory::CreateOutputPin<DigitalValue>();
+    Pin::Connect(filter.GetFeedbackInputPin(), modulePin);
+    modulePin->SetState(DigitalValue(true));
+
+    // Act
+    Pin::Disconnect(filter.GetFeedbackInputPin(), modulePin);
+
+    // Assert
+    TEST_ASSERT_TRUE(filter.GetControlOutputPin().lock()->GetStateAs<DigitalValue>());
+    TEST_ASSERT_TRUE(filter.GetFeedbackOutputPin().lock()->GetStateAs<DigitalValue>());
+}
+
 void SwitchFilter_FeedbackInput_ForwardsToFeedbackOutput()
 {
     // Arrange
@@ -244,6 +260,7 @@ int main()
     RUN_TEST(SwitchFilter_Constructor_CreatesPins);
     RUN_TEST(SwitchFilter_ToggleInput_ChangesControlOutput);
     RUN_TEST(SwitchFilter_FeedbackInput_ForwardsToFeedbackOutput);
+    RUN_TEST(SwitchFilter_FeedbackDisconnected_KeepsItsState);
     RUN_TEST(SwitchFilter_OnInput_SwitchesOnAndStaysOn);
     RUN_TEST(SwitchFilter_OffInput_SwitchesOffAndStaysOff);
     RUN_TEST(SwitchFilter_OnAndOffInputsHeld_LastPulseWins);

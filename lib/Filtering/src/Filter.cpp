@@ -127,6 +127,18 @@ bool Filter::TryApplySettings(std::string_view settings) noexcept
     return true;
 }
 
+bool Filter::TryReplaceSettings(std::string_view settings) noexcept
+{
+    const auto previousValues = m_settingValues;
+    DefineSettings(m_settingDescriptors);
+
+    if (TryApplySettings(settings))
+        return true;
+
+    m_settingValues = previousValues;
+    return false;
+}
+
 std::string Filter::FormatSettings() const noexcept
 {
     std::string settings;

@@ -180,38 +180,34 @@ CreateFilterResult Manager::CreateFilter(std::string_view name, std::string_view
 
 namespace
 {
-    using PinConnections = std::vector<std::pair<std::weak_ptr<Pin>, std::weak_ptr<Pin>>>; // (input, output)
-
     // Outputs first: resetting the inputs afterwards then cannot ripple through to the pins on the other side
-    PinConnections DisconnectAllPins(const Node& node) noexcept
+    std::vector<PinConnection> GetConnections(const Node& node) noexcept
     {
-        PinConnections disconnected;
+        std::vector<PinConnection> connections;
 
         for (const auto direction : { PinDirection::Output, PinDirection::Input })
         {
             for (size_t i = 0; i < node.GetPinCount(direction); i++)
             {
-                const auto pin = node.GetPin(direction, i);
-                if (pin.expired())
+                const auto pin = node.GetPin(direction, i).lock();
+                if (!pin)
                     continue;
 
-                for (const auto& otherPin : pin.lock()->GetConnectedPins())
+                for (const auto& connectedPin : pin->GetConnectedPins())
                 {
-                    const auto& inputPin = direction == PinDirection::Input ? pin : otherPin;
-                    const auto& outputPin = direction == PinDirection::Input ? otherPin : pin;
-                    if (Pin::Disconnect(inputPin, outputPin))
-                        disconnected.emplace_back(inputPin, outputPin);
+                    if (const auto otherPin = connectedPin.lock())
+                        connections.push_back(direction == PinDirection::Input ? PinConnection { pin, otherPin } : PinConnection { otherPin, pin });
                 }
             }
         }
 
-        return disconnected;
+        return connections;
     }
 
-    void Reconnect(const PinConnections& connections) noexcept
+    void Disconnect(const std::vector<PinConnection>& connections) noexcept
     {
-        for (auto it = connections.rbegin(); it != connections.rend(); ++it)
-            Pin::Connect(it->first, it->second);
+        for (const auto& connection : connections)
+            Pin::Disconnect(connection.Input, connection.Output);
     }
 
     bool IsValidName(std::string_view name) noexcept
@@ -235,31 +231,41 @@ UpdateFilterResult Manager::UpdateFilter(std::string_view id, std::string_view n
     if (!typeName.empty() && typeName != existingTypeName)
         return { .Status = UpdateFilterStatus::TypeMismatch };
 
-    const std::string replacementName(name.empty() ? existing->GetName() : name);
-    const std::string replacementSettings(settings ? *settings : existing->FormatSettings());
+    const std::string previousName = existing->GetName();
+    const std::string previousSettings = existing->FormatSettings();
+    const std::string newName(name.empty() ? previousName : name);
 
-    // Frees the module pins, so the replacement can take over (some of) the same connections
-    const auto previousConnections = DisconnectAllPins(*existing);
+    if (!IsValidName(newName))
+        return { .Status = UpdateFilterStatus::InvalidReplacement, .Replacement = { .Status = CreateFilterStatus::InvalidName } };
 
+    if (settings && !existing->TryReplaceSettings(*settings))
+        return { .Status = UpdateFilterStatus::InvalidReplacement, .Replacement = { .Status = CreateFilterStatus::InvalidSettings } };
+
+    // The filter itself stays, so it keeps its state. The new connections are added before the old ones are removed, so
+    // a module that stays connected does not notice the update
     UpdateFilterResult result { .Status = UpdateFilterStatus::NoError };
-    auto replacement = CreateAndConnectFilter(existing->GetId(), replacementName, existingTypeName, connections, replacementSettings, result.Replacement);
-    if (!replacement)
+    const auto changes = AddConnections(*existing, connections, result.Replacement);
+    if (!changes)
     {
-        Reconnect(previousConnections);
+        existing->TryReplaceSettings(previousSettings);
         result.Status = UpdateFilterStatus::InvalidReplacement;
         return result;
     }
 
-    // On failure, this destroys the replacement, which disconnects its pins again
-    const auto storedReplacement = m_filters.ReplaceFilter(std::move(replacement), connections);
-    if (!storedReplacement)
+    existing->SetName(newName);
+
+    if (!m_filters.StoreFilter(*existing, connections))
     {
-        Reconnect(previousConnections);
+        Disconnect(changes->Added);
+        existing->SetName(previousName);
+        existing->TryReplaceSettings(previousSettings);
         result.Status = UpdateFilterStatus::FailedToStoreFilter;
         return result;
     }
 
-    m_bridge.RegisterAsDevice(storedReplacement);
+    // Also disconnects the Home Assistant device, which is replaced to pick up the new name and settings
+    Disconnect(changes->Obsolete);
+    m_bridge.RegisterAsDevice(existing);
     return result;
 }
 
@@ -282,13 +288,9 @@ RemoveFilterStatus Manager::RemoveFilter(std::string_view id) noexcept
 
 std::unique_ptr<Filter> Manager::CreateAndConnectFilter(std::string_view id, std::string_view name, std::string_view typeName, std::string_view connections, std::string_view settings, CreateFilterResult& result) noexcept
 {
-    std::vector<std::pair<std::weak_ptr<Pin>, std::weak_ptr<Pin>>> pinConnections;
-    auto fail = [&](CreateFilterStatus status, std::optional<size_t> failedAtMappingIndex = std::nullopt) -> std::unique_ptr<Filter>
+    auto fail = [&](CreateFilterStatus status) -> std::unique_ptr<Filter>
     {
         result.Status = status;
-        result.FailedAtMappingIndex = failedAtMappingIndex;
-        for (const auto& pinConnection : pinConnections)
-            Pin::Disconnect(pinConnection.first, pinConnection.second);
         return nullptr;
     };
 
@@ -304,11 +306,27 @@ std::unique_ptr<Filter> Manager::CreateAndConnectFilter(std::string_view id, std
     if (!filter->TryApplySettings(settings))
         return fail(CreateFilterStatus::InvalidSettings);
 
+    if (!AddConnections(*filter, connections, result))
+        return nullptr;
+
+    result.Status = CreateFilterStatus::NoError;
+    return filter;
+}
+
+std::optional<Manager::ConnectionChanges> Manager::AddConnections(const Filter& filter, std::string_view connections, CreateFilterResult& result) noexcept
+{
+    ConnectionChanges changes { .Added = {}, .Obsolete = GetConnections(filter) };
+    auto fail = [&](CreateFilterStatus status, std::optional<size_t> failedAtMappingIndex = std::nullopt) -> std::optional<ConnectionChanges>
+    {
+        result.Status = status;
+        result.FailedAtMappingIndex = failedAtMappingIndex;
+        Disconnect(changes.Added);
+        return std::nullopt;
+    };
+
     const auto mappings = TryParseConnections<MaxConnectionsPerFilter>(connections);
     if (!mappings)
         return fail(CreateFilterStatus::FailedToParseConnections);
-
-    pinConnections.reserve((*mappings).Count());
 
     for (size_t i = 0; i < (*mappings).Count(); i++)
     {
@@ -321,23 +339,26 @@ std::unique_ptr<Filter> Manager::CreateAndConnectFilter(std::string_view id, std
         if (remoteModule == nullptr)
             return fail(CreateFilterStatus::UnknownRemoteModule, i);
 
-        const auto filterPin = filter->GetPin(mapping.LocalPin.Direction, mapping.LocalPin.Index);
-        if (filterPin.expired())
+        const auto filterPin = filter.GetPin(mapping.LocalPin.Direction, mapping.LocalPin.Index).lock();
+        if (!filterPin)
             return fail(CreateFilterStatus::LocalPinIndexOutOfRange, i);
 
-        const auto remotePin = remoteModule->GetPin(mapping.RemotePin.Direction, mapping.RemotePin.Index);
-        if (remotePin.expired())
+        const auto remotePin = remoteModule->GetPin(mapping.RemotePin.Direction, mapping.RemotePin.Index).lock();
+        if (!remotePin)
             return fail(CreateFilterStatus::RemotePinIndexOutOfRange, i);
 
-        const auto& inputPin = mapping.LocalPin.Direction == PinDirection::Input ? filterPin : remotePin;
-        const auto& outputPin = mapping.LocalPin.Direction == PinDirection::Input ? remotePin : filterPin;
+        const auto connection = mapping.LocalPin.Direction == PinDirection::Input
+            ? PinConnection { filterPin, remotePin }
+            : PinConnection { remotePin, filterPin };
 
-        if (!Pin::Connect(inputPin, outputPin))
+        if (std::erase(changes.Obsolete, connection) > 0)
+            continue; // Connected already, and stays that way
+
+        if (!Pin::Connect(connection.Input, connection.Output))
             return fail(CreateFilterStatus::PinConnectionFailed, i);
 
-        pinConnections.emplace_back(inputPin, outputPin);
+        changes.Added.push_back(connection);
     }
 
-    result.Status = CreateFilterStatus::NoError;
-    return filter;
+    return changes;
 }

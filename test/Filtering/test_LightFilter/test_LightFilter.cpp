@@ -112,6 +112,22 @@ void LightFilter_ToggleInput_ChangesControlOutput()
     TEST_ASSERT_EQUAL(DigitalValue(false), feedbackOutputPin->GetStateAs<DigitalValue>());
 }
 
+void LightFilter_FeedbackDisconnected_KeepsItsState()
+{
+    // Arrange
+    LightFilter filter;
+    auto modulePin = PinFactory::CreateOutputPin<DigitalValue>();
+    Pin::Connect(filter.GetFeedbackInputPin(), modulePin);
+    modulePin->SetState(DigitalValue(true));
+
+    // Act
+    Pin::Disconnect(filter.GetFeedbackInputPin(), modulePin);
+
+    // Assert
+    TEST_ASSERT_TRUE(filter.GetControlOutputPin().lock()->GetStateAs<DigitalValue>());
+    TEST_ASSERT_TRUE(filter.GetFeedbackOutputPin().lock()->GetStateAs<DigitalValue>());
+}
+
 void LightFilter_FeedbackInput_ForwardsToFeedbackOutput()
 {
     // Arrange
@@ -513,6 +529,7 @@ int main()
     RUN_TEST(LightFilter_Constructor_CreatesPins);
     RUN_TEST(LightFilter_ToggleInput_ChangesControlOutput);
     RUN_TEST(LightFilter_FeedbackInput_ForwardsToFeedbackOutput);
+    RUN_TEST(LightFilter_FeedbackDisconnected_KeepsItsState);
     RUN_TEST(LightFilter_OnInput_SwitchesOnAndStaysOn);
     RUN_TEST(LightFilter_OffInput_SwitchesOffAndStaysOff);
     RUN_TEST(LightFilter_OnAndOffInputsHeld_LastPulseWins);

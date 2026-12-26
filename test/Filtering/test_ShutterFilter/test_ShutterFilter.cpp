@@ -429,6 +429,27 @@ void ShutterFilter_Position_NeedsBothTimes()
     TEST_ASSERT_TRUE(filter.SupportsPosition());
 }
 
+void ShutterFilter_TimesRemovedWhileMoving_StopsAndForgetsThePosition()
+{
+    // Arrange
+    ShutterFilter filter;
+    TEST_ASSERT_TRUE(filter.TryApplySettings("OpenTime:20,CloseTime:10"));
+    filter.Close();
+    WaitUntilStopped(filter);
+    filter.SetPosition(50);
+    Wait(filter, ShutterFilter::ReversePauseIn100Ms + 10);
+    TEST_ASSERT_TRUE(IsOpening(filter));
+
+    // Act
+    TEST_ASSERT_TRUE(filter.TryApplySettings("OpenTime:0,CloseTime:0"));
+    Wait(filter, 300);
+
+    // Assert
+    TEST_ASSERT_FALSE(IsOpening(filter));
+    TEST_ASSERT_FALSE(IsClosing(filter));
+    TEST_ASSERT_FALSE(filter.GetPosition().has_value());
+}
+
 void ShutterFilter_Position_IsKnownAfterAFullRun()
 {
     // Arrange
@@ -560,6 +581,7 @@ int main(int argc, char** argv)
     RUN_TEST(ShutterFilter_RunTime_IsLimitedWhileAButtonStaysPressed);
     RUN_TEST(ShutterFilter_Position_NeedsBothTimes);
     RUN_TEST(ShutterFilter_Position_IsKnownAfterAFullRun);
+    RUN_TEST(ShutterFilter_TimesRemovedWhileMoving_StopsAndForgetsThePosition);
     RUN_TEST(ShutterFilter_SetPosition_MovesFromTheKnownPosition);
     RUN_TEST(ShutterFilter_SetPosition_WithoutAKnownPosition_FirstGoesToTheNearestEnd);
     RUN_TEST(ShutterFilter_SetPosition_AllTheWay_RunsTheFullTime);

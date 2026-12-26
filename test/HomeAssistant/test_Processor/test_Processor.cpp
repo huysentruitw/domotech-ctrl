@@ -22,6 +22,44 @@ void tearDown(void)
     // Cleanup after each test
 }
 
+// Replaced by a new device while it is being published, like when its filter is updated at that moment
+class ReplacedDevice final : public MockDevice
+{
+public:
+    static inline bool DestroyedWhileLocked = false;
+
+    explicit ReplacedDevice(Processor& processor) noexcept : MockDevice("device-1"), m_processor(processor) {}
+    ~ReplacedDevice() noexcept override { DestroyedWhileLocked = mockGraph.IsLocked(); }
+
+    void SubscribeToStateChanges() noexcept override
+    {
+        m_processor.RegisterDevice(std::make_shared<MockDevice>("device-1"));
+    }
+
+    bool BuildDiscoveryPayload(char* buffer, size_t bufferLength) const noexcept override
+    {
+        TEST_ASSERT_TRUE(mockGraph.IsLocked());
+        return MockDevice::BuildDiscoveryPayload(buffer, bufferLength);
+    }
+
+private:
+    Processor& m_processor;
+};
+
+void Processor_DeviceReplacedWhilePublishing_IsReadAndDestroyedWithTheGraphLocked()
+{
+    // Arrange
+    Processor processor(mockMqttClient, mockEventBus, mockGraph);
+    processor.RegisterDevice(std::make_shared<ReplacedDevice>(processor));
+
+    // Act
+    processor.Process(BridgeEvent::CompleteDeviceRegistration("device-1"));
+
+    // Assert
+    TEST_ASSERT_TRUE(ReplacedDevice::DestroyedWhileLocked);
+    TEST_ASSERT_TRUE(mockMqttClient.HasPublicationWithTopic("homeassistant/switch/device-1/config"));
+}
+
 // Test: RegisterDevice enqueues CompleteDeviceRegistration event
 void Processor_RegisterDevice_EnqueuesCompleteDeviceRegistrationEvent()
 {
@@ -566,6 +604,7 @@ void Processor_ProcessMqttData_RetainedHomeAssistantOnline_RepublishesDiscovery(
 int main(void)
 {
     UNITY_BEGIN();
+    RUN_TEST(Processor_DeviceReplacedWhilePublishing_IsReadAndDestroyedWithTheGraphLocked);
     
     RUN_TEST(Processor_RegisterDevice_EnqueuesCompleteDeviceRegistrationEvent);
     RUN_TEST(Processor_UnregisterDevice_EnqueuesUnregisterDeviceEvent);

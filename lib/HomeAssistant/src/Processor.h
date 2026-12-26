@@ -48,7 +48,10 @@ private:
     void RepublishAllDiscovery() noexcept;
 
     void PublishDevice(IDevice& device, bool subscribe) noexcept;
-    void PublishDeviceDiscovery(const IDevice& device) noexcept;
+
+    // When the device was replaced or removed in the meantime, this destroys it, which disconnects it from its filter
+    void Release(std::shared_ptr<IDevice> device) noexcept;
+
     void PublishStates(const StateMessageList& states) noexcept;
     void PublishDeviceRemoval(const IDevice& device) noexcept;
 

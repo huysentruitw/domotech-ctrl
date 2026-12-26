@@ -39,6 +39,9 @@ void SwitchFilter::OnPinStateChanged(const Pin& pin) noexcept
     }
     else if (pin == FeedbackInputPin())
     {
+        if (!pin.IsConnected())
+            return; // Just disconnected, which says nothing about the switch
+
         const auto state = pin.GetStateAs<DigitalValue>();
         FeedbackOutputPin()->SetState(state);
         ControlOutputPin()->SetState(state);

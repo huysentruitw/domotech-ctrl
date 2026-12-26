@@ -29,6 +29,7 @@ public:
     std::span<const SettingDescriptor> GetSettingDescriptors() const noexcept;
 
     bool TryApplySettings(std::string_view settings) noexcept;
+    bool TryReplaceSettings(std::string_view settings) noexcept; // What is not listed goes back to its default
     std::string FormatSettings() const noexcept;
 
 protected:

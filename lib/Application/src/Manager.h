@@ -25,6 +25,14 @@
 
 using ChunkSinkFn = FunctionRef<bool(std::string_view chunk)>;
 
+struct PinConnection
+{
+    std::shared_ptr<Pin> Input;
+    std::shared_ptr<Pin> Output;
+
+    bool operator==(const PinConnection&) const noexcept = default;
+};
+
 class Manager final : public IGraphAccess
 {
 public:
@@ -59,6 +67,15 @@ private:
 
     uint16_t m_tick = 0;
     ScanLed m_scanLed;
+
+    struct ConnectionChanges
+    {
+        std::vector<PinConnection> Added;
+        std::vector<PinConnection> Obsolete; // Still connected
+    };
+
+    // Adds nothing when one of the connections fails
+    std::optional<ConnectionChanges> AddConnections(const Filter& filter, std::string_view connections, CreateFilterResult& result) noexcept;
 
     std::unique_ptr<Filter> CreateAndConnectFilter(std::string_view id, std::string_view name, std::string_view typeName, std::string_view connections, std::string_view settings, CreateFilterResult& result) noexcept;
 };

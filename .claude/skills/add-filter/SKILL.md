@@ -47,6 +47,8 @@ Start from `DigitalPassthroughFilter` for a simple filter, or `LightFilter` for 
 - The constructor creates the pins with `PinFactory`, then calls `DefineSettings`, then loads its state. Settings and
   connections are applied **after** the constructor: act on loaded state in the first `Every100Ms`, as `ResumeOnTimer` in
   `LightFilter` does.
+- An update from the configurator keeps the filter and its state. So settings and connections can also change while it runs,
+  for example while a shutter moves.
 - Time only comes from `Every100Ms()`. Count in steps of 100 ms.
 - With a feedback input connected, the feedback decides what the state is. Without it, assume the command worked.
 - To save state, take an `IFilterStateStore*`, which may be null, pass it on in `FilterFactory`, and save only after the

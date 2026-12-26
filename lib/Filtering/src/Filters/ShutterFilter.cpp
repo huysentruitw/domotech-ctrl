@@ -162,7 +162,14 @@ void ShutterFilter::TrackMovement() noexcept
 {
     const bool opening = m_currentShutterCommand == ShutterCommand::Open;
 
-    if (m_position && SupportsPosition())
+    // The settings can change while it moves
+    if (!SupportsPosition())
+    {
+        m_position.reset();
+        m_targetPosition.reset();
+    }
+
+    if (m_position)
     {
         const float step = 100.0f / GetTravelTimeIn100Ms(m_currentShutterCommand);
         m_position = std::clamp(*m_position + (opening ? step : -step), 0.0f, 100.0f);

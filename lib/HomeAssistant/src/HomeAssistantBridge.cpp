@@ -25,13 +25,14 @@
 
 #define TAG "HA_BRIDGE"
 
-void HomeAssistantBridge::Init(const char* uri, const char* username, const char* password, IGraphAccess& graph) noexcept
+void HomeAssistantBridge::Init(const char* uri, const char* username, const char* password, std::string_view firmwareVersion, IGraphAccess& graph) noexcept
 {
     ESP_LOGI(TAG, "Init");
     m_eventBus = std::make_shared<EventBus>();
     m_mqttClient = std::make_shared<MqttClient>(uri, username, password, *m_eventBus, m_mqttStatus);
     m_processor = std::make_shared<Processor>(*m_mqttClient, *m_eventBus, graph);
-    m_healthReporter = std::make_unique<HealthReporter>(*m_mqttClient);
+    m_healthReporter = std::make_unique<HealthReporter>(*m_mqttClient, m_mqttStatus, firmwareVersion);
+    m_filterAvailabilityReporter = std::make_unique<FilterAvailabilityReporter>(*m_mqttClient, m_mqttStatus);
 
     m_eventBus->Start(m_processor);
 }
@@ -41,12 +42,14 @@ void HomeAssistantBridge::Connect() noexcept
     m_mqttClient->Connect();
 }
 
-void HomeAssistantBridge::ReportHealth(const ControllerHealth& health, const std::map<std::string, bool>& availabilityByFilterId) noexcept
+void HomeAssistantBridge::ReportHealth(const ControllerHealth& health) noexcept
 {
-    if (m_mqttStatus.GetState() == MqttState::Connected)
-        m_healthReporter->PublishChanges(health, availabilityByFilterId);
-    else
-        m_healthReporter->PublishEverythingNextTime();
+    m_healthReporter->Report(health);
+}
+
+void HomeAssistantBridge::ReportFilterAvailability(const std::map<std::string, bool>& availabilityByFilterId) noexcept
+{
+    m_filterAvailabilityReporter->Report(availabilityByFilterId);
 }
 
 bool HomeAssistantBridge::RegisterAsDevice(std::weak_ptr<Filter> filter) noexcept

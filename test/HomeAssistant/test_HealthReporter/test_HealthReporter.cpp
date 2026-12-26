@@ -5,142 +5,168 @@
 #include "../../Mocks/MockMqttClient.h"
 
 #include <memory>
+#include <string>
 
 namespace
 {
     const ControllerHealth Health =
     {
-        .FirmwareVersion = "v1.2.3",
-        .SilentModules = "A11, A13",
+        .ModulesNotAnswering = "A11, A13",
         .WifiRssi = -61,
         .StartedAt = 1767225600, // 2026-01-01
         .LastRestart = "power on",
     };
 
+    std::unique_ptr<MqttStatus> mqttStatus;
     std::unique_ptr<MockMqttClient> mqttClient;
     std::unique_ptr<HealthReporter> reporter;
+
+    void AssertRetained(const char* topic, const std::string& expectedPayload)
+    {
+        const auto* message = mqttClient->FindPublicationByTopic(topic);
+        TEST_ASSERT_NOT_NULL_MESSAGE(message, topic);
+        TEST_ASSERT_TRUE(message->retain);
+        TEST_ASSERT_EQUAL_STRING(expectedPayload.c_str(), message->payload.c_str());
+    }
+
+    std::string DiscoveryPayload(const std::string& key, const std::string& name, const std::string& properties)
+    {
+        return "{\"unique_id\": \"domotech_controller_" + key + "\",\"name\": \"" + name + "\","
+            "\"device\": {\"identifiers\": [\"domotech_controller\"], \"name\": \"Domotech Controller\", "
+            "\"manufacturer\": \"Domotech\", \"model\": \"Controller\", \"sw_version\": \"v1.2.3\"},"
+            "\"availability_topic\": \"domo/status\",\"state_topic\": \"domo/health\",\"entity_category\": \"diagnostic\","
+            + properties + "}";
+    }
 }
 
 void setUp(void)
 {
+    mqttStatus = std::make_unique<MqttStatus>();
+    mqttStatus->OnConnected(0);
     mqttClient = std::make_unique<MockMqttClient>();
-    reporter = std::make_unique<HealthReporter>(*mqttClient);
+    reporter = std::make_unique<HealthReporter>(*mqttClient, *mqttStatus, "v1.2.3");
 }
 
 void tearDown(void)
 {
     reporter.reset();
     mqttClient.reset();
+    mqttStatus.reset();
 }
 
-void PublishChanges_FirstTime_PublishesTheSensors()
+void HealthReporter_FirstReport_PublishesDiscoveryOfEverySensor()
 {
     // Act
-    reporter->PublishChanges(Health, {});
+    reporter->Report(Health);
 
     // Assert
-    const auto* discovery = mqttClient->FindPublicationByTopic("homeassistant/sensor/domotech_controller_silent_modules/config");
-    TEST_ASSERT_NOT_NULL(discovery);
-    TEST_ASSERT_TRUE(discovery->retain);
-    TEST_ASSERT_EQUAL_STRING(
-        "{\"unique_id\": \"domotech_controller_silent_modules\",\"name\": \"Silent modules\","
-        "\"device\": {\"identifiers\": [\"domotech_controller\"], \"name\": \"Domotech Controller\", "
-        "\"manufacturer\": \"Domotech\", \"model\": \"Controller\", \"sw_version\": \"v1.2.3\"},"
-        "\"availability_topic\": \"domo/status\",\"state_topic\": \"domo/health\",\"entity_category\": \"diagnostic\","
-        "\"value_template\": \"{{ value_json.silent_modules[:255] }}\"}",
-        discovery->payload.c_str());
-    TEST_ASSERT_TRUE(mqttClient->HasPublicationWithTopic("homeassistant/sensor/domotech_controller_wifi_signal/config"));
-    TEST_ASSERT_TRUE(mqttClient->HasPublicationWithTopic("homeassistant/sensor/domotech_controller_started_at/config"));
-    TEST_ASSERT_TRUE(mqttClient->HasPublicationWithTopic("homeassistant/sensor/domotech_controller_last_restart/config"));
-
-    const auto* state = mqttClient->FindPublicationByTopic("domo/health");
-    TEST_ASSERT_NOT_NULL(state);
-    TEST_ASSERT_TRUE(state->retain);
-    TEST_ASSERT_EQUAL_STRING(
-        "{\"silent_modules\": \"A11, A13\",\"wifi_signal\": -61,"
-        "\"started_at\": \"2026-01-01T00:00:00+00:00\",\"last_restart\": \"power on\"}",
-        state->payload.c_str());
+    AssertRetained("homeassistant/sensor/domotech_controller_modules_not_answering/config",
+        DiscoveryPayload("modules_not_answering", "Modules not answering",
+            "\"value_template\": \"{{ value_json.modules_not_answering[:255] }}\""));
+    AssertRetained("homeassistant/sensor/domotech_controller_wifi_signal/config",
+        DiscoveryPayload("wifi_signal", "Wi-Fi signal",
+            "\"value_template\": \"{{ value_json.wifi_signal }}\",\"device_class\": \"signal_strength\","
+            "\"unit_of_measurement\": \"dBm\",\"state_class\": \"measurement\""));
+    AssertRetained("homeassistant/sensor/domotech_controller_started_at/config",
+        DiscoveryPayload("started_at", "Running since",
+            "\"value_template\": \"{{ value_json.started_at }}\",\"device_class\": \"timestamp\""));
+    AssertRetained("homeassistant/sensor/domotech_controller_last_restart/config",
+        DiscoveryPayload("last_restart", "Reason of last restart",
+            "\"value_template\": \"{{ value_json.last_restart }}\""));
 }
 
-void PublishChanges_UnknownValues_AreNull()
+void HealthReporter_FirstReport_PublishesTheState()
 {
     // Act
-    reporter->PublishChanges({ .SilentModules = "none", .LastRestart = "unknown" }, {});
+    reporter->Report(Health);
 
     // Assert
-    TEST_ASSERT_EQUAL_STRING(
-        "{\"silent_modules\": \"none\",\"wifi_signal\": null,\"started_at\": null,\"last_restart\": \"unknown\"}",
-        mqttClient->FindPublicationByTopic("domo/health")->payload.c_str());
+    AssertRetained("domo/health",
+        "{\"modules_not_answering\": \"A11, A13\",\"wifi_signal\": -61,"
+        "\"started_at\": \"2026-01-01T00:00:00+00:00\",\"last_restart\": \"power on\"}");
 }
 
-void PublishChanges_PublishesOnlyWhatChanged()
+void HealthReporter_UnknownValues_AreNull()
+{
+    // Act
+    reporter->Report({ .ModulesNotAnswering = "none", .LastRestart = "unknown" });
+
+    // Assert
+    AssertRetained("domo/health",
+        "{\"modules_not_answering\": \"none\",\"wifi_signal\": null,\"started_at\": null,\"last_restart\": \"unknown\"}");
+}
+
+void HealthReporter_NothingChanged_PublishesNothing()
 {
     // Arrange
-    reporter->PublishChanges(Health, {});
+    reporter->Report(Health);
     mqttClient->ClearAll();
 
-    // Act & Assert
-    reporter->PublishChanges(Health, {});
+    // Act
+    reporter->Report(Health);
+
+    // Assert
     TEST_ASSERT_EQUAL(0, mqttClient->GetPublicationCount());
+}
+
+void HealthReporter_HealthChanged_PublishesOnlyTheState()
+{
+    // Arrange
+    reporter->Report(Health);
+    mqttClient->ClearAll();
 
     auto changed = Health;
-    changed.SilentModules = "none";
-    reporter->PublishChanges(changed, {});
+    changed.ModulesNotAnswering = "none";
+
+    // Act
+    reporter->Report(changed);
+
+    // Assert
     TEST_ASSERT_EQUAL(1, mqttClient->GetPublicationCount());
     TEST_ASSERT_EQUAL_STRING("domo/health", mqttClient->GetPublicationAt(0).topic.c_str());
 }
 
-void PublishEverythingNextTime_PublishesUnchangedMessagesAgain()
+void HealthReporter_NotConnected_PublishesNothing()
 {
     // Arrange
-    reporter->PublishChanges(Health, {});
-    const auto count = mqttClient->GetPublicationCount();
+    mqttStatus->OnDisconnected(1);
+
+    // Act
+    reporter->Report(Health);
+
+    // Assert
+    TEST_ASSERT_EQUAL(0, mqttClient->GetPublicationCount());
+}
+
+void HealthReporter_ConnectedAgain_PublishesEverythingAgain()
+{
+    // Arrange
+    reporter->Report(Health);
+    const auto everything = mqttClient->GetPublicationCount();
+    mqttStatus->OnDisconnected(1);
+    reporter->Report(Health);
+    mqttStatus->OnConnected(2);
     mqttClient->ClearAll();
 
     // Act
-    reporter->PublishEverythingNextTime();
-    reporter->PublishChanges(Health, {});
+    reporter->Report(Health);
 
     // Assert
-    TEST_ASSERT_EQUAL(count, mqttClient->GetPublicationCount());
-}
-
-void PublishChanges_PublishesTheAvailabilityOfEachFilter()
-{
-    // Act
-    reporter->PublishChanges(Health, { { "lamp", true }, { "shutter", false } });
-
-    // Assert
-    TEST_ASSERT_EQUAL_STRING("online", mqttClient->FindPublicationByTopic("domo/dev/lamp/availability")->payload.c_str());
-    TEST_ASSERT_EQUAL_STRING("offline", mqttClient->FindPublicationByTopic("domo/dev/shutter/availability")->payload.c_str());
-}
-
-void PublishChanges_RemovedFilter_ClearsItsAvailability()
-{
-    // Arrange
-    reporter->PublishChanges(Health, { { "lamp", true } });
-    mqttClient->ClearAll();
-
-    // Act
-    reporter->PublishChanges(Health, {});
-
-    // Assert
-    const auto* availability = mqttClient->FindPublicationByTopic("domo/dev/lamp/availability");
-    TEST_ASSERT_NOT_NULL(availability);
-    TEST_ASSERT_EQUAL_STRING("", availability->payload.c_str());
-    TEST_ASSERT_TRUE(availability->retain);
+    TEST_ASSERT_EQUAL(5, everything);
+    TEST_ASSERT_EQUAL(everything, mqttClient->GetPublicationCount());
 }
 
 int main()
 {
     UNITY_BEGIN();
 
-    RUN_TEST(PublishChanges_FirstTime_PublishesTheSensors);
-    RUN_TEST(PublishChanges_UnknownValues_AreNull);
-    RUN_TEST(PublishChanges_PublishesOnlyWhatChanged);
-    RUN_TEST(PublishEverythingNextTime_PublishesUnchangedMessagesAgain);
-    RUN_TEST(PublishChanges_PublishesTheAvailabilityOfEachFilter);
-    RUN_TEST(PublishChanges_RemovedFilter_ClearsItsAvailability);
+    RUN_TEST(HealthReporter_FirstReport_PublishesDiscoveryOfEverySensor);
+    RUN_TEST(HealthReporter_FirstReport_PublishesTheState);
+    RUN_TEST(HealthReporter_UnknownValues_AreNull);
+    RUN_TEST(HealthReporter_NothingChanged_PublishesNothing);
+    RUN_TEST(HealthReporter_HealthChanged_PublishesOnlyTheState);
+    RUN_TEST(HealthReporter_NotConnected_PublishesNothing);
+    RUN_TEST(HealthReporter_ConnectedAgain_PublishesEverythingAgain);
 
     return UNITY_END();
 }

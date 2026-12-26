@@ -9,7 +9,7 @@ namespace
 {
     using PinSet = std::set<std::shared_ptr<Pin>>;
 
-    PinSet GetPinsOfSilentModules(const ModuleCollection& modules) noexcept
+    PinSet GetPinsOfModulesNotAnswering(const ModuleCollection& modules) noexcept
     {
         PinSet pins;
         for (const auto& module : modules)
@@ -57,14 +57,14 @@ namespace
 
 AvailabilityByFilterId DetermineFilterAvailability(const FilterCollection& filters, const ModuleCollection& modules) noexcept
 {
-    const auto silentPins = GetPinsOfSilentModules(modules);
+    const auto pinsNotAnswering = GetPinsOfModulesNotAnswering(modules);
 
     AvailabilityByFilterId availability;
     for (const auto& filter : filters)
     {
         const auto pins = GetControllingOrMeasuringPins(*filter);
         availability[filter->GetId()] = std::none_of(pins.begin(), pins.end(),
-            [&](const auto& pin) { return IsConnectedToAny(pin, silentPins); });
+            [&](const auto& pin) { return IsConnectedToAny(pin, pinsNotAnswering); });
     }
 
     return availability;

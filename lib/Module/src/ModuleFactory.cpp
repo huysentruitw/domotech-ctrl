@@ -2,6 +2,7 @@
 
 #include "Modules/DimmerModule.h"
 #include "Modules/InputModule.h"
+#include "Modules/PushButtonIrModule.h"
 #include "Modules/PushButtonLedModule.h"
 #include "Modules/PushButtonModule.h"
 #include "Modules/PushButtonTemperatureModule.h"
@@ -13,6 +14,7 @@ std::unique_ptr<Module> ModuleFactory::CreateModule(Bus& bus, ModuleType type, u
     if (type == ModuleType::Dimmer) return DimmerModule::CreateFromInitialData(bus, address, initialData);
     if (type == ModuleType::Input) return InputModule::CreateFromInitialData(bus, address, initialData);
     if (type == ModuleType::PushButton) return PushButtonModule::CreateFromInitialData(bus, address, initialData);
+    if (type == ModuleType::PushButtonWithIr) return PushButtonIrModule::CreateFromInitialData(bus, address, initialData);
     if (type == ModuleType::PushButtonWithLed) return PushButtonLedModule::CreateFromInitialData(bus, address, initialData);
     if (type == ModuleType::PushButtonWithTemperature) return PushButtonTemperatureModule::CreateFromInitialData(bus, address, initialData);
     if (type == ModuleType::Relais) return RelaisModule::CreateFromInitialData(bus, address, initialData);

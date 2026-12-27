@@ -12,7 +12,7 @@ ESP32-based home automation controller for managing various modules like dimmers
 - **Built on ESP32** using ESP-IDF framework
 - **Modular architecture** supporting multiple device types:
   - Dimmer modules for light control with brightness adjustment
-  - Push button modules (plain, with LEDs, or with a temperature sensor)
+  - Push button modules (plain, with LEDs, with a temperature sensor, or with an IR receiver)
   - Input modules for digital inputs
   - Relais and teleruptor modules for switching outputs
 - **RS-485 bus communication** for reliable device-to-controller communication
@@ -212,6 +212,7 @@ Modules are the physical devices found on the RS-485 bus:
 - **Dimmer**: Dimmable light outputs
 - **Input**: Digital inputs
 - **Push Button**: Momentary push buttons
+- **Push Button with IR**: Six push buttons combined with an infrared receiver; only the buttons are supported, received IR codes are ignored
 - **Push Button with LED**: Push buttons with controllable LEDs
 - **Push Button with Temperature**: Push buttons combined with a temperature sensor, with a setting to correct what the sensor measures by up to 5 °C
 - **Relais**: Relay outputs with feedback

@@ -515,7 +515,10 @@ export const useStore = create<Store>()((set, get) => {
     },
 
     select(nodeId) {
-      set({ nodes: get().nodes.map((n) => ((n.id === nodeId) === !!n.selected ? n : { ...n, selected: n.id === nodeId })) });
+      set({
+        nodes: get().nodes.map((n) => ((n.id === nodeId) === !!n.selected ? n : { ...n, selected: n.id === nodeId })),
+        selectedEdgeIds: [], // Or Delete would also remove a wire that was selected before
+      });
     },
 
     async discardChanges() {

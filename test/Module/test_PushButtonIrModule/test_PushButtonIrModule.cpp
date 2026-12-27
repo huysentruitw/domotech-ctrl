@@ -45,7 +45,6 @@ void PushButtonIrModule_CreatedByFactory_AlwaysHasSixButtons()
 {
     MockBus bus;
 
-    // An IR code can be waiting during detection, in the bits where other modules report their number of buttons
     for (const uint16_t initialData : { 0x0000, 0x1000 })
     {
         // Act
@@ -90,7 +89,7 @@ void PushButtonIrModule_Process_ButtonPressed_SetsOnlyItsPin()
         // Arrange
         MockBus bus;
         PushButtonIrModule module(bus, Address);
-        const uint16_t repeated = (masks[pressed] & 0x0F) << 8; // The module sends the lowest four buttons twice
+        const uint16_t repeated = (masks[pressed] & 0x0F) << 8;
         bus.QueueResponse(Status(masks[pressed] | repeated));
 
         // Act

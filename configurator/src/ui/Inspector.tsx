@@ -1,8 +1,9 @@
 import { Radio, RotateCw, Trash2, Unplug, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
-import { MAX_MAPPINGS_PER_FILTER, formatMapping, irCodeNumber, isValidSetting, pinKey, type FilterTypeDef, type Mapping, type SettingDef, type Settings } from '../api/model';
+import { MAX_MAPPINGS_PER_FILTER, formatMapping, isValidSetting, pinKey, type FilterTypeDef, type Mapping, type SettingDef, type Settings } from '../api/model';
 import { findPin, parseNodeId, possibleMembers, validateName, type DraftFilter } from '../domain/draft';
+import { parseIrSignal } from '../domain/irSignal';
 import { orderModulePins } from '../domain/layout';
 import { useStore } from '../state/store';
 import { useFilterStatus, useModule, useProblems } from './hooks';
@@ -268,6 +269,15 @@ function IrCodeButtons({ address, output, isWired }: { address: number; output: 
   );
 }
 
+function IrSignalDrawing({ code }: { code: string }) {
+  const { length, pulses } = parseIrSignal(code);
+  return (
+    <svg className="ir-signal" viewBox={`0 0 ${length} 1`} preserveAspectRatio="none" role="img" aria-label="Light pulses of this IR code">
+      <path d={pulses.map((pulse) => `M${pulse.start} 0h${pulse.length}v1h-${pulse.length}z`).join('')} />
+    </svg>
+  );
+}
+
 function ModuleInspector({ address }: { address: number }) {
   const module = useModule(address);
   const applyError = useStore((s) => s.applyErrors[`module:${address}`]);
@@ -300,20 +310,26 @@ function ModuleInspector({ address }: { address: number }) {
 
       <SettingsField owner={module.id} defs={module.settingDefs ?? []} values={module.settings ?? {}} onChange={(name, value) => setModuleSetting(address, name, value)} />
 
-      {module.hasIrCodes && <IrCodesField address={address} />}
+      {module.irCodes && <IrCodesField address={address} />}
 
       <div className="field">
         <span className="field-label">Pin names <span className="count">{module.inputs.length + module.outputs.length}</span></span>
         <span className="field-hint">Name the pins after what they are wired to; the controller stores the names.</span>
         <ul className="pin-table">
           {orderModulePins(module).map((pin) => {
+            const irCode = pin.direction === 'O' ? module.irCodes?.[pin.index] : undefined;
             const users = draft.filter((f) => f.connections.some((m) => m.address === address && m.remote.direction === pin.direction && m.remote.index === pin.index));
             return (
               <li key={pinKey(pin)} title={users.length > 0 ? `Wired to ${users.map((f) => f.name).join(', ')}` : 'Not wired'}>
                 <span className={`type-dot ${valueTypeClass(pin.valueType)}${users.length > 0 ? '' : ' hollow'}`} />
                 <span className="pin-key">{pinKey(pin)}</span>
                 <PinNameField address={address} moduleType={module.type} pin={pin} />
-                {irCodeNumber(module.type, pin) !== undefined && <IrCodeButtons address={address} output={pin.index} isWired={users.length > 0} />}
+                {irCode !== undefined && (
+                  <>
+                    <IrCodeButtons address={address} output={pin.index} isWired={users.length > 0} />
+                    <IrSignalDrawing code={irCode} />
+                  </>
+                )}
               </li>
             );
           })}

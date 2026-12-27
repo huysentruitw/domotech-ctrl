@@ -41,7 +41,6 @@ public:
     UpdateModuleStatus UpdateModule(uint8_t address, std::optional<std::string_view> name, const std::vector<PinNameUpdate>& pinNames, std::string_view settings = {}) noexcept;
     bool ForgetModule(uint8_t address) noexcept;
 
-    // See RemoteKeyLearner
     RemoteKeyResult LearnRemoteKey(uint8_t address, std::optional<uint8_t> output = std::nullopt) noexcept;
     RemoteKeyStatus ForgetRemoteKey(uint8_t address, uint8_t output) noexcept;
 

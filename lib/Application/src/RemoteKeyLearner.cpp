@@ -1,71 +1,58 @@
 #include "RemoteKeyLearner.h"
 
-#include <Modules/PushButtonIrModule.h>
-
 #include <string>
 
-RemoteKeyLearner::RemoteKeyLearner(ModuleCollection& modules) noexcept
-    : m_modules(modules)
+RemoteKeyResult RemoteKeyLearner::Learn(const std::shared_ptr<Module>& module, std::optional<uint8_t> output, SaveFn save) noexcept
 {
-}
-
-RemoteKeyResult RemoteKeyLearner::Learn(uint8_t address, std::optional<uint8_t> output) noexcept
-{
-    if (address != m_address)
+    if (m_learningModule.lock() != module)
         Stop();
-
-    const auto result = TryLearn(address, output);
-    m_address = address;
-    m_timeLeftIn100Ms = result.Status == RemoteKeyStatus::WaitingForKey ? LearningTimeIn100Ms : 0;
-    return result;
-}
-
-RemoteKeyResult RemoteKeyLearner::TryLearn(uint8_t address, std::optional<uint8_t> output) noexcept
-{
-    const auto module = m_modules.TryGetModuleByAddress(address);
-    if (!module)
-        return { .Status = RemoteKeyStatus::UnknownModule };
 
     auto* irModule = PushButtonIrModule::TryCast(module.get());
     if (!irModule)
         return { .Status = RemoteKeyStatus::NoIrReceiver };
 
-    if (output && !irModule->HasRemoteKey(*output))
+    m_learningModule = module;
+    const auto result = TryLearn(*irModule, output, save);
+    if (result.Status == RemoteKeyStatus::WaitingForKey)
+        m_timeLeftIn100Ms = LearningTimeIn100Ms;
+    else
+        Stop();
+
+    return result;
+}
+
+RemoteKeyResult RemoteKeyLearner::TryLearn(PushButtonIrModule& module, std::optional<uint8_t> output, SaveFn save) noexcept
+{
+    if (output && !module.HasRemoteKey(*output))
         return { .Status = RemoteKeyStatus::OutputOutOfRange };
 
-    const auto learnedOutput = output ? output : irModule->FindFreeOutput();
+    const auto learnedOutput = output ? output : module.FindFreeOutput();
     if (!learnedOutput)
         return { .Status = RemoteKeyStatus::TooManyKeys };
 
-    const auto code = irModule->GetCapturedCode();
+    const auto code = module.GetCapturedCode();
     if (!code)
     {
-        irModule->StartLearning();
+        module.StartLearning();
         return { .Status = RemoteKeyStatus::WaitingForKey };
     }
 
-    irModule->StopLearning();
-
-    if (const auto existing = irModule->FindRemoteKey(*code); existing && existing != learnedOutput)
+    if (const auto existing = module.FindRemoteKey(*code); existing && existing != learnedOutput)
         return { .Status = RemoteKeyStatus::AlreadyLearned, .Output = *existing };
 
-    const auto previousCode = irModule->GetRemoteKey(*learnedOutput);
-    irModule->SetRemoteKey(*learnedOutput, code);
-    if (m_modules.Save())
+    const auto previousCode = module.GetRemoteKey(*learnedOutput);
+    module.SetRemoteKey(*learnedOutput, code);
+    if (save())
         return { .Status = RemoteKeyStatus::NoError, .Output = *learnedOutput };
 
-    irModule->SetRemoteKey(*learnedOutput, previousCode);
-    irModule->RemoveUnusedOutputs();
+    module.SetRemoteKey(*learnedOutput, previousCode);
+    module.RemoveUnusedOutputs();
     return { .Status = RemoteKeyStatus::FailedToStoreModules };
 }
 
-RemoteKeyStatus RemoteKeyLearner::Forget(uint8_t address, uint8_t output) noexcept
+RemoteKeyStatus RemoteKeyLearner::Forget(Module& module, uint8_t output, SaveFn save) noexcept
 {
-    const auto module = m_modules.TryGetModuleByAddress(address);
-    if (!module)
-        return RemoteKeyStatus::UnknownModule;
-
-    auto* irModule = PushButtonIrModule::TryCast(module.get());
+    auto* irModule = PushButtonIrModule::TryCast(&module);
     if (!irModule)
         return RemoteKeyStatus::NoIrReceiver;
 
@@ -81,7 +68,7 @@ RemoteKeyStatus RemoteKeyLearner::Forget(uint8_t address, uint8_t output) noexce
     irModule->SetRemoteKey(output, std::nullopt);
     pin->SetName({});
     irModule->RemoveUnusedOutputs();
-    if (m_modules.Save())
+    if (save())
         return RemoteKeyStatus::NoError;
 
     irModule->SetRemoteKey(output, previousCode);
@@ -97,7 +84,10 @@ void RemoteKeyLearner::Every100Ms() noexcept
 
 void RemoteKeyLearner::Stop() noexcept
 {
-    const auto module = m_modules.TryGetModuleByAddress(m_address);
+    const auto module = m_learningModule.lock();
     if (auto* irModule = PushButtonIrModule::TryCast(module.get()))
         irModule->StopLearning();
+
+    m_learningModule.reset();
+    m_timeLeftIn100Ms = 0;
 }

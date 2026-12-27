@@ -1030,7 +1030,13 @@ void Start_FilterOnARemoteKey_IsConnected()
     TEST_ASSERT_EQUAL(RemoteKeyStatus::StillConnected, manager->ForgetRemoteKey(9, 7));
 
     manager->RemoveFilter("0000000a");
+    storage->FailWrites = true;
+    TEST_ASSERT_EQUAL(RemoteKeyStatus::FailedToStoreModules, manager->ForgetRemoteKey(9, 7));
+    TEST_ASSERT_TRUE(Contains(ReadFile("Modules.ini"), "RemoteKey.7=F8111\n"));
+
+    storage->FailWrites = false;
     TEST_ASSERT_EQUAL(RemoteKeyStatus::NoError, manager->ForgetRemoteKey(9, 7));
+    TEST_ASSERT_FALSE(Contains(ReadFile("Modules.ini"), "RemoteKey"));
 }
 
 void LearnRemoteKey_WaitsForAKey()
@@ -1042,6 +1048,7 @@ void LearnRemoteKey_WaitsForAKey()
 
     TEST_ASSERT_EQUAL(RemoteKeyStatus::WaitingForKey, manager->LearnRemoteKey(9).Status);
     TEST_ASSERT_EQUAL(RemoteKeyStatus::UnknownModule, manager->LearnRemoteKey(10).Status);
+    TEST_ASSERT_EQUAL(RemoteKeyStatus::UnknownModule, manager->ForgetRemoteKey(10, 6));
 }
 
 int main(int argc, char** argv)

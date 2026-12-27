@@ -21,7 +21,6 @@ Manager::Manager(IStorage& storage, IBridge& bridge) noexcept
     , m_busDriver()
     , m_bus(m_busDriver)
     , m_modules(storage, MODULES_FILE_NAME)
-    , m_remoteKeyLearner(m_modules)
     , m_filters(storage, FILTERS_FILE_NAME)
     , m_filterStates(storage)
 {
@@ -156,13 +155,23 @@ bool Manager::ForgetModule(uint8_t address) noexcept
 RemoteKeyResult Manager::LearnRemoteKey(uint8_t address, std::optional<uint8_t> output) noexcept
 {
     LockGuard guard(m_syncRoot);
-    return m_remoteKeyLearner.Learn(address, output);
+
+    const auto module = m_modules.TryGetModuleByAddress(address);
+    if (!module)
+        return { .Status = RemoteKeyStatus::UnknownModule };
+
+    return m_remoteKeyLearner.Learn(module, output, [&] { return m_modules.Save(); });
 }
 
 RemoteKeyStatus Manager::ForgetRemoteKey(uint8_t address, uint8_t output) noexcept
 {
     LockGuard guard(m_syncRoot);
-    return m_remoteKeyLearner.Forget(address, output);
+
+    const auto module = m_modules.TryGetModuleByAddress(address);
+    if (!module)
+        return RemoteKeyStatus::UnknownModule;
+
+    return m_remoteKeyLearner.Forget(*module, output, [&] { return m_modules.Save(); });
 }
 
 void Manager::ForgetEverything() noexcept

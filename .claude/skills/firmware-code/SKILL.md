@@ -17,6 +17,18 @@ Read "How it works" in [AGENTS.md](../../../AGENTS.md) first when you touch pins
 - Put file-local helpers and constants in an anonymous namespace.
 - Comments explain why, not what, in short plain English sentences.
 
+## Design
+
+Aim for high cohesion and low coupling. Before you finish, check every new constructor parameter, include and public method:
+
+- Does this class use it itself? If it only passes it on, move the dependency.
+- Does it belong to the job of this class? Keep what is specific to one type out of general classes, and a method with only
+  one caller probably belongs in that caller.
+- `Manager` connects the parts: it looks things up and decides when to save. Give a helper the object it works on, not the
+  collection to find it in.
+
+Use one term per concept everywhere, and start with the simplest version that works.
+
 ## Pitfalls
 
 - Use `std::string` to own or build text. It is fine on this board: `malloc()` uses the 8 MB of PSRAM. Do not build text on

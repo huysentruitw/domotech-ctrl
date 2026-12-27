@@ -123,13 +123,27 @@ Learned remote keys are not in the backup. On a new controller, learn them again
 
 The backup is saved like a browser download, so where it lands depends on the webview (normally the downloads folder).
 
+## Button labels
+
+**Labels** in the top bar shows the paper labels that go into the frames of the push button modules, with the names of the
+modules and buttons as they are in the configurator, also when not applied yet. A button without a name gets an empty label.
+Cut at the marks: the left half is the top row of buttons, the right half the bottom row, and hatched parts have no button.
+
+Long names break after spaces, hyphens and slashes, over at most three lines (`Coffee-table`). When that is not enough, the
+text gets smaller. **All caps**, on by default and remembered in the browser (or app) storage, prints the text for the buttons
+in capitals.
+
+The sizes must match the frame, so print on A4 at a scale of 100%, without "fit to page", and check that the line at the
+bottom of the page is exactly 100 mm long. They are in `src/domain/buttonLabels.ts` and were measured on a print-out of the
+original configuration software.
+
 ## Layout
 
 ```
 src/api/        INI parsing, the data model, the HTTP client
-src/domain/     draft filters, wiring rules, diffing against the controller, backups, auto layout (pure, unit tested)
+src/domain/     draft filters, wiring rules, diffing against the controller, backups, auto layout, button labels (pure, unit tested)
 src/state/      the zustand store: loading, editing, applying
-src/ui/         React components: canvas, nodes, sidebar, inspector, changes bar, device panel
+src/ui/         React components: canvas, nodes, sidebar, inspector, changes bar, device panel, button labels
 mock/           the fake controller (also used by the store tests)
 src-tauri/      the desktop shell
 ```

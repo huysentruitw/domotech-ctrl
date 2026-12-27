@@ -15,7 +15,7 @@ user or the existing code does not give them, ask.
 2. A class in `lib/Module/src/Modules`, and its case in `ModuleFactory.cpp`
 3. Tests in `test/Module`, with `MockBus`
 4. `MODULE_TYPES` in `configurator/mock/controller.mjs`
-5. `moduleTypeLabel` and `modulePinLabel` in `configurator/src/ui/labels.ts`
+5. `moduleTypeLabel` and `modulePinLabel` in `configurator/src/ui/labels.ts`; for buttons, also `SHAPES` in `configurator/src/domain/buttonLabels.ts`
 6. The module list in `README.md`
 
 Start from `TeleruptorModule` for a module with outputs and feedback, or `InputModule` for one that only reports.

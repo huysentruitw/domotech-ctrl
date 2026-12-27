@@ -112,6 +112,8 @@ interface State {
   confirmRequest: ConfirmRequest | null;
   passwordRequest: PasswordRequest | null;
   devicePanelOpen: boolean;
+  labelsOpen: boolean;
+  labelsAllCaps: boolean;
   theme: Theme;
 }
 
@@ -162,6 +164,8 @@ interface Actions {
   ask(request: Omit<ConfirmRequest, 'resolve'>): Promise<boolean>;
   askPassword(request: Omit<PasswordRequest, 'resolve'>): Promise<string | null>;
   setDevicePanelOpen(open: boolean): void;
+  setLabelsOpen(open: boolean): void;
+  setLabelsAllCaps(allCaps: boolean): void;
   setTheme(theme: Theme): void;
 }
 
@@ -326,6 +330,8 @@ export const useStore = create<Store>()((set, get) => {
     confirmRequest: null,
     passwordRequest: null,
     devicePanelOpen: false,
+    labelsOpen: false,
+    labelsAllCaps: loadSetting('labelsAllCaps', 'true') === 'true',
     theme: loadSetting('theme', 'system') as Theme,
 
     setHost(host) {
@@ -878,6 +884,15 @@ export const useStore = create<Store>()((set, get) => {
 
     setDevicePanelOpen(open) {
       set({ devicePanelOpen: open });
+    },
+
+    setLabelsOpen(open) {
+      set({ labelsOpen: open });
+    },
+
+    setLabelsAllCaps(allCaps) {
+      saveSetting('labelsAllCaps', String(allCaps));
+      set({ labelsAllCaps: allCaps });
     },
 
     setTheme(theme) {

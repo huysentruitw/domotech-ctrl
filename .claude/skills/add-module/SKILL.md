@@ -33,7 +33,8 @@ Start from `TeleruptorModule` for a module with outputs and feedback, or `InputM
   `PushButtonIrModule` does for IR codes. Keep anything about one type of module out of `ModuleCollection`.
 - Filters connect by pin index, so never reorder the pins of an existing module.
 - `Process` is one poll. Return `Success = false` when the exchange failed, so that the module is polled less often, and
-  `BoostPriority = true` to be polled on every tick for a while.
+  `BoostPriority = true` to be polled on every tick for a while. A module that reports what people do passes `InputPriority`
+  to the constructor of `Module`, to be polled more often than the others.
 - `Exchange(data, forceDataExchange)`: without forcing, a module may answer briefly that nothing changed, and then
   `RespondedWithTypeAndData` is false. Force it until the first full answer, to learn the state after a start.
 - Send commands from `OnPinStateChanged` through `UpdateOutput(pin)` and override `SendOutput`. Return whether the module

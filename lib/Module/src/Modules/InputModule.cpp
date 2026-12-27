@@ -5,7 +5,7 @@
 static const uint8_t InputMasks8[8] = { 0x10, 0x20, 0x40, 0x80, 0x08, 0x04, 0x02, 0x01 };
 
 InputModule::InputModule(const Bus& bus, const uint8_t address, const uint8_t numberOfInputs) noexcept
-    : Module(bus, address, ModuleType::Input)
+    : Module(bus, address, ModuleType::Input, InputPriority)
     , m_numberOfInputs(numberOfInputs)
 {
     m_outputPins.reserve(m_numberOfInputs);

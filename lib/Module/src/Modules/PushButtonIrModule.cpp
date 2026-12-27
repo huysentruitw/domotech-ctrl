@@ -28,7 +28,7 @@ namespace
 }
 
 PushButtonIrModule::PushButtonIrModule(const Bus& bus, const uint8_t address) noexcept
-    : Module(bus, address, ModuleType::PushButtonWithIr)
+    : Module(bus, address, ModuleType::PushButtonWithIr, InputPriority)
 {
     constexpr size_t NumberOfOutputs = NumberOfButtons + MaxIrCodes;
     m_outputPins.reserve(NumberOfOutputs);

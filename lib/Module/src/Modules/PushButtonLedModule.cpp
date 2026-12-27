@@ -5,7 +5,7 @@
 static const uint8_t ButtonMasks4[8] = { 0x08, 0x04, 0x02, 0x01 };
 
 PushButtonLedModule::PushButtonLedModule(const Bus& bus, const uint8_t address, const uint8_t numberOfButtons) noexcept
-    : Module(bus, address, ModuleType::PushButtonWithLed)
+    : Module(bus, address, ModuleType::PushButtonWithLed, InputPriority)
     , m_numberOfButtons(numberOfButtons)
 {
     m_outputPins.reserve(m_numberOfButtons);

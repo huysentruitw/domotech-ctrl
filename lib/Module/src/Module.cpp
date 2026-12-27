@@ -1,10 +1,10 @@
 #include "Module.h"
 
-Module::Module(const Bus& bus, const uint8_t address, const ModuleType type) noexcept
+Module::Module(const Bus& bus, const uint8_t address, const ModuleType type, const uint8_t defaultPriority) noexcept
     : m_bus(bus)
     , m_address(address)
     , m_type(type)
-    , m_defaultPriority(8)
+    , m_defaultPriority(defaultPriority)
 {
     char id[8];
     int len = snprintf(id, sizeof(id), "A%u", m_address);

@@ -16,7 +16,7 @@ namespace
 }
 
 PushButtonTemperatureModule::PushButtonTemperatureModule(const Bus& bus, const uint8_t address, const uint8_t numberOfButtons) noexcept
-    : Module(bus, address, ModuleType::PushButtonWithTemperature)
+    : Module(bus, address, ModuleType::PushButtonWithTemperature, InputPriority)
     , m_numberOfButtons(numberOfButtons)
 {
     // Output pins: one per button, followed by the temperature

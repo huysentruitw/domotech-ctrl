@@ -19,7 +19,7 @@ struct ProcessResponse
 class Module : public Node
 {
 public:
-    Module(const Bus& bus, const uint8_t address, const ModuleType moduleType) noexcept;
+    Module(const Bus& bus, const uint8_t address, const ModuleType moduleType, const uint8_t defaultPriority = NormalPriority) noexcept;
 
     virtual uint16_t GenerateInitialData() const noexcept = 0;
 
@@ -43,6 +43,10 @@ public:
     virtual void LoadStoredData(std::string_view key, std::string_view value) noexcept {}
 
 protected:
+    // A module is polled once every this many ticks, so a lower number comes first
+    static constexpr uint8_t NormalPriority = 8;
+    static constexpr uint8_t InputPriority = 4; // For buttons and inputs: someone is waiting for the light to react
+
     ScanResponse Exchange(const uint16_t data, const bool forceDataExchange) const noexcept;
 
     // Sends the state of an input pin to the module. When the module does not confirm it, Tick sends it again after
@@ -61,7 +65,7 @@ private:
     const ModuleType m_type;
     std::string m_name;
 
-    static constexpr uint8_t LowestPriority = 128; // Polled once every this many ticks
+    static constexpr uint8_t LowestPriority = 128;
     const uint8_t m_defaultPriority;
     uint8_t m_priority;
 

@@ -133,6 +133,9 @@ not edit `sdkconfig.esp32s3` by hand.
 - C++ reports failures with return values, not exceptions, and marks functions `noexcept`. See `firmware-code`.
 - Configurator: keep logic in `configurator/src/domain/` as pure, tested functions, and the components in
   `configurator/src/ui/` thin. The canvas must enforce the same rules as the firmware.
+- Aim for high cohesion and low coupling, in both code bases. For C++, see "Design" in `firmware-code`. In the configurator,
+  check every new prop, parameter, import and export: does this component or function use it itself, and does it belong to
+  its job? If it only passes it on, move the dependency. Use one term per concept, the same as in the firmware.
 - Comments explain why, not what. Documentation and messages use short, plain English sentences.
 - Commit messages and pull request titles follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/):
   `feat: ...`, `fix(configurator): ...`. Pull requests go to `main`.

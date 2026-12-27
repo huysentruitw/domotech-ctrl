@@ -323,13 +323,11 @@ function ModuleInspector({ address }: { address: number }) {
               <li key={pinKey(pin)} title={users.length > 0 ? `Wired to ${users.map((f) => f.name).join(', ')}` : 'Not wired'}>
                 <span className={`type-dot ${valueTypeClass(pin.valueType)}${users.length > 0 ? '' : ' hollow'}`} />
                 <span className="pin-key">{pinKey(pin)}</span>
-                <PinNameField address={address} moduleType={module.type} pin={pin} />
-                {irCode !== undefined && (
-                  <>
-                    <IrCodeButtons address={address} output={pin.index} isWired={users.length > 0} />
-                    <IrSignalDrawing code={irCode} />
-                  </>
-                )}
+                <div className="pin-name">
+                  <PinNameField address={address} moduleType={module.type} pin={pin} />
+                  {irCode !== undefined && <IrSignalDrawing code={irCode} />}
+                </div>
+                {irCode !== undefined && <IrCodeButtons address={address} output={pin.index} isWired={users.length > 0} />}
               </li>
             );
           })}

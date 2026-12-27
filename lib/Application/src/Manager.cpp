@@ -1,6 +1,6 @@
 #include "Manager.h"
 
-#include "FilterConnections.h"
+#include "ConnectionsParser.h"
 
 #include <FilterFactory.h>
 #include <Filters/GroupFilter.h>
@@ -303,44 +303,58 @@ UpdateFilterResult Manager::UpdateFilter(std::string_view id, std::string_view n
     if (!typeName.empty() && typeName != GetFilterTypeName(filter->GetType()))
         return { .Status = UpdateFilterStatus::TypeMismatch };
 
-    const auto invalid = [](CreateFilterResult result) -> UpdateFilterResult
-    {
-        return { .Status = UpdateFilterStatus::InvalidReplacement, .Replacement = std::move(result) };
-    };
-
-    // Everything is checked and stored with a replacement that is never connected. Only then, the filter itself changes,
-    // so it keeps its state and what is on stays on
-    const auto replacement = FilterFactory::TryCreateFilter(filter->GetType(), filter->GetId());
-    auto status = TryConfigure(*replacement,
+    // Checks and stores the change with a replacement that is never connected. The filter itself only changes when all of
+    // that worked, and keeps its state
+    const auto replacement = FilterFactory::TryCreateFilter(filter->GetType(), id);
+    UpdateFilterResult result { .Status = UpdateFilterStatus::InvalidReplacement };
+    result.Replacement.Status = TryConfigure(*replacement,
         name.empty() ? std::string_view(filter->GetName()) : name,
         settings ? *settings : filter->FormatSettings(),
         schedule ? *schedule : filter->GetSchedule().Format());
-    if (status != CreateFilterStatus::NoError)
-        return invalid({ .Status = status });
+    if (result.Replacement.Status != CreateFilterStatus::NoError)
+        return result;
 
-    CreateFilterResult result{};
-    const auto wantedConnections = TryResolveConnections(*filter, m_modules, connections, result);
-    if (!wantedConnections)
-        return invalid(std::move(result));
+    const auto newConnections = TryResolveConnections(*filter, connections, result.Replacement);
+    if (!newConnections)
+        return result;
 
     // Members it keeps are not checked: one that no longer exists must not stop every other change
     if (members)
-        status = TrySetMembers(*replacement, *members);
+        result.Replacement.Status = TrySetMembers(*replacement, *members);
     else
         replacement->TrySetMembers(filter->FormatMembers());
 
-    if (status != CreateFilterStatus::NoError)
-        return invalid({ .Status = status });
+    if (result.Replacement.Status != CreateFilterStatus::NoError)
+        return result;
+
+    CreateFilterResult ignored{};
+    const auto oldConnections = TryResolveConnections(*filter, m_filters.ReadConnections(id), ignored);
 
     if (!m_filters.UpdateInFile(*replacement, connections))
         return { .Status = UpdateFilterStatus::FailedToStoreFilter };
 
-    // Before the connections: an input that is already on counts as a pulse
+    // Before connecting: an input that is already on counts as a pulse
     TryConfigure(*filter, replacement->GetName(), replacement->FormatSettings(), replacement->GetSchedule().Format());
-    ChangeConnections(*filter, FindConnections(*filter, m_modules), *wantedConnections);
-    ChangeMembers(*filter, replacement->FormatMembers());
 
-    m_bridge.RegisterAsDevice(filter); // Again, as Home Assistant has to know the new name and settings
+    // The old ones first, or a moving shutter could switch on both of its relays when its outputs are swapped
+    for (const auto& connection : oldConnections.value_or(PinConnections {}))
+    {
+        if (std::find(newConnections->begin(), newConnections->end(), connection) == newConnections->end())
+            Pin::Disconnect(connection.first, connection.second);
+    }
+
+    for (const auto& [inputPin, outputPin] : *newConnections)
+        Pin::Connect(inputPin, outputPin); // Does nothing when they are connected already
+
+    // Only a group has members
+    if (filter->GetMembers() != replacement->GetMembers())
+    {
+        filter->TrySetMembers(replacement->FormatMembers());
+        static_cast<GroupFilter&>(*filter).UnlinkMembers();
+        LinkGroups();
+    }
+
+    m_bridge.RegisterAsDevice(filter);
     return { .Status = UpdateFilterStatus::NoError };
 }
 
@@ -377,26 +391,6 @@ CreateFilterStatus Manager::TrySetMembers(Filter& filter, std::string_view membe
     return CreateFilterStatus::NoError;
 }
 
-void Manager::ChangeMembers(Filter& filter, std::string_view members) noexcept
-{
-    if (filter.GetType() != FilterType::Group)
-        return;
-
-    const auto previousMembers = filter.GetMembers();
-    filter.TrySetMembers(members);
-
-    // The new ones first, so the group does not go off while one of them is on
-    LinkGroups();
-
-    for (const auto& id : previousMembers)
-    {
-        const auto& current = filter.GetMembers();
-        const auto member = m_filters.TryGetFilterById(id);
-        if (member && std::find(current.begin(), current.end(), id) == current.end())
-            static_cast<GroupFilter&>(filter).UnlinkMember(*member);
-    }
-}
-
 void Manager::LinkGroups() noexcept
 {
     for (const auto& filter : m_filters)
@@ -420,10 +414,61 @@ std::unique_ptr<Filter> Manager::CreateAndConnectFilter(std::string_view id, std
     if (result.Status != CreateFilterStatus::NoError)
         return nullptr;
 
-    const auto wantedConnections = TryResolveConnections(*filter, m_modules, connections, result);
-    if (!wantedConnections)
+    const auto pinConnections = TryResolveConnections(*filter, connections, result);
+    if (!pinConnections)
         return nullptr;
 
-    ChangeConnections(*filter, {}, *wantedConnections);
+    for (const auto& [inputPin, outputPin] : *pinConnections)
+        Pin::Connect(inputPin, outputPin);
+
     return filter;
+}
+
+std::optional<Manager::PinConnections> Manager::TryResolveConnections(const Filter& filter, std::string_view connections, CreateFilterResult& result) const noexcept
+{
+    const auto fail = [&](CreateFilterStatus status, std::optional<size_t> failedAtMappingIndex = std::nullopt)
+    {
+        result.Status = status;
+        result.FailedAtMappingIndex = failedAtMappingIndex;
+        return std::nullopt;
+    };
+
+    const auto mappings = TryParseConnections<MaxConnectionsPerFilter>(connections);
+    if (!mappings)
+        return fail(CreateFilterStatus::FailedToParseConnections);
+
+    PinConnections pinConnections;
+    pinConnections.reserve((*mappings).Count());
+
+    for (size_t i = 0; i < (*mappings).Count(); i++)
+    {
+        const auto& mapping = (*mappings)[i];
+
+        if (mapping.LocalPin.Direction == mapping.RemotePin.Direction)
+            return fail(CreateFilterStatus::PinDirectionsMismatch, i);
+
+        const auto remoteModule = m_modules.TryGetModuleByAddress(mapping.RemoteModule.Address);
+        if (remoteModule == nullptr)
+            return fail(CreateFilterStatus::UnknownRemoteModule, i);
+
+        const auto filterPin = filter.GetPin(mapping.LocalPin.Direction, mapping.LocalPin.Index).lock();
+        if (!filterPin)
+            return fail(CreateFilterStatus::LocalPinIndexOutOfRange, i);
+
+        const auto remotePin = remoteModule->GetPin(mapping.RemotePin.Direction, mapping.RemotePin.Index).lock();
+        if (!remotePin)
+            return fail(CreateFilterStatus::RemotePinIndexOutOfRange, i);
+
+        const auto connection = mapping.LocalPin.Direction == PinDirection::Input
+            ? std::make_pair(filterPin, remotePin)
+            : std::make_pair(remotePin, filterPin);
+
+        const bool isDuplicate = std::find(pinConnections.begin(), pinConnections.end(), connection) != pinConnections.end();
+        if (isDuplicate || filterPin->GetState().index() != remotePin->GetState().index())
+            return fail(CreateFilterStatus::PinConnectionFailed, i);
+
+        pinConnections.push_back(connection);
+    }
+
+    return pinConnections;
 }

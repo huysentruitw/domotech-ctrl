@@ -24,6 +24,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 using ChunkSinkFn = FunctionRef<bool(std::string_view chunk)>;
@@ -54,6 +55,8 @@ public:
     void RunWithGraphLocked(FunctionRef<void()> action) noexcept override;
 
 private:
+    using PinConnections = std::vector<std::pair<std::shared_ptr<Pin>, std::shared_ptr<Pin>>>; // (input, output)
+
     Lock m_syncRoot;
     Bus& m_bus;
     IStorage& m_storage;
@@ -68,7 +71,7 @@ private:
     ScanLed m_scanLed;
 
     std::unique_ptr<Filter> CreateAndConnectFilter(std::string_view id, std::string_view name, std::string_view typeName, std::string_view connections, std::string_view settings, std::string_view schedule, CreateFilterResult& result) noexcept;
+    std::optional<PinConnections> TryResolveConnections(const Filter& filter, std::string_view connections, CreateFilterResult& result) const noexcept;
     CreateFilterStatus TrySetMembers(Filter& filter, std::string_view members) const noexcept;
-    void ChangeMembers(Filter& filter, std::string_view members) noexcept;
     void LinkGroups() noexcept;
 };

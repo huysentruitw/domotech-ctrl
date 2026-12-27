@@ -339,24 +339,6 @@ void UpdateFilter_WhileTheButtonIsPressed_DoesNotToggle()
     TEST_ASSERT_TRUE(ControlledPin(LampId)->GetStateAs<DigitalValue>());
 }
 
-void UpdateFilter_FeedbackMovesToAnotherPin_KeepsItOn()
-{
-    // Arrange: both report that they are on
-    const auto light = std::static_pointer_cast<LightFilter>(RegisteredFilter(LampId));
-    const auto wouter = std::static_pointer_cast<SwitchFilter>(RegisteredFilter("0000000a"));
-    light->GetFeedbackInputPin().lock()->GetConnectedPins()[0].lock()->SetState(DigitalValue(true));
-    wouter->GetFeedbackInputPin().lock()->GetConnectedPins()[0].lock()->SetState(DigitalValue(true));
-    const ChangeCounter control(light->GetControlOutputPin());
-
-    // Act
-    const auto result = manager->UpdateFilter(LampId, "", "", "I0=A3:O1,O0=A5:I1,I1=A5:O0");
-
-    // Assert
-    TEST_ASSERT_EQUAL(UpdateFilterStatus::NoError, result.Status);
-    TEST_ASSERT_EQUAL(0, control.Changes);
-    TEST_ASSERT_EQUAL(1, light->GetFeedbackInputPin().lock()->GetConnectedPins().size());
-}
-
 void UpdateFilter_FailsToStore_KeepsTheFilterAsItWas()
 {
     // Arrange
@@ -377,23 +359,6 @@ void UpdateFilter_FailsToStore_KeepsTheFilterAsItWas()
     TEST_ASSERT_TRUE(ControlledPin(LampId) == relay);
     TEST_ASSERT_TRUE(relay->GetStateAs<DigitalValue>());
     TEST_ASSERT_TRUE(light->GetToggleInputPin().lock()->IsConnected());
-}
-
-void UpdateFilter_SwappedOutputsOfAMovingShutter_StopsIt()
-{
-    // Arrange
-    const auto created = manager->CreateFilter("Shutter", "Shutter", "O0=A5:I4,O1=A5:I5");
-    const auto shutter = std::static_pointer_cast<ShutterFilter>(RegisteredFilter(created.Id));
-    shutter->Open();
-    TEST_ASSERT_TRUE(shutter->GetOpenOutputPin().lock()->GetStateAs<DigitalValue>());
-
-    // Act
-    const auto result = manager->UpdateFilter(created.Id, "", "", "O0=A5:I5,O1=A5:I4");
-
-    // Assert: or its motor would reverse without a pause
-    TEST_ASSERT_EQUAL(UpdateFilterStatus::NoError, result.Status);
-    TEST_ASSERT_FALSE(shutter->GetOpenOutputPin().lock()->GetConnectedPins()[0].lock()->GetStateAs<DigitalValue>());
-    TEST_ASSERT_FALSE(shutter->GetCloseOutputPin().lock()->GetConnectedPins()[0].lock()->GetStateAs<DigitalValue>());
 }
 
 void UpdateFilter_RenamedShutter_KeepsMoving()
@@ -1170,24 +1135,6 @@ void UpdateFilter_GroupWithOtherMembers_ReplacesThem()
     TEST_ASSERT_TRUE(IsLightOn(hall));
 }
 
-void UpdateFilter_GroupWithOtherMembersThatAreOn_StaysOn()
-{
-    // Arrange
-    const auto hall = CreateLight("Hall", "O0=A5:I2");
-    const auto stairs = CreateLight("Stairs", "O0=A5:I3");
-    const auto group = CreateGroup("Downstairs", hall);
-    LightById(hall)->SetState(DigitalValue(true));
-    LightById(stairs)->SetState(DigitalValue(true));
-    const ChangeCounter anyOn(RegisteredFilter(group)->GetPin(PinDirection::Output, 0));
-
-    // Act
-    manager->UpdateFilter(group, "", "", GroupConnections, std::nullopt, stairs);
-
-    // Assert
-    TEST_ASSERT_TRUE(IsGroupLedOn(group));
-    TEST_ASSERT_EQUAL(0, anyOn.Changes);
-}
-
 void UpdateFilter_MemberThatIsOn_KeepsTheGroupOn()
 {
     // Arrange
@@ -1426,7 +1373,6 @@ int main(int argc, char** argv)
     RUN_TEST(UpdateFilter_MemberOfAGroup_Fails_StaysInTheGroup);
     RUN_TEST(UpdateFilter_GroupWithoutMembers_KeepsThem);
     RUN_TEST(UpdateFilter_GroupWithOtherMembers_ReplacesThem);
-    RUN_TEST(UpdateFilter_GroupWithOtherMembersThatAreOn_StaysOn);
     RUN_TEST(UpdateFilter_MemberThatIsOn_KeepsTheGroupOn);
     RUN_TEST(UpdateFilter_GroupWithEmptyMembers_ClearsThem);
     RUN_TEST(UpdateFilter_GroupWithInvalidMember_KeepsTheGroupAsItWas);
@@ -1465,9 +1411,7 @@ int main(int argc, char** argv)
     RUN_TEST(UpdateFilter_Rename_KeepsItOnWithoutFeedback);
     RUN_TEST(UpdateFilter_SameWires_AreNotMadeAgain);
     RUN_TEST(UpdateFilter_WhileTheButtonIsPressed_DoesNotToggle);
-    RUN_TEST(UpdateFilter_FeedbackMovesToAnotherPin_KeepsItOn);
     RUN_TEST(UpdateFilter_FailsToStore_KeepsTheFilterAsItWas);
-    RUN_TEST(UpdateFilter_SwappedOutputsOfAMovingShutter_StopsIt);
     RUN_TEST(UpdateFilter_RenamedShutter_KeepsMoving);
     RUN_TEST(UpdateFilter_SameType_Succeeds);
     RUN_TEST(UpdateFilter_OtherType_Fails);

@@ -66,8 +66,6 @@ private:
     std::optional<uint8_t> m_targetPosition;
 
     void Every100Ms() noexcept override;
-    void OnOutputsDisconnecting() noexcept override;
-    void OnSettingsChanged() noexcept override;
     void OnPinStateChanged(const Pin& pin) noexcept override;
 
     void Run(ShutterCommand direction) noexcept;

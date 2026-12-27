@@ -285,6 +285,19 @@ std::shared_ptr<Filter> FilterCollection::TryGetFilterById(std::string_view id) 
     return it->second;
 }
 
+std::string FilterCollection::ReadConnections(std::string_view id) const noexcept
+{
+    std::string connections;
+    ForEachFilterInFile(m_storage, m_fileName,
+        [&](const FilterSection& section)
+        {
+            if (section.Id == id)
+                connections = section.Connections;
+        });
+
+    return connections;
+}
+
 bool FilterCollection::UpdateInFile(const Filter& filter, std::string_view connections) const noexcept
 {
     const std::string settings = filter.FormatSettings();

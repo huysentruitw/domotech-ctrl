@@ -296,7 +296,7 @@ function ModuleInspector({ address }: { address: number }) {
         <span className="node-icon"><Icon size={16} /></span>
         <div>
           <div className="inspector-title">{moduleLabel(module)}</div>
-          <div className="inspector-subtitle">{moduleTypeLabel(module.type)} at bus address {module.address}</div>
+          <div className="inspector-subtitle">{module.name ? `${moduleTypeLabel(module.type)} at bus address` : 'Bus address'} {module.address}</div>
         </div>
       </div>
 

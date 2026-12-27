@@ -34,9 +34,9 @@ const pins = (direction: 'I' | 'O', count: number, valueType = 'DigitalValue'): 
   Array.from({ length: count }, (_, index) => ({ direction, index, name: '', valueType }));
 
 const MODULES: ModuleInfo[] = [
-  { id: 'A3', type: 'PushButton', address: 3, inputs: [], outputs: pins('O', 8) },
-  { id: 'A4', type: 'Dimmer', address: 4, inputs: pins('I', 4, 'DimmerControlValue'), outputs: [] },
-  { id: 'A5', type: 'Teleruptor', address: 5, inputs: pins('I', 8), outputs: pins('O', 8) },
+  { id: 'A3', type: 'PushButton', address: 3, name: '', inputs: [], outputs: pins('O', 8) },
+  { id: 'A4', type: 'Dimmer', address: 4, name: '', inputs: pins('I', 4, 'DimmerControlValue'), outputs: [] },
+  { id: 'A5', type: 'Teleruptor', address: 5, name: '', inputs: pins('I', 8), outputs: pins('O', 8) },
 ];
 
 const TYPES: FilterTypeDef[] = [
@@ -321,7 +321,7 @@ describe('pin names', () => {
 
 describe('module names', () => {
   const [buttons, dimmer, teleruptor] = MODULES;
-  const named: ModuleInfo[] = [{ ...buttons, name: 'Hall buttons' }, { ...dimmer, name: '' }, teleruptor]; // The last one as older firmware describes it
+  const named: ModuleInfo[] = [{ ...buttons, name: 'Hall buttons' }, dimmer, teleruptor];
 
   it('keeps only names that differ from the controller', () => {
     let names = setModuleName({}, named, 4, 'Fuse box');
@@ -332,7 +332,7 @@ describe('module names', () => {
 
   it('applies the draft to the modules, without touching their pins', () => {
     const modules = applyNames(named, { '3': '', '4': 'Fuse box' });
-    expect(modules.map((m) => m.name)).toEqual(['', 'Fuse box', undefined]);
+    expect(modules.map((m) => m.name)).toEqual(['', 'Fuse box', '']);
     expect(modules[1].inputs).toEqual(dimmer.inputs);
   });
 
@@ -349,8 +349,8 @@ describe('module names', () => {
     ]);
   });
 
-  it('prunes names the controller now has or cannot store, and modules that are gone', () => {
-    expect(pruneNames({ '3': 'Hall buttons', '4': 'Fuse box', '5': 'Too old', '9': 'Gone' }, named)).toEqual({ '4': 'Fuse box' });
+  it('prunes names the controller now has, and modules that are gone', () => {
+    expect(pruneNames({ '3': 'Hall buttons', '4': 'Fuse box', '9': 'Gone' }, named)).toEqual({ '4': 'Fuse box' });
   });
 });
 
@@ -403,8 +403,8 @@ describe('layout', () => {
     expect(order).toEqual(['I0', 'O0', 'I1', 'O1']);
   });
 
-  const button = (address: number): ModuleInfo => ({ id: `A${address}`, type: 'PushButton', address, inputs: [], outputs: pins('O', 8) });
-  const relay = (address: number): ModuleInfo => ({ id: `A${address}`, type: 'Teleruptor', address, inputs: pins('I', 8), outputs: pins('O', 8) });
+  const button = (address: number): ModuleInfo => ({ id: `A${address}`, type: 'PushButton', address, name: '', inputs: [], outputs: pins('O', 8) });
+  const relay = (address: number): ModuleInfo => ({ id: `A${address}`, type: 'Teleruptor', address, name: '', inputs: pins('I', 8), outputs: pins('O', 8) });
   const light = (key: string, connections: string) => lamp(connections, { key });
 
   const expectNoOverlap = (modules: ModuleInfo[], draft: DraftFilter[], aspect?: number) => {

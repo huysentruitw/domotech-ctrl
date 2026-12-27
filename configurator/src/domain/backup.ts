@@ -207,8 +207,7 @@ function restoreNames(backup: Backup, modules: ModuleInfo[]): { names: NameDraft
     if (saved.name !== undefined) {
       const problem = validatePinName(saved.name);
       if (problem) warnings.push(`Module A${module.address} keeps its name: "${saved.name}" is not allowed (${problem})`);
-      else if (module.name !== undefined) names = setModuleName(names, modules, module.address, saved.name);
-      else if (saved.name !== '') warnings.push(`Module A${module.address} cannot be named "${saved.name}": update the firmware first`);
+      else names = setModuleName(names, modules, module.address, saved.name);
     }
 
     for (const [key, name] of Object.entries(saved.pinNames)) {

@@ -39,11 +39,11 @@ export interface ModuleInfo {
   id: string;
   type: string;
   address: number;
-  /** Empty when the module has no name; undefined when the firmware is too old to name modules */
-  name?: string;
+  /** Empty when the module has no name */
+  name: string;
   inputs: PinDef[];
   outputs: PinDef[];
-  /** Undefined when this type of module has no settings, or when the firmware is too old to have them */
+  /** Undefined when this type of module has no settings */
   settingDefs?: SettingDef[];
   settings?: Settings;
 }
@@ -221,7 +221,7 @@ export function parseModuleDescriptors(text: string): ModuleInfo[] {
         id: getValue(section, 'Id') ?? `A${address}`,
         type,
         address,
-        name: getValue(section, 'Name'),
+        name: getValue(section, 'Name') ?? '',
         ...parsePins(section),
         ...(settingDefs.length > 0 && { settingDefs, settings }),
       }];

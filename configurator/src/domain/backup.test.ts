@@ -8,8 +8,8 @@ const pins = (direction: 'I' | 'O', count: number, names: Record<number, string>
   Array.from({ length: count }, (_, index) => ({ direction, index, name: names[index] ?? '', valueType: 'DigitalValue' }));
 
 const MODULES: ModuleInfo[] = [
-  { id: 'A3', type: 'PushButton', address: 3, inputs: [], outputs: pins('O', 8, { 0: 'Bureau door', 1: 'Living door' }) },
-  { id: 'A5', type: 'Teleruptor', address: 5, inputs: pins('I', 8, { 0: 'Bureau' }), outputs: pins('O', 8) },
+  { id: 'A3', type: 'PushButton', address: 3, name: '', inputs: [], outputs: pins('O', 8, { 0: 'Bureau door', 1: 'Living door' }) },
+  { id: 'A5', type: 'Teleruptor', address: 5, name: '', inputs: pins('I', 8, { 0: 'Bureau' }), outputs: pins('O', 8) },
 ];
 
 const TYPES: FilterTypeDef[] = [
@@ -39,8 +39,8 @@ describe('createBackup', () => {
     expect(backup()).toEqual({
       createdAt: '2026-12-09T20:00:00.000Z',
       modules: [
-        { address: 3, type: 'PushButton', pinNames: { O0: 'Bureau door', O1: 'Living door' }, position: { x: 0, y: 10 } },
-        { address: 5, type: 'Teleruptor', pinNames: { I0: 'Bureau' }, position: { x: 840, y: 0 } },
+        { address: 3, type: 'PushButton', name: '', pinNames: { O0: 'Bureau door', O1: 'Living door' }, position: { x: 0, y: 10 } },
+        { address: 5, type: 'Teleruptor', name: '', pinNames: { I0: 'Bureau' }, position: { x: 840, y: 0 } },
       ],
       filters: [
         { name: 'Lamp bureau', type: 'Light', connections: FILTERS[0].connections, settings: {}, position: { x: 420, y: 40 } },
@@ -137,24 +137,22 @@ describe('restoreBackup', () => {
   });
 
   it('names the modules like the backup', () => {
-    const name = (names: Array<string | undefined>) => MODULES.map((m, i) => ({ ...m, name: names[i] }));
+    const name = (names: string[]) => MODULES.map((m, i) => ({ ...m, name: names[i] }));
     const saved = createBackup(name(['Hall buttons', '']), FILTERS, LAYOUT, new Date());
     const parsed = parseBackup(serializeBackup(saved));
     expect(parsed.ok && parsed.backup.modules.map((m) => m.name)).toEqual(['Hall buttons', '']);
 
     expect(restoreBackup(saved, name(['', 'Fuse box']), FILTERS)).toMatchObject({ names: { '3': 'Hall buttons', '5': '' }, warnings: [] });
     // Taken before modules had names: leaves them alone
-    expect(restoreBackup(backup(), name(['', 'Fuse box']), FILTERS)).toMatchObject({ names: {}, warnings: [] });
+    const nameless = { ...backup(), modules: backup().modules.map((m) => ({ ...m, name: undefined })) };
+    expect(restoreBackup(nameless, name(['', 'Fuse box']), FILTERS)).toMatchObject({ names: {}, warnings: [] });
   });
 
   it('skips module names the controller cannot store', () => {
-    const saved = createBackup(MODULES.map((m) => ({ ...m, name: m.address === 3 ? 'Hall, left' : 'Fuse box' })), FILTERS, LAYOUT, new Date());
+    const saved = createBackup(MODULES.map((m) => ({ ...m, name: m.address === 3 ? 'Hall, left' : '' })), FILTERS, LAYOUT, new Date());
     const restored = restoreBackup(saved, MODULES, FILTERS);
     expect(restored.names).toEqual({});
-    expect(restored.warnings).toEqual([
-      'Module A3 keeps its name: "Hall, left" is not allowed (No commas)',
-      'Module A5 cannot be named "Fuse box": update the firmware first',
-    ]);
+    expect(restored.warnings).toEqual(['Module A3 keeps its name: "Hall, left" is not allowed (No commas)']);
   });
 
   describe('module settings', () => {

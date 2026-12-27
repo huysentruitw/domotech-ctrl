@@ -117,7 +117,7 @@ void Module::WriteDescriptor(IniWriter& iniWriter) const noexcept
     iniWriter.WriteKeyValue("Id", GetId());
     iniWriter.WriteKeyValue("Type", GetModuleTypeName(GetType()));
     iniWriter.WriteKeyValue("Address", std::to_string(GetAddress()));
-    iniWriter.WriteKeyValue("Name", GetName()); // Also when empty: it tells the configurator that modules can be named
+    iniWriter.WriteKeyValue("Name", GetName());
 
     char key[16];
     char value[64];

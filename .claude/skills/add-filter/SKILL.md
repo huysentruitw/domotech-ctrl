@@ -47,7 +47,8 @@ Start from `DigitalPassthroughFilter` for a simple filter, or `LightFilter` for 
 - The constructor creates the pins with `PinFactory`, then calls `DefineSettings`, then loads its state. Settings and
   connections are applied **after** the constructor: act on loaded state in the first `Every100Ms`, as `ResumeOnTimer` in
   `LightFilter` does.
-- Time only comes from `Every100Ms()`. Count in steps of 100 ms.
+- Time only comes from `Every100Ms()`. Count in steps of 100 ms. For the time of day, take an `ILocalClock*`, which may be null
+  and may not know the time yet, as `ClimateFilter` does.
 - With a feedback input connected, the feedback decides what the state is. Without it, assume the command worked.
 - Modules keep their state while the controller restarts. At its first answer, a module is sent the state of every connected
   output: what the feedback just reported, or else what the output pin was created with. That is off, unless the filter

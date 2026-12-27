@@ -226,11 +226,15 @@ Filters connect module pins together and expose them to Home Assistant:
 - **Light**: On/off control with separate toggle, on and off inputs and an optional timer for the on input, exposed as a light
 - **Dimmer**: Brightness control with separate toggle, on and off inputs and an optional timer and level for the on input, exposed as a dimmable light
 - **Shutter**: Open/close/stop motor control with feedback, a limited run time and a pause before reversing, exposed as a cover; with its open and close times set, also with a position
-- **Climate**: Room thermostat that drives a valve, with day and night temperatures and separate day, night and off inputs, exposed as a climate device; closes the valve when the module that measures the temperature stops answering
+- **Climate**: Room thermostat that drives a valve, with day and night temperatures, a weekly schedule and separate day, night, off and auto inputs, exposed as a climate device; closes the valve when the module that measures the temperature stops answering
 - **DigitalPassthrough**: Forwards a digital input to a digital output, exposed as a binary sensor
 - **HeatingSource**: Runs a boiler and circulation pump while any of up to six inputs asks for heat, with a start delay for the boiler and an overrun for the pump; not exposed to Home Assistant
 - **TemperatureSensor**: Reads a module's temperature, exposed as a temperature sensor
 - **Group**: Switches off all its members (switches, lights and dimmers) with one or more buttons, and tells whether any of them is on, for the LED of those buttons; not exposed to Home Assistant
+
+A climate filter in the mode **auto** goes to day or night by its weekly schedule, for example to warm up the bathroom before you wake on weekdays. The time in the schedule is when heating starts, not when the room is warm. Day, night and off leave auto until it is chosen again, with the auto input or in Home Assistant. A target temperature set during auto lasts until the next time in the schedule. The controller follows the schedule by itself, but gets the time from the internet: after a power cut, it stays at the last preset until it knows the time. The time zone is that of Belgium (`POSIX_TIMEZONE` in `src/main.cpp`).
+
+The schedule is stored with the filter as days, time and preset, where day 1 is Monday: `Schedule=12345 05:45 Day,12345 08:00 Night,67 08:00 Day`.
 
 An input takes several wires, and the highest value counts: an on/off input is on while any of them is on, a dimmer channel follows the brightest, and a thermostat the warmest sensor. So to control a light with several buttons, wire each button to the same toggle input. A filter holds at most 16 wires in total.
 

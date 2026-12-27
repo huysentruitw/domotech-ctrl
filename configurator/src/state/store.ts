@@ -2,7 +2,7 @@ import type { EdgeChangeset, Node, NodeChangeset } from '@xyflow/react';
 import { create } from 'zustand';
 
 import { DeviceClient } from '../api/device';
-import type { DeviceInfo, FilterConfig, FilterTypeDef, Mapping, ModuleInfo, PinRef } from '../api/model';
+import type { DeviceInfo, FilterConfig, FilterTypeDef, Mapping, ModuleInfo, PinRef, ScheduleEntry } from '../api/model';
 import { createBackup, parseBackup, restoreBackup, serializeBackup } from '../domain/backup';
 import { DeviceError } from '../api/transport';
 import {
@@ -20,6 +20,7 @@ import {
   pruneMembers,
   pruneModuleSettings,
   pruneNames,
+  pruneSchedules,
   resolveConnection,
   setMember,
   setModuleName,
@@ -131,6 +132,7 @@ interface Actions {
   removeFilter(key: string): void;
   removeMapping(key: string, mapping: Mapping): void;
   setFilterSetting(key: string, name: string, value: number): void;
+  setFilterSchedule(key: string, schedule: ScheduleEntry[]): void;
   setGroupMember(groupKey: string, memberKey: string, isMember: boolean): void;
   renameModule(address: number, name: string): boolean;
   renameModulePin(address: number, pin: PinRef, name: string): boolean;
@@ -275,7 +277,7 @@ export const useStore = create<Store>()((set, get) => {
 
   const setDraft = (changed: DraftFilter[]) => {
     const { nodes, modules, filterTypes, host } = get();
-    const draft = pruneMembers(changed, filterTypes);
+    const draft = pruneSchedules(pruneMembers(changed, filterTypes), filterTypes);
     set({ draft, nodes: buildNodes(nodes, modules, draft, filterTypes, loadLayout(host)) });
   };
 
@@ -471,6 +473,10 @@ export const useStore = create<Store>()((set, get) => {
       setDraft(get().draft.map((f) => (f.key === key ? { ...f, settings: { ...f.settings, [name]: value } } : f)));
     },
 
+    setFilterSchedule(key, schedule) {
+      setDraft(get().draft.map((f) => (f.key === key ? { ...f, schedule } : f)));
+    },
+
     removeMapping(key, mapping) {
       setDraft(disconnect(get().draft, key, mapping));
     },
@@ -610,7 +616,7 @@ export const useStore = create<Store>()((set, get) => {
       const { modules, deviceFilters, filterTypes, nodes, host } = get();
       const backup = { ...parsed.backup, filters: withCurrentSettings(parsed.backup.filters, filterTypes) };
       const restored = restoreBackup(backup, modules, deviceFilters);
-      const draft = pruneMembers(restored.draft, filterTypes);
+      const draft = pruneSchedules(pruneMembers(restored.draft, filterTypes), filterTypes);
       const filterCount = parsed.backup.filters.length;
       const unapplied = countChanges();
       const confirmed = await get().ask({

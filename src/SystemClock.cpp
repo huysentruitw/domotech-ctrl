@@ -16,7 +16,7 @@ void SystemClock::Init() const noexcept
 {
     setenv("TZ", m_posixTimeZone, 1);
     tzset();
-    
+
     esp_sntp_setoperatingmode(ESP_SNTP_OPMODE_POLL);
     esp_sntp_setservername(0, "pool.ntp.org");
     esp_sntp_init();
@@ -28,19 +28,20 @@ std::optional<time_t> SystemClock::TryGetTime() const noexcept
     return now >= InvalidTime ? std::optional<time_t>(now) : std::nullopt;
 }
 
-struct tm SystemClock::GetCurrentTime() const noexcept
+std::optional<struct tm> SystemClock::TryGetLocalTime() const noexcept
 {
-    time_t now;
-    time(&now);
+    const auto now = TryGetTime();
+    if (!now)
+        return std::nullopt;
 
     struct tm timeInfo;
-    localtime_r(&now, &timeInfo);
-
+    localtime_r(&*now, &timeInfo);
     return timeInfo;
 }
 
 size_t SystemClock::WriteCurrentTime(char* buffer, size_t bufferSize) const noexcept
 {
-    struct tm currentTime = GetCurrentTime();
-    return strftime(buffer, bufferSize, "%Y-%m-%d %H:%M:%S", &currentTime);
+    const auto localTime = TryGetLocalTime();
+    const struct tm timeInfo = localTime.value_or(tm {});
+    return strftime(buffer, bufferSize, localTime ? "%Y-%m-%d %H:%M:%S" : "unknown", &timeInfo);
 }

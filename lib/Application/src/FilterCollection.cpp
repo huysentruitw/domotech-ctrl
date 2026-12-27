@@ -38,11 +38,12 @@ namespace
         std::string connections;
         std::string settings;
         std::string members;
+        std::string schedule;
 
         auto finalizeFilter = [&]()
         {
             if (!id.empty() && !typeName.empty() && !connections.empty())
-                onFilter({ .Id = id, .Name = name, .TypeName = typeName, .Connections = connections, .Settings = settings, .Members = members });
+                onFilter({ .Id = id, .Name = name, .TypeName = typeName, .Connections = connections, .Settings = settings, .Members = members, .Schedule = schedule });
 
             id.clear();
             name.clear();
@@ -50,6 +51,7 @@ namespace
             connections.clear();
             settings.clear();
             members.clear();
+            schedule.clear();
         };
 
         iniReader.OnSection([&](std::string_view)
@@ -68,6 +70,7 @@ namespace
             else if (key == "Connections") connections = value;
             else if (key == "Settings") settings = value;
             else if (key == "Members") members = value;
+            else if (key == "Schedule") schedule = value;
         });
 
         if (!storage.ReadFileInChunks(
@@ -97,6 +100,8 @@ namespace
             iniWriter.WriteKeyValue("Settings", section.Settings);
         if (!section.Members.empty())
             iniWriter.WriteKeyValue("Members", section.Members);
+        if (!section.Schedule.empty())
+            iniWriter.WriteKeyValue("Schedule", section.Schedule);
     }
 
     bool IsConnectedTo(std::string_view connections, uint8_t moduleAddress) noexcept
@@ -128,6 +133,7 @@ bool FilterCollection::LoadFromFile(FilterFactoryFn factory) noexcept
         std::string Connections;
         std::string Settings;
         std::string Members;
+        std::string Schedule;
     };
 
     // Read the whole file before creating any filter: a filter may read its own state file while it is created, and
@@ -143,6 +149,7 @@ bool FilterCollection::LoadFromFile(FilterFactoryFn factory) noexcept
                 .Connections = std::string(section.Connections),
                 .Settings = std::string(section.Settings),
                 .Members = std::string(section.Members),
+                .Schedule = std::string(section.Schedule),
             });
         });
 
@@ -156,6 +163,7 @@ bool FilterCollection::LoadFromFile(FilterFactoryFn factory) noexcept
         if (auto filter = factory(stored.Id, stored.Name, stored.TypeName, stored.Connections, stored.Settings))
         {
             filter->TrySetMembers(stored.Members); // A filter that cannot have members ignores them
+            filter->TrySetSchedule(stored.Schedule); // Without a schedule when it is invalid
             pendingFilters.push_back(std::move(filter));
         }
     }
@@ -286,6 +294,7 @@ std::shared_ptr<Filter> FilterCollection::ReplaceFilter(std::unique_ptr<Filter> 
 
     const std::string replacementSettings = replacement->FormatSettings();
     const std::string replacementMembers = replacement->FormatMembers();
+    const std::string replacementSchedule = replacement->FormatSchedule();
     bool replacedInFile = false;
     const bool rewritten = RewriteFile(
         [&](IniWriter& iniWriter, const FilterSection& section)
@@ -303,6 +312,7 @@ std::shared_ptr<Filter> FilterCollection::ReplaceFilter(std::unique_ptr<Filter> 
                 .Connections = connections,
                 .Settings = replacementSettings,
                 .Members = replacementMembers,
+                .Schedule = replacementSchedule,
             });
             replacedInFile = true;
             return true;
@@ -365,6 +375,7 @@ bool FilterCollection::AppendFilterToFile(std::string_view fileName, const Filte
 {
     const std::string settings = filter.FormatSettings();
     const std::string members = filter.FormatMembers();
+    const std::string schedule = filter.FormatSchedule();
 
     IniWriter iniWriter;
     WriteFilterSection(iniWriter, {
@@ -374,6 +385,7 @@ bool FilterCollection::AppendFilterToFile(std::string_view fileName, const Filte
         .Connections = connections,
         .Settings = settings,
         .Members = members,
+        .Schedule = schedule,
     });
 
     std::string content = iniWriter.GetContent();

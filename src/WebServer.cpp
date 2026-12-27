@@ -429,6 +429,7 @@ esp_err_t configuration_create_filter_handler(httpd_req_t *req)
     std::string connections;
     std::string settings;
     std::string members;
+    std::string schedule;
 
     IniReader reader;
     reader.OnSection([&](std::string_view section)
@@ -448,6 +449,7 @@ esp_err_t configuration_create_filter_handler(httpd_req_t *req)
         else if (key == "Connections") connections = value;
         else if (key == "Settings") settings = value;
         else if (key == "Members") members = value;
+        else if (key == "Schedule") schedule = value;
     });
 
     if (!FeedBody(req, reader))
@@ -465,7 +467,7 @@ esp_err_t configuration_create_filter_handler(httpd_req_t *req)
         return ESP_FAIL;
     }
 
-    const auto result = context->manager->CreateFilter(name, type, connections, settings, members);
+    const auto result = context->manager->CreateFilter(name, type, connections, settings, members, schedule);
     if (result.Status == CreateFilterStatus::FailedToStoreFilter)
     {
         httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to update the filters file, the filter was not created");
@@ -483,9 +485,9 @@ esp_err_t configuration_create_filter_handler(httpd_req_t *req)
     return ESP_OK;
 }
 
-// Body: a single [Filter] section like the create endpoint takes. Name, Type, Settings and Members are optional and
-// default to those of the filter being updated, and Type must be the same; Connections is required. All or nothing: on
-// failure the filter stays as it was.
+// Body: a single [Filter] section like the create endpoint takes. Name, Type, Settings, Members and Schedule are optional
+// and default to those of the filter being updated, and Type must be the same; Connections is required. All or nothing:
+// on failure the filter stays as it was.
 esp_err_t configuration_update_filter_handler(httpd_req_t *req)
 {
     const auto* context = (WebServerContext*)req->user_ctx;
@@ -505,6 +507,7 @@ esp_err_t configuration_update_filter_handler(httpd_req_t *req)
     std::string connections;
     std::optional<std::string> settings;
     std::optional<std::string> members;
+    std::optional<std::string> schedule;
 
     IniReader reader;
     reader.OnSection([&](std::string_view section)
@@ -524,6 +527,7 @@ esp_err_t configuration_update_filter_handler(httpd_req_t *req)
         else if (key == "Connections") connections = value;
         else if (key == "Settings") settings = std::string(value);
         else if (key == "Members") members = std::string(value);
+        else if (key == "Schedule") schedule = std::string(value);
     });
 
     if (!FeedBody(req, reader))
@@ -541,7 +545,7 @@ esp_err_t configuration_update_filter_handler(httpd_req_t *req)
         return ESP_FAIL;
     }
 
-    const auto result = context->manager->UpdateFilter(id, name, type, connections, settings, members);
+    const auto result = context->manager->UpdateFilter(id, name, type, connections, settings, members, schedule);
     switch (result.Status)
     {
         case UpdateFilterStatus::NoError:

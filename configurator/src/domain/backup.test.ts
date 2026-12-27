@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { parseConnections, type FilterConfig, type FilterTypeDef, type ModuleInfo, type PinDef } from '../api/model';
+import { parseConnections, parseSchedule, type FilterConfig, type FilterTypeDef, type ModuleInfo, type PinDef } from '../api/model';
 import { BACKUP_FORMAT, backupFileName, createBackup, parseBackup, restoreBackup, serializeBackup, type Backup } from './backup';
 import { computeChanges, computeModuleChanges, filterNodeId, moduleNodeId, validateDraft } from './draft';
 
@@ -86,7 +86,7 @@ describe('parseBackup', () => {
   });
 
   it('refuses a backup from a newer configurator', () => {
-    expect(parseBackup(corrupt((json) => (json.version = 3)))).toEqual({ ok: false, reason: 'The backup comes from a newer version of the configurator' });
+    expect(parseBackup(corrupt((json) => (json.version = 4)))).toEqual({ ok: false, reason: 'The backup comes from a newer version of the configurator' });
   });
 
   it('points at the damaged part', () => {
@@ -260,6 +260,26 @@ describe('groups', () => {
     for (const members of [[3], [-1], ['1'], 1]) {
       const json = JSON.parse(serializeBackup(groupBackup()));
       json.filters[0].members = members;
+      expect(parseBackup(JSON.stringify(json))).toEqual({ ok: false, reason: 'Filter 1 in the backup is damaged' });
+    }
+  });
+});
+
+describe('schedules', () => {
+  const withSchedule: FilterConfig[] = [{ ...filter('1a2b3c0a', 'Bathroom', 'Climate', 'O0=A5:I3'), schedule: parseSchedule('12345 05:45 Day,12345 08:00 Night')! }, ...FILTERS];
+  const scheduleBackup = () => createBackup(MODULES, withSchedule, {}, new Date('2026-12-09T20:00:00Z'));
+
+  it('are in the backup and come back from it', () => {
+    const text = serializeBackup(scheduleBackup());
+    expect(JSON.parse(text)).toMatchObject({ version: 3, filters: [{ schedule: '12345 05:45 Day,12345 08:00 Night' }, {}, {}] });
+    expect(parseBackup(text)).toEqual({ ok: true, backup: scheduleBackup() });
+    expect(computeChanges(withSchedule, restoreBackup(scheduleBackup(), MODULES, withSchedule).draft)).toEqual([]);
+  });
+
+  it('refuses a damaged one', () => {
+    for (const schedule of ['1 25:00 Day', 1, null]) {
+      const json = JSON.parse(serializeBackup(scheduleBackup()));
+      json.filters[0].schedule = schedule;
       expect(parseBackup(JSON.stringify(json))).toEqual({ ok: false, reason: 'Filter 1 in the backup is damaged' });
     }
   });

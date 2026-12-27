@@ -1,12 +1,15 @@
 import {
   formatConnections,
+  formatSchedule,
   isValidSetting,
   parseConnections,
   parsePinKey,
+  parseSchedule,
   pinKey,
   type FilterConfig,
   type Mapping,
   type ModuleInfo,
+  type ScheduleEntry,
   type Settings,
 } from '../api/model';
 import {
@@ -25,8 +28,9 @@ import {
 import { filterLayoutKey, moduleLayoutKey, type XY } from './layout';
 
 export const BACKUP_FORMAT = 'domotech-configurator-backup';
-export const BACKUP_VERSION = 2;
-/** Of a backup without groups, which an older configurator can still restore */
+export const BACKUP_VERSION = 3;
+/** Of backups that an older configurator can still restore, as they do not use what came later */
+const BACKUP_VERSION_WITHOUT_SCHEDULES = 2;
 const BACKUP_VERSION_WITHOUT_MEMBERS = 1;
 
 export interface BackupModule {
@@ -47,6 +51,7 @@ export interface BackupFilter {
   settings: Settings;
   /** Positions of the filters in a group in the list of filters, as a backup has no ids */
   members?: number[];
+  schedule?: ScheduleEntry[];
   position?: XY;
 }
 
@@ -73,14 +78,23 @@ export function createBackup(modules: ModuleInfo[], filters: FilterConfig[], lay
       connections: [...filter.connections],
       settings: { ...filter.settings },
       ...(filter.members && { members: filter.members.map((id) => filters.findIndex((f) => f.id === id)).filter((index) => index >= 0) }),
+      ...(filter.schedule && { schedule: filter.schedule }),
       position: layout[filterLayoutKey(filter.id)],
     })),
   };
 }
 
 export function serializeBackup(backup: Backup): string {
-  const filters = backup.filters.map((filter) => ({ ...filter, connections: formatConnections(filter.connections) }));
-  const version = filters.some((filter) => filter.members) ? BACKUP_VERSION : BACKUP_VERSION_WITHOUT_MEMBERS;
+  const filters = backup.filters.map((filter) => ({
+    ...filter,
+    connections: formatConnections(filter.connections),
+    ...(filter.schedule && { schedule: formatSchedule(filter.schedule) }),
+  }));
+  const version = filters.some((filter) => filter.schedule)
+    ? BACKUP_VERSION
+    : filters.some((filter) => filter.members)
+      ? BACKUP_VERSION_WITHOUT_SCHEDULES
+      : BACKUP_VERSION_WITHOUT_MEMBERS;
   return JSON.stringify({ format: BACKUP_FORMAT, version, ...backup, filters }, null, 2);
 }
 
@@ -131,12 +145,16 @@ function readFilter(value: unknown, _index: number, all: unknown[]): BackupFilte
   const isIndex = (index: unknown) => Number.isInteger(index) && (index as number) >= 0 && (index as number) < all.length;
   if (members !== undefined && !(Array.isArray(members) && members.every(isIndex))) return null;
 
+  const schedule = value.schedule === undefined ? undefined : isString(value.schedule) ? parseSchedule(value.schedule) : null;
+  if (schedule === null) return null;
+
   return {
     name: value.name,
     type: value.type,
     connections,
     settings: settings as Settings,
     ...(members !== undefined && { members: members as number[] }),
+    ...(schedule && { schedule }),
     position: readPosition(value.position),
   };
 }
@@ -153,7 +171,7 @@ export function parseBackup(text: string): ParsedBackup {
 
   if (!isRecord(json) || json.format !== BACKUP_FORMAT) return fail('The file is not a configurator backup');
   if (isNumber(json.version) && json.version > BACKUP_VERSION) return fail('The backup comes from a newer version of the configurator');
-  if ((json.version !== BACKUP_VERSION && json.version !== BACKUP_VERSION_WITHOUT_MEMBERS) || !isString(json.createdAt) || !Array.isArray(json.modules) || !Array.isArray(json.filters)) {
+  if (!Number.isInteger(json.version) || (json.version as number) < BACKUP_VERSION_WITHOUT_MEMBERS || !isString(json.createdAt) || !Array.isArray(json.modules) || !Array.isArray(json.filters)) {
     return fail('The backup is damaged');
   }
 
@@ -189,6 +207,7 @@ function restoreFilters(backup: Backup, device: FilterConfig[]): DraftFilter[] {
       connections: [...filter.connections],
       settings: { ...filter.settings },
       ...(filter.members && { members: filter.members.map((member) => keys[member]) }),
+      ...(filter.schedule && { schedule: filter.schedule }),
       deviceId: original?.id,
     };
   });

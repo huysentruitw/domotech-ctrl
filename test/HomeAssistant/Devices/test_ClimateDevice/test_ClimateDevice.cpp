@@ -64,7 +64,7 @@ void ClimateDevice_BuildDiscoveryPayload_HasPresets()
     const auto payload = device.BuildDiscoveryPayload();
 
     // Assert
-    TEST_ASSERT_NOT_NULL(strstr(payload.c_str(), "\"modes\": [\"off\",\"heat\"]"));
+    TEST_ASSERT_NOT_NULL(strstr(payload.c_str(), "\"modes\": [\"off\",\"heat\",\"auto\"]"));
     TEST_ASSERT_NOT_NULL(strstr(payload.c_str(), "\"preset_modes\": [\"day\",\"night\"]"));
     TEST_ASSERT_NOT_NULL(strstr(payload.c_str(), "\"preset_mode_command_topic\": \"domo/dev/living_room_ground_floor_south/preset/set\""));
     TEST_ASSERT_NOT_NULL(strstr(payload.c_str(), "\"action_topic\": \"domo/dev/living_room_ground_floor_south/action\""));
@@ -141,6 +141,26 @@ void ClimateDevice_ProcessCommand_ControlsTheFilter()
     device.ProcessCommand("mode/set", "heat");
     TEST_ASSERT_EQUAL(ClimateMode::Heat, filter->GetMode());
     TEST_ASSERT_EQUAL_FLOAT(17.0f, filter->GetTargetTemperature());
+
+    device.ProcessCommand("mode/set", "auto");
+    TEST_ASSERT_EQUAL(ClimateMode::Auto, filter->GetMode());
+}
+
+void ClimateDevice_BuildStateMessages_Auto_ShowsTheActivePreset()
+{
+    // Arrange
+    auto filter = std::make_shared<ClimateFilter>("test");
+    auto eventBus = std::make_shared<MockEventBus>();
+    ClimateDevice device("room", filter, eventBus);
+    filter->SetPreset(ClimatePreset::Night);
+    filter->SetMode(ClimateMode::Auto);
+
+    // Act
+    const auto messages = device.BuildStateMessages();
+
+    // Assert
+    TEST_ASSERT_EQUAL_STRING("auto", FindState(messages, "domo/dev/room/mode").c_str());
+    TEST_ASSERT_EQUAL_STRING("night", FindState(messages, "domo/dev/room/preset").c_str());
 }
 
 void ClimateDevice_StateChanges_QueuePublishState()
@@ -169,6 +189,7 @@ int main(void)
     RUN_TEST(ClimateDevice_BuildDiscoveryPayload_HasPresets);
     RUN_TEST(ClimateDevice_BuildStateMessages_DescribesTheThermostat);
     RUN_TEST(ClimateDevice_BuildStateMessages_Off_HasNoPreset);
+    RUN_TEST(ClimateDevice_BuildStateMessages_Auto_ShowsTheActivePreset);
     RUN_TEST(ClimateDevice_ProcessCommand_ControlsTheFilter);
     RUN_TEST(ClimateDevice_StateChanges_QueuePublishState);
 

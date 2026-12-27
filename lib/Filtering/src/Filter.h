@@ -33,6 +33,11 @@ public:
     bool RemoveMember(std::string_view id) noexcept;
     std::string FormatMembers() const noexcept;
 
+    // Whether this type of filter can follow a weekly schedule. The text is described at the schedule it uses.
+    virtual bool HasSchedule() const noexcept { return false; }
+    virtual bool TrySetSchedule(std::string_view schedule) noexcept { return schedule.empty(); }
+    virtual std::string FormatSchedule() const noexcept { return {}; }
+
 protected:
     void DefineMemberTypes(std::span<const FilterType> types) noexcept;
 

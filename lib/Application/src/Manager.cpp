@@ -14,10 +14,22 @@
 #define MODULES_FILE_NAME "Modules.ini"
 #define FILTERS_FILE_NAME "Filter.ini"
 
-Manager::Manager(IStorage& storage, IBridge& bridge) noexcept
+namespace
+{
+    CreateFilterStatus TrySetSchedule(Filter& filter, std::string_view schedule) noexcept
+    {
+        if (filter.TrySetSchedule(schedule))
+            return CreateFilterStatus::NoError;
+
+        return filter.HasSchedule() ? CreateFilterStatus::InvalidSchedule : CreateFilterStatus::ScheduleNotSupported;
+    }
+}
+
+Manager::Manager(IStorage& storage, IBridge& bridge, const ILocalClock& clock) noexcept
     : m_syncRoot(true)
     , m_storage(storage)
     , m_bridge(bridge)
+    , m_clock(clock)
     , m_busDriver()
     , m_bus(m_busDriver)
     , m_modules(storage, MODULES_FILE_NAME)
@@ -205,7 +217,7 @@ void Manager::ForgetEverything() noexcept
     m_modules.Clear();
 }
 
-CreateFilterResult Manager::CreateFilter(std::string_view name, std::string_view typeName, std::string_view connections, std::string_view settings, std::string_view members) noexcept
+CreateFilterResult Manager::CreateFilter(std::string_view name, std::string_view typeName, std::string_view connections, std::string_view settings, std::string_view members, std::string_view schedule) noexcept
 {
     LockGuard guard(m_syncRoot);
 
@@ -215,6 +227,9 @@ CreateFilterResult Manager::CreateFilter(std::string_view name, std::string_view
         return result;
 
     if (const auto status = TrySetMembers(*filter, members); status != CreateFilterStatus::NoError)
+        return CreateFilterResult { .Status = status };
+
+    if (const auto status = TrySetSchedule(*filter, schedule); status != CreateFilterStatus::NoError)
         return CreateFilterResult { .Status = status };
 
     auto storedFilter = m_filters.AddFilter(std::move(filter), connections);
@@ -271,7 +286,7 @@ namespace
     }
 }
 
-UpdateFilterResult Manager::UpdateFilter(std::string_view id, std::string_view name, std::string_view typeName, std::string_view connections, std::optional<std::string_view> settings, std::optional<std::string_view> members) noexcept
+UpdateFilterResult Manager::UpdateFilter(std::string_view id, std::string_view name, std::string_view typeName, std::string_view connections, std::optional<std::string_view> settings, std::optional<std::string_view> members, std::optional<std::string_view> schedule) noexcept
 {
     LockGuard guard(m_syncRoot);
 
@@ -300,9 +315,16 @@ UpdateFilterResult Manager::UpdateFilter(std::string_view id, std::string_view n
     }
 
     // Members it keeps are not checked: one that no longer exists must not stop every other change
-    if (!members)
+    auto status = CreateFilterStatus::NoError;
+    if (members)
+        status = TrySetMembers(*replacement, *members);
+    else
         replacement->TrySetMembers(existing->FormatMembers());
-    else if (const auto status = TrySetMembers(*replacement, *members); status != CreateFilterStatus::NoError)
+
+    if (status == CreateFilterStatus::NoError)
+        status = TrySetSchedule(*replacement, schedule ? *schedule : existing->FormatSchedule());
+
+    if (status != CreateFilterStatus::NoError)
     {
         replacement.reset(); // Disconnects its pins
         Reconnect(previousConnections);
@@ -387,7 +409,7 @@ std::unique_ptr<Filter> Manager::CreateAndConnectFilter(std::string_view id, std
     if (!IsValidName(name))
         return fail(CreateFilterStatus::InvalidName);
 
-    auto filter = FilterFactory::TryCreateFilterByTypeName(typeName, id, &m_filterStates);
+    auto filter = FilterFactory::TryCreateFilterByTypeName(typeName, id, &m_filterStates, &m_clock);
     if (filter == nullptr)
         return fail(CreateFilterStatus::UnknownFilterType);
 

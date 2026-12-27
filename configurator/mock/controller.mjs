@@ -12,12 +12,13 @@ const FILTER_TYPES = {
     settings: [['OpenTime', 'Seconds', 0, 0, 600, 0.5], ['CloseTime', 'Seconds', 0, 0, 600, 0.5]],
   },
   Climate: {
-    inputs: [['Temperature', 'TemperatureValue'], ['Day', 'DigitalValue'], ['Night', 'DigitalValue'], ['Off', 'DigitalValue']],
+    inputs: [['Temperature', 'TemperatureValue'], ['Day', 'DigitalValue'], ['Night', 'DigitalValue'], ['Off', 'DigitalValue'], ['Auto', 'DigitalValue']],
     outputs: [['Valve', 'DigitalValue']],
     settings: [
       ['DayTemperature', 'Celsius', 21, 5, 30, 0.5],
       ['NightTemperature', 'Celsius', 17, 5, 30, 0.5],
     ],
+    schedule: 'Weekly',
   },
   DigitalPassthrough: { inputs: [['Input', 'DigitalValue']], outputs: [['Output', 'DigitalValue']] },
   HeatingSource: {
@@ -150,6 +151,20 @@ export function createMockController({ restartMs = 2000 } = {}) {
     return members.every(isValid) ? null : 'A member does not exist or cannot be in a group';
   }
 
+  function validateSchedule(typeName, schedule) {
+    if (schedule === '') return null;
+    if (!FILTER_TYPES[typeName].schedule) return 'This type of filter cannot have a schedule';
+
+    const taken = new Set();
+    const entries = schedule.split(',');
+    const isValid = (entry) => {
+      const match = /^([1-7]{1,7}) ((?:[01]\d|2[0-3]):[0-5]\d) (?:Day|Night)$/.exec(entry);
+      const moments = [...(match?.[1] ?? '')].map((day) => `${day} ${match[2]}`);
+      return moments.length > 0 && moments.every((moment) => !taken.has(moment) && taken.add(moment));
+    };
+    return entries.length <= 32 && entries.every(isValid) ? null : 'Invalid schedule';
+  }
+
   const storedIrCodes = (module) => Object.entries(module.irCodes ?? {}).map(([output, code]) => `IrCode.${output}=${code}`);
 
   function findIrModule(query) {
@@ -214,11 +229,12 @@ export function createMockController({ restartMs = 2000 } = {}) {
 
   const knownFilters = () =>
     Object.entries(FILTER_TYPES)
-      .map(([type, { inputs, outputs, settings = [], members }]) => {
+      .map(([type, { inputs, outputs, settings = [], members, schedule }]) => {
         const lines = ['[Filter]', `Type=${type}`];
         describePins(lines, inputs, outputs, (pin) => pin[0]);
         describeSettings(lines, settings);
         if (members) lines.push(`Members=${members.join(',')}`);
+        if (schedule) lines.push(`Schedule=${schedule}`);
         return lines.join('\n') + '\n';
       })
       .join('\n');
@@ -238,7 +254,7 @@ export function createMockController({ restartMs = 2000 } = {}) {
 
   const filterFile = () =>
     filters
-      .map((f) => `[Filter]\nId=${f.id}\nName=${f.name}\nType=${f.type}\nConnections=${f.connections}\n${f.settings ? `Settings=${f.settings}\n` : ''}${f.members ? `Members=${f.members}\n` : ''}`)
+      .map((f) => `[Filter]\nId=${f.id}\nName=${f.name}\nType=${f.type}\nConnections=${f.connections}\n${f.settings ? `Settings=${f.settings}\n` : ''}${f.members ? `Members=${f.members}\n` : ''}${f.schedule ? `Schedule=${f.schedule}\n` : ''}`)
       .join('\n');
   const modulesFile = () =>
     modules
@@ -365,14 +381,14 @@ export function createMockController({ restartMs = 2000 } = {}) {
     'POST /configuration/filter': (_query, body) => {
       const sections = parseIniSections(body).filter((s) => s.name === 'Filter');
       if (sections.length !== 1) return [400, 'Expected exactly one [Filter] section'];
-      const { Name: name = '', Type: type = '', Connections: connections, Settings: requested = '', Members: memberIds = '' } = sections[0].values;
+      const { Name: name = '', Type: type = '', Connections: connections, Settings: requested = '', Members: memberIds = '', Schedule: schedule = '' } = sections[0].values;
       if (!connections) return [400, 'Missing connections'];
       if (!isValidName(name)) return [400, 'Invalid name'];
       const settings = resolveSettings(FILTER_TYPES[type]?.settings, requested);
       if (settings === null) return [400, 'Invalid settings'];
       const members = parseMembers(memberIds);
-      const filter = { id: generateId(), name, type, connections, settings, members: members.join(',') };
-      const error = validateFilter(filter) ?? validateMembers(type, members);
+      const filter = { id: generateId(), name, type, connections, settings, members: members.join(','), schedule };
+      const error = validateFilter(filter) ?? validateMembers(type, members) ?? validateSchedule(type, schedule);
       if (error) return [400, error];
       filters.push(filter);
       return [200, filter.id];
@@ -384,7 +400,7 @@ export function createMockController({ restartMs = 2000 } = {}) {
       if (index < 0) return [404, 'Unknown filter'];
       const sections = parseIniSections(body).filter((s) => s.name === 'Filter');
       if (sections.length !== 1) return [400, 'Expected exactly one [Filter] section'];
-      const { Name: name, Type: type, Connections: connections, Settings: requested, Members: memberIds } = sections[0].values;
+      const { Name: name, Type: type, Connections: connections, Settings: requested, Members: memberIds, Schedule: schedule = filters[index].schedule ?? '' } = sections[0].values;
       if (!connections) return [400, 'Missing connections'];
       const existing = filters[index];
       if (type && type !== existing.type) return [400, 'The type of a filter cannot change'];
@@ -393,8 +409,8 @@ export function createMockController({ restartMs = 2000 } = {}) {
       const settings = requested !== undefined ? resolveSettings(FILTER_TYPES[existing.type].settings, requested) : existing.settings;
       if (settings === null) return [400, 'Invalid settings'];
       const members = parseMembers(memberIds ?? existing.members ?? '');
-      const replacement = { id, name: replacementName, type: existing.type, connections, settings, members: members.join(',') };
-      const error = validateFilter(replacement) ?? (memberIds === undefined ? null : validateMembers(existing.type, members));
+      const replacement = { id, name: replacementName, type: existing.type, connections, settings, members: members.join(','), schedule };
+      const error = validateFilter(replacement) ?? (memberIds === undefined ? null : validateMembers(existing.type, members)) ?? validateSchedule(existing.type, schedule);
       if (error) return [400, error];
       filters[index] = replacement;
       return [200, 'Filter updated'];

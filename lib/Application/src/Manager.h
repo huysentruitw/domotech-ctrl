@@ -14,6 +14,7 @@
 #include <FunctionRef.h>
 #include <IBridge.h>
 #include <IGraphAccess.h>
+#include <ILocalClock.h>
 #include <IStorage.h>
 #include <Lock.h>
 
@@ -29,7 +30,7 @@ using ChunkSinkFn = FunctionRef<bool(std::string_view chunk)>;
 class Manager final : public IGraphAccess
 {
 public:
-    Manager(IStorage& storage, IBridge& bridge) noexcept;
+    Manager(IStorage& storage, IBridge& bridge, const ILocalClock& clock) noexcept;
 
     void Start() noexcept;
     void ProcessNext() noexcept;
@@ -44,8 +45,8 @@ public:
     IrCodeStatus ForgetIrCode(uint8_t address, uint8_t output) noexcept;
     void ForgetEverything() noexcept;
 
-    CreateFilterResult CreateFilter(std::string_view name, std::string_view typeName, std::string_view connections, std::string_view settings = {}, std::string_view members = {}) noexcept;
-    UpdateFilterResult UpdateFilter(std::string_view id, std::string_view name, std::string_view typeName, std::string_view connections, std::optional<std::string_view> settings = std::nullopt, std::optional<std::string_view> members = std::nullopt) noexcept;
+    CreateFilterResult CreateFilter(std::string_view name, std::string_view typeName, std::string_view connections, std::string_view settings = {}, std::string_view members = {}, std::string_view schedule = {}) noexcept;
+    UpdateFilterResult UpdateFilter(std::string_view id, std::string_view name, std::string_view typeName, std::string_view connections, std::optional<std::string_view> settings = std::nullopt, std::optional<std::string_view> members = std::nullopt, std::optional<std::string_view> schedule = std::nullopt) noexcept;
     RemoveFilterStatus RemoveFilter(std::string_view id) noexcept;
 
     void RunWithGraphLocked(FunctionRef<void()> action) noexcept override;
@@ -54,6 +55,7 @@ private:
     Lock m_syncRoot;
     IStorage& m_storage;
     IBridge& m_bridge;
+    const ILocalClock& m_clock;
     BusDriver m_busDriver;
     Bus m_bus;
     ModuleCollection m_modules;

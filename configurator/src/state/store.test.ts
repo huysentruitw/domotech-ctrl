@@ -800,3 +800,26 @@ describe('IR codes', () => {
     expect(state().toasts.at(-1)?.message).toBe('This module has no IR receiver');
   });
 });
+
+describe('schedules', () => {
+  it('stores and clears the schedule of a climate filter', async () => {
+    const key = filterKey('Office heating');
+    state().setFilterSchedule(key, [{ days: [1, 2, 3, 4, 5], time: '05:45', preset: 'Day' }]);
+    await state().applyChanges();
+    expect(state().applyErrors).toEqual({});
+    expect(deviceFilter('Office heating')!.schedule).toBe('12345 05:45 Day');
+    expect(pendingChanges()).toEqual([]);
+
+    state().setFilterSchedule(key, []);
+    await state().applyChanges();
+    expect(deviceFilter('Office heating')!.schedule).toBe('');
+    expect(pendingChanges()).toEqual([]);
+  });
+
+  it('does not apply an incomplete one', async () => {
+    state().setFilterSchedule(filterKey('Office heating'), [{ days: [], time: '05:45', preset: 'Day' }]);
+    await state().applyChanges();
+    expect(state().toasts.at(-1)).toMatchObject({ kind: 'error', message: 'Fix the highlighted filters first' });
+    expect(deviceFilter('Office heating')!.schedule ?? '').toBe('');
+  });
+});

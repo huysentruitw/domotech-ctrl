@@ -11,14 +11,12 @@ class SystemClock final : public ILocalClock
 public:
     SystemClock(const char* posixTimeZone) noexcept;
 
-    // The time can be known without a network: it keeps running while the controller restarts. So set the time zone
-    // before anything uses the time, and do not wait for Wi-Fi.
-    void SetTimeZone() const noexcept;
-    void StartSynchronization() const noexcept;
+    // Does not need Wi-Fi yet: the synchronization retries until it works. Without Wi-Fi, the time can still be known,
+    // as it keeps running while the controller restarts.
+    void Init() const noexcept;
 
     std::optional<time_t> TryGetTime() const noexcept;
-    std::optional<uint16_t> TryGetMinuteOfWeek() const noexcept override;
-    struct tm GetCurrentTime() const noexcept;
+    std::optional<struct tm> TryGetLocalTime() const noexcept override;
     size_t WriteCurrentTime(char* buffer, size_t bufferSize) const noexcept;
 
 private:

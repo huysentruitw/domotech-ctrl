@@ -94,7 +94,7 @@ modules do not answer) and the HTTP server.
 | Where | What |
 |---|---|
 | `Modules.ini` (LittleFS) | Module type, address, initial data, settings, learned IR codes, and the names of the module and its pins |
-| `Filter.ini` (LittleFS) | Filter id, name, type, connections, settings, members of a group and weekly schedule |
+| `Filter.ini` (LittleFS) | Filter id, name, type, connections, settings |
 | `State_<filter id>.ini` (LittleFS) | What a filter remembers across a restart |
 | NVS | Wi-Fi and MQTT credentials, hash of the API password |
 

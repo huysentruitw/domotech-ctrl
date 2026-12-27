@@ -1,20 +1,30 @@
 #include <unity.h>
 
 #include <Filters/ClimateSchedule.h>
-#include <ILocalClock.h>
 
+#include <ctime>
 #include <string>
 
 namespace
 {
-    constexpr uint16_t At(int day, int hours, int minutes)
+    // Day 0 is Monday
+    constexpr uint16_t MinuteOfWeek(int day, int hours, int minutes)
     {
-        return day * ILocalClock::MinutesPerDay + hours * 60 + minutes;
+        return (day * 24 + hours) * 60 + minutes;
     }
 
-    void AssertLastSwitchTime(uint16_t expectedMinute, ClimatePreset expectedPreset, const ClimateSchedule& schedule, uint16_t minuteOfWeek)
+    struct tm At(int day, int hours, int minutes)
     {
-        const auto last = schedule.TryGetLastSwitchTime(minuteOfWeek);
+        struct tm time = {};
+        time.tm_wday = (day + 1) % 7; // Counts from Sunday
+        time.tm_hour = hours;
+        time.tm_min = minutes;
+        return time;
+    }
+
+    void AssertLastSwitchTime(uint16_t expectedMinute, ClimatePreset expectedPreset, const ClimateSchedule& schedule, const struct tm& now)
+    {
+        const auto last = schedule.TryGetLastSwitchTime(now);
         TEST_ASSERT_TRUE(last.has_value());
         TEST_ASSERT_EQUAL(expectedMinute, last->MinuteOfWeek);
         TEST_ASSERT_EQUAL(expectedPreset, last->Preset);
@@ -75,7 +85,7 @@ void ClimateSchedule_Parse_TooManyEntries_Fails()
 
 void ClimateSchedule_LastSwitchTime_Empty_IsNothing()
 {
-    TEST_ASSERT_FALSE(ClimateSchedule().TryGetLastSwitchTime(0).has_value());
+    TEST_ASSERT_FALSE(ClimateSchedule().TryGetLastSwitchTime(At(0, 0, 0)).has_value());
 }
 
 void ClimateSchedule_LastSwitchTime_IncludesTheMinuteItself()
@@ -84,10 +94,10 @@ void ClimateSchedule_LastSwitchTime_IncludesTheMinuteItself()
     const auto schedule = ClimateSchedule::TryParse("12345 08:00 Night,12345 05:45 Day");
 
     // Act & Assert
-    AssertLastSwitchTime(At(0, 8, 0), ClimatePreset::Night, *schedule, At(1, 5, 44));
-    AssertLastSwitchTime(At(1, 5, 45), ClimatePreset::Day, *schedule, At(1, 5, 45));
-    AssertLastSwitchTime(At(1, 5, 45), ClimatePreset::Day, *schedule, At(1, 7, 59));
-    AssertLastSwitchTime(At(1, 8, 0), ClimatePreset::Night, *schedule, At(1, 8, 0));
+    AssertLastSwitchTime(MinuteOfWeek(0, 8, 0), ClimatePreset::Night, *schedule, At(1, 5, 44));
+    AssertLastSwitchTime(MinuteOfWeek(1, 5, 45), ClimatePreset::Day, *schedule, At(1, 5, 45));
+    AssertLastSwitchTime(MinuteOfWeek(1, 5, 45), ClimatePreset::Day, *schedule, At(1, 7, 59));
+    AssertLastSwitchTime(MinuteOfWeek(1, 8, 0), ClimatePreset::Night, *schedule, At(1, 8, 0));
 }
 
 void ClimateSchedule_LastSwitchTime_BeforeTheFirstOfTheWeek_IsInTheWeekBefore()
@@ -96,8 +106,8 @@ void ClimateSchedule_LastSwitchTime_BeforeTheFirstOfTheWeek_IsInTheWeekBefore()
     const auto schedule = ClimateSchedule::TryParse("1 05:45 Day,5 22:00 Night");
 
     // Act & Assert
-    AssertLastSwitchTime(At(4, 22, 0), ClimatePreset::Night, *schedule, At(0, 0, 0));
-    AssertLastSwitchTime(At(4, 22, 0), ClimatePreset::Night, *schedule, At(6, 23, 59));
+    AssertLastSwitchTime(MinuteOfWeek(4, 22, 0), ClimatePreset::Night, *schedule, At(0, 0, 0));
+    AssertLastSwitchTime(MinuteOfWeek(4, 22, 0), ClimatePreset::Night, *schedule, At(6, 23, 59));
 }
 
 int main()

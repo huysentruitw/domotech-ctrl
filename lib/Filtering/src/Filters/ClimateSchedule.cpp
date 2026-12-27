@@ -1,13 +1,19 @@
 #include "ClimateSchedule.h"
 
-#include <ILocalClock.h>
-
 #include <algorithm>
 #include <cstdio>
 
 namespace
 {
     constexpr uint8_t DaysPerWeek = 7;
+    constexpr int MinutesPerDay = 24 * 60;
+    constexpr int MinutesPerWeek = DaysPerWeek * MinutesPerDay;
+
+    int GetMinuteOfWeek(const struct tm& time) noexcept
+    {
+        const int day = (time.tm_wday + 6) % DaysPerWeek; // tm_wday counts from Sunday
+        return day * MinutesPerDay + time.tm_hour * 60 + time.tm_min;
+    }
 
     std::optional<uint8_t> TryParseDays(std::string_view text) noexcept
     {
@@ -114,8 +120,9 @@ std::string ClimateSchedule::Format() const noexcept
     return text;
 }
 
-std::optional<ClimateSchedule::SwitchTime> ClimateSchedule::TryGetLastSwitchTime(uint16_t minuteOfWeek) const noexcept
+std::optional<ClimateSchedule::SwitchTime> ClimateSchedule::TryGetLastSwitchTime(const struct tm& now) const noexcept
 {
+    const int minuteOfWeek = GetMinuteOfWeek(now);
     std::optional<SwitchTime> last;
     int minutesSinceLast = 0;
 
@@ -126,8 +133,8 @@ std::optional<ClimateSchedule::SwitchTime> ClimateSchedule::TryGetLastSwitchTime
             if (!(entry.Days & (1 << day)))
                 continue;
 
-            const int switchMinute = day * ILocalClock::MinutesPerDay + entry.MinuteOfDay;
-            const int minutesSince = (minuteOfWeek - switchMinute + ILocalClock::MinutesPerWeek) % ILocalClock::MinutesPerWeek;
+            const int switchMinute = day * MinutesPerDay + entry.MinuteOfDay;
+            const int minutesSince = (minuteOfWeek - switchMinute + MinutesPerWeek) % MinutesPerWeek;
             if (last && minutesSince >= minutesSinceLast)
                 continue;
 

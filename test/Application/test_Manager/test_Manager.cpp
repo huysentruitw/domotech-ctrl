@@ -65,7 +65,7 @@ namespace
 
 void setUp(void)
 {
-    localClock.MinuteOfWeek.reset();
+    localClock.LocalTime.reset();
     storage = std::make_unique<MockStorage>();
     storage->AddTestFile("Modules.ini", Modules);
     storage->AddTestFile("Filter.ini", Filters);

@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <ctime>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -26,8 +27,8 @@ public:
     static std::optional<ClimateSchedule> TryParse(std::string_view text) noexcept;
     std::string Format() const noexcept;
 
-    // The last switch time up to and including this minute, which can be in the week before; nothing when it is empty
-    std::optional<SwitchTime> TryGetLastSwitchTime(uint16_t minuteOfWeek) const noexcept;
+    // The last switch time up to and including now, which can be in the week before; nothing when it is empty
+    std::optional<SwitchTime> TryGetLastSwitchTime(const struct tm& now) const noexcept;
 
 private:
     struct Entry

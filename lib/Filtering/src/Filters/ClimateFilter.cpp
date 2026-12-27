@@ -192,7 +192,7 @@ bool ClimateFilter::FollowSchedule() noexcept
     if (m_mode != ClimateMode::Auto || !m_clock)
         return false;
 
-    const auto now = m_clock->TryGetMinuteOfWeek();
+    const auto now = m_clock->TryGetLocalTime();
     const auto last = now ? m_schedule.TryGetLastSwitchTime(*now) : std::nullopt;
     if (!last || m_lastSwitchMinute == last->MinuteOfWeek)
         return false;

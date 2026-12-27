@@ -6,10 +6,17 @@
 class MockLocalClock final : public ILocalClock
 {
 public:
-    std::optional<uint16_t> MinuteOfWeek;
+    std::optional<struct tm> LocalTime;
 
     // Day 0 is Monday
-    void Set(int day, int hours, int minutes) { MinuteOfWeek = day * MinutesPerDay + hours * 60 + minutes; }
+    void Set(int day, int hours, int minutes)
+    {
+        struct tm time = {};
+        time.tm_wday = (day + 1) % 7; // Counts from Sunday
+        time.tm_hour = hours;
+        time.tm_min = minutes;
+        LocalTime = time;
+    }
 
-    std::optional<uint16_t> TryGetMinuteOfWeek() const noexcept override { return MinuteOfWeek; }
+    std::optional<struct tm> TryGetLocalTime() const noexcept override { return LocalTime; }
 };

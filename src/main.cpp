@@ -120,7 +120,7 @@ extern "C" void app_main()
 
     // The modules and filters must not wait for Wi-Fi: after a power cut the router may take minutes, or stay away
     homeAssistantBridge.Init(secrets.HaMqttUri, secrets.HaMqttUser, secrets.HaMqttPass, FIRMWARE_VERSION, manager);
-    systemClock.SetTimeZone();
+    systemClock.Init();
     manager.Start();
 
     xTaskCreate(
@@ -139,7 +139,6 @@ extern "C" void app_main()
 
     ESP_LOGI("MAIN", "Wi-Fi connected");
 
-    systemClock.StartSynchronization();
     homeAssistantBridge.Connect();
     HealthTask::Start(manager, systemClock, wifi, homeAssistantBridge);
 

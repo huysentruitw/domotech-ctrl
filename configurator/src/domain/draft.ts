@@ -135,26 +135,6 @@ export function disconnect(draft: DraftFilter[], filterKey: string, mapping: Map
   );
 }
 
-export function changeType(filter: DraftFilter, newType: FilterTypeDef, oldType: FilterTypeDef | undefined): { filter: DraftFilter; dropped: number } {
-  const pinsLike = (type: FilterTypeDef | undefined, pin: PinRef) => (pin.direction === 'I' ? type?.inputs : type?.outputs) ?? [];
-
-  // By name first: "On" is input 2 of a light, but input 1 of a dimmer. A pin number only counts for a pin the old type does
-  // not have, or the feedback of a light would end up on the "On" of a dimmer
-  const findNewPin = (pin: PinRef): PinDef | undefined => {
-    const oldPin = findPin(oldType, pin);
-    const sameName = oldPin && pinsLike(newType, pin).find((p) => p.name === oldPin.name);
-    const sameIndex = findPin(newType, pin);
-    const newPin = sameName ?? (pinsLike(oldType, pin).some((p) => p.name === sameIndex?.name) ? undefined : sameIndex);
-    return oldPin === undefined || oldPin.valueType === newPin?.valueType ? newPin : undefined;
-  };
-
-  const connections = filter.connections.flatMap((m) => {
-    const newPin = findNewPin(m.local);
-    return newPin ? [{ ...m, local: { direction: newPin.direction, index: newPin.index } }] : [];
-  });
-  return { filter: { ...filter, type: newType.type, connections, settings: defaultSettings(newType) }, dropped: filter.connections.length - connections.length };
-}
-
 export const possibleMembers = (type: FilterTypeDef | undefined, draft: DraftFilter[]): DraftFilter[] =>
   draft.filter((filter) => type?.memberTypes?.includes(filter.type));
 
@@ -166,7 +146,7 @@ export function setMember(draft: DraftFilter[], groupKey: string, memberKey: str
   });
 }
 
-/** Takes filters that are gone, or that got a type that cannot be a member, out of their groups */
+/** Takes filters that are gone, or whose type cannot be a member, out of their groups */
 export function pruneMembers(draft: DraftFilter[], types: FilterTypeDef[]): DraftFilter[] {
   return draft.map((filter) => {
     const type = types.find((t) => t.type === filter.type);
@@ -265,13 +245,9 @@ export type FilterChange =
 
 const connectionSet = (mappings: Mapping[]) => new Set(mappings.map(formatMapping));
 
-/** By id on the controller, or by key when it still has to be created there: also after a change of type, which gives a new id */
-function memberIds(filter: DraftFilter, draft: DraftFilter[], device: FilterConfig[]): Set<string> {
-  return new Set((filter.members ?? []).map((key) => {
-    const member = draft.find((f) => f.key === key);
-    return device.find((d) => d.id === member?.deviceId && d.type === member.type)?.id ?? key;
-  }));
-}
+/** By id on the controller, or by key when it still has to be created there */
+const memberIds = (filter: DraftFilter, draft: DraftFilter[]): Set<string> =>
+  new Set((filter.members ?? []).map((key) => draft.find((f) => f.key === key)?.deviceId ?? key));
 
 export function describeUpdate(original: FilterConfig, filter: DraftFilter, draft: DraftFilter[], device: FilterConfig[]): string[] {
   const details: string[] = [];
@@ -284,7 +260,7 @@ export function describeUpdate(original: FilterConfig, filter: DraftFilter, draf
     if (removed) details.push(`−${removed} ${what}${removed === 1 ? '' : 's'}`);
   };
   compare(connectionSet(original.connections), connectionSet(filter.connections), 'wire');
-  compare(new Set(original.members?.filter((id) => device.some((d) => d.id === id))), memberIds(filter, draft, device), 'member');
+  compare(new Set(original.members?.filter((id) => device.some((d) => d.id === id))), memberIds(filter, draft), 'member');
   if (!sameSettings(original.settings, filter.settings)) details.push('settings');
   return details;
 }
@@ -296,7 +272,7 @@ export function computeChanges(device: FilterConfig[], draft: DraftFilter[]): Fi
 
   for (const filter of draft) {
     const original = filter.deviceId !== undefined ? byId.get(filter.deviceId) : undefined;
-    if (!original || original.type !== filter.type) {
+    if (!original) {
       changes.push({ kind: 'create', filter });
       continue;
     }

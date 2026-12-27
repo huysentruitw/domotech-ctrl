@@ -4,7 +4,6 @@ import { parseConnections, type FilterConfig, type FilterTypeDef, type Mapping, 
 import {
   applyModuleSettings,
   applyNames,
-  changeType,
   computeChanges,
   computeModuleChanges,
   connect,
@@ -137,36 +136,6 @@ describe('connect', () => {
   });
 });
 
-describe('changeType', () => {
-  it('drops wires whose pin is gone or changed value type', () => {
-    const result = changeType(lamp('I0=A3:O1,O0=A5:I1,I1=A5:O1,O1=A5:I2'), TYPES[1], TYPES[0]);
-    expect(result.filter.type).toBe('Dimmer');
-    // I0 and O1 survive; O0 became a dimmer level, I1 does not exist on a dimmer
-    expect(result.filter.connections).toEqual([m('I0=A3:O1'), m('O1=A5:I2')]);
-    expect(result.dropped).toBe(2);
-  });
-
-  it('keeps a wire on the pin with the same name, also when its number differs', () => {
-    const digital = (names: string[]) => names.map((name, index) => ({ direction: 'I' as const, index, name, valueType: 'DigitalValue' }));
-    const light: FilterTypeDef = { ...TYPES[0], inputs: digital(['Toggle', 'Feedback', 'On', 'Off']) };
-    const dimmer: FilterTypeDef = { ...TYPES[1], inputs: digital(['Toggle', 'On', 'Off']) };
-
-    // The feedback goes: input 1 of a dimmer is "On"
-    const toDimmer = changeType(lamp('I0=A3:O1,I1=A5:O1,I2=A3:O2,I3=A3:O3'), dimmer, light);
-    expect(toDimmer.filter.connections).toEqual([m('I0=A3:O1'), m('I1=A3:O2'), m('I2=A3:O3')]);
-    expect(toDimmer.dropped).toBe(1);
-
-    const toLight = changeType(toDimmer.filter, light, dimmer);
-    expect(toLight.filter.connections).toEqual([m('I0=A3:O1'), m('I2=A3:O2'), m('I3=A3:O3')]);
-    expect(toLight.dropped).toBe(0);
-  });
-
-  it('keeps a wire on the same pin number when the names have nothing in common', () => {
-    const passthrough: FilterTypeDef = { type: 'DigitalPassthrough', inputs: [{ direction: 'I', index: 0, name: 'Input', valueType: 'DigitalValue' }], outputs: [], settings: [] };
-    expect(changeType(lamp('I0=A3:O1', { type: 'DigitalPassthrough' }), TYPES[0], passthrough).filter.connections).toEqual([m('I0=A3:O1')]);
-  });
-});
-
 describe('computeChanges', () => {
   const onDevice = [device('0000000b', 'Lamp bureau', 'Light', 'I0=A3:O1,O0=A5:I1,I1=A5:O1'), device('0000000a', 'Wouter', 'Light', 'I0=A3:O0')];
 
@@ -185,13 +154,6 @@ describe('computeChanges', () => {
     expect(changes.map((c) => c.kind)).toEqual(['update', 'create', 'remove']);
     expect(changes[0].kind === 'update' && changes[0].details).toEqual(['renamed from "Lamp bureau"', '+1 wire', '−1 wire']);
     expect(changes[2].kind === 'remove' && changes[2].original.name).toBe('Wouter');
-  });
-
-  it('replaces a filter whose type changed', () => {
-    const draft: DraftFilter[] = [lamp('I0=A3:O1', { type: 'Dimmer' }), ...draftFromDevice(onDevice).slice(1)];
-    const changes = computeChanges(onDevice, draft);
-    expect(changes.map((c) => c.kind)).toEqual(['create', 'remove']);
-    expect(changes[1].kind === 'remove' && changes[1].original.id).toBe('0000000b');
   });
 
   it('marks only new wires as unapplied', () => {
@@ -259,11 +221,6 @@ describe('settings', () => {
   it('falls back to the default', () => {
     expect(settingValue(dimmer({}), TYPES[1], 'FadeTime')).toBe(2);
     expect(settingValue(dimmer({ FadeTime: 5 }), TYPES[1], 'FadeTime')).toBe(5);
-  });
-
-  it('start over from the defaults when the type changes', () => {
-    expect(changeType(dimmer({ FadeTime: 5 }), TYPES[0], TYPES[1]).filter.settings).toEqual({});
-    expect(changeType(dimmer({ FadeTime: 5 }), TYPES[1], TYPES[0]).filter.settings).toEqual({ FadeTime: 2 });
   });
 });
 
@@ -562,12 +519,7 @@ describe('groups', () => {
     expect(details(setMember(setMember(draft, group.key, hall.key, false), group.key, hall.key, true))).toEqual([]);
   });
 
-  it('changes when a member gets another type, as that gives it a new id', () => {
-    const draft = load().map((f) => (f.name === 'Hall' ? { ...f, type: 'Dimmer' } : f));
-    expect(computeChanges(onDevice, draft).map((c) => c.kind)).toEqual(['update', 'create', 'remove']);
-  });
-
-  it('drops members that are gone or cannot be one any more', () => {
+  it('drops members that are gone or cannot be one', () => {
     const draft = load();
     const [, hall, living] = draft;
     expect(pruneMembers(draft, types)[0]).toBe(draft[0]);

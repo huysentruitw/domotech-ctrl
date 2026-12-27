@@ -299,12 +299,6 @@ describe('editing', () => {
     expect(state().nodes.filter((n) => n.type === 'filter')).toHaveLength(5);
   });
 
-  it('changing the type keeps the wires that still fit', () => {
-    state().changeFilterType(filterKey('Lamp bureau'), 'Switch');
-    expect(state().draft.find((f) => f.name === 'Lamp bureau')).toMatchObject({ type: 'Switch' });
-    expect(state().draft.find((f) => f.name === 'Lamp bureau')!.connections).toHaveLength(3);
-  });
-
   it('wires several buttons to one light', async () => {
     const light = filterNodeId(filterKey('Lamp bureau'));
     wire([moduleNodeId(3), 'O5'], [light, 'I0']);
@@ -702,18 +696,6 @@ describe('groups', () => {
 
     expect(state().applyErrors).toEqual({});
     expect(memberNames()).toEqual(['Lamp bureau']);
-    expect(pendingChanges()).toEqual([]);
-  });
-
-  it('keeps a light that gets another type in the group, under its new id', async () => {
-    addGroup('Lamp bureau', 'Garden');
-    await state().applyChanges();
-    state().changeFilterType(filterKey('Garden'), 'Light');
-    await state().applyChanges();
-
-    expect(state().applyErrors).toEqual({});
-    expect(deviceFilter('Garden')).toMatchObject({ type: 'Light' });
-    expect(memberNames()).toEqual(['Lamp bureau', 'Garden']);
     expect(pendingChanges()).toEqual([]);
   });
 

@@ -10,8 +10,8 @@ user or the existing code does not give them, ask.
 
 ## Adding a type
 
-1. `ModuleType.h` and the names in `ModuleType.cpp`. Some types (`Temperature`, `Audio`, `PushButtonWithIr`) are already
-   listed there without an implementation.
+1. `ModuleType.h` and the names in `ModuleType.cpp`. Some types (`Temperature`, `Audio`) are already listed
+   there without an implementation.
 2. A class in `lib/Module/src/Modules`, and its case in `ModuleFactory.cpp`
 3. Tests in `test/Module`, with `MockBus`
 4. `MODULE_TYPES` in `configurator/mock/controller.mjs`

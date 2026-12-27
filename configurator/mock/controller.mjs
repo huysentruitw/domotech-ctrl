@@ -52,6 +52,7 @@ const range = (n, valueType) => Array.from({ length: n }, () => valueType);
 
 const MODULE_TYPES = {
   PushButton: (data) => ({ inputs: [], outputs: range((data >> 12) & 0xf, 'DigitalValue') }),
+  PushButtonWithIr: () => ({ inputs: [], outputs: range(6, 'DigitalValue') }), // Always 6 buttons, like the firmware
   PushButtonWithTemperature: (data) => ({ inputs: [], outputs: [...range((data >> 12) & 0xf, 'DigitalValue'), 'TemperatureValue'] }),
   Dimmer: () => ({ inputs: range(16, 'DimmerControlValue'), outputs: [] }), // Always 16 channels, like the firmware
   Teleruptor: (data) => ({ inputs: range(data & 0xf, 'DigitalValue'), outputs: range(data & 0xf, 'DigitalValue') }),

@@ -69,7 +69,6 @@ private:
     uint16_t m_tick = 0;
     ScanLed m_scanLed;
 
-    std::unique_ptr<Module> CreateModule(ModuleType type, uint8_t address, uint16_t initialData) noexcept;
     std::unique_ptr<Filter> CreateAndConnectFilter(std::string_view id, std::string_view name, std::string_view typeName, std::string_view connections, std::string_view settings, CreateFilterResult& result) noexcept;
     CreateFilterStatus TrySetMembers(Filter& filter, std::string_view members) const noexcept;
     void LinkGroups() noexcept;

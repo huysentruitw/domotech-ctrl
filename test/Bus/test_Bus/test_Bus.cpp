@@ -66,6 +66,36 @@ void Exchange_ForceDataExchange_Successful()
     TEST_ASSERT_EQUAL_UINT16(0x5678, response.Data); // Response data is 0x5678
 }
 
+void Exchange_AnswerAtFirstAttempt_HasNoRetries()
+{
+    // Arrange
+    MockBusDriver driver;
+    Bus bus(driver);
+    driver.BytesToRead = { 0xD5 };
+
+    // Act
+    const auto response = bus.Exchange(0x14, 0x1234, false);
+
+    // Assert
+    TEST_ASSERT_TRUE(response.Success);
+    TEST_ASSERT_EQUAL_UINT8(0, response.Retries);
+}
+
+void Exchange_CorruptAnswers_CountsRetries()
+{
+    // Arrange
+    MockBusDriver driver;
+    Bus bus(driver);
+    driver.BytesToRead = { 0xD4, 0xD4, 0xD5 }; // Twice the wrong parity, then a good answer
+
+    // Act
+    const auto response = bus.Exchange(0x14, 0x1234, false);
+
+    // Assert
+    TEST_ASSERT_TRUE(response.Success);
+    TEST_ASSERT_EQUAL_UINT8(2, response.Retries);
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -73,6 +103,8 @@ int main()
     RUN_TEST(Exchange_FlushesInput);
     RUN_TEST(Exchange_NoDataExchange_Successful);
     RUN_TEST(Exchange_ForceDataExchange_Successful);
+    RUN_TEST(Exchange_AnswerAtFirstAttempt_HasNoRetries);
+    RUN_TEST(Exchange_CorruptAnswers_CountsRetries);
 
     return UNITY_END();
 }

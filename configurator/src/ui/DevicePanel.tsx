@@ -4,41 +4,14 @@ import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'reac
 import { DeviceClient } from '../api/device';
 import { backupFileName } from '../domain/backup';
 import { useStore } from '../state/store';
-
-function useDeviceText(load: (client: DeviceClient) => Promise<string>, autoRefreshMs?: number) {
-  const host = useStore((s) => s.host);
-  const password = useStore((s) => s.password);
-  const [text, setText] = useState<string>('');
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    try {
-      setText(await load(new DeviceClient(host, password)));
-      setError(null);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setLoading(false);
-    }
-  }, [host, password, load]);
-
-  useEffect(() => {
-    void refresh();
-    if (!autoRefreshMs) return;
-    const timer = setInterval(() => void refresh(), autoRefreshMs);
-    return () => clearInterval(timer);
-  }, [refresh, autoRefreshMs]);
-
-  return { text, error, loading, refresh };
-}
+import { useDeviceData } from './hooks';
+import { ScanHistory } from './ScanHistory';
 
 const loadDiagnostics = (client: DeviceClient) => client.getDiagnostics();
 
 function Diagnostics() {
   const [auto, setAuto] = useState(false);
-  const { text, error, loading, refresh } = useDeviceText(loadDiagnostics, auto ? 5_000 : undefined);
+  const { data, error, loading, refresh } = useDeviceData(loadDiagnostics, auto ? 5_000 : undefined);
 
   return (
     <section className="panel-section">
@@ -51,7 +24,7 @@ function Diagnostics() {
           <RefreshCw size={14} className={loading ? 'spin' : undefined} />
         </button>
       </div>
-      {error ? <p className="error-text">{error}</p> : <pre className="raw">{text || '…'}</pre>}
+      {error ? <p className="error-text">{error}</p> : <pre className="raw">{data || '…'}</pre>}
     </section>
   );
 }
@@ -298,6 +271,7 @@ export function DevicePanel() {
         <div className="drawer-body">
           <Info />
           <Diagnostics />
+          <ScanHistory />
           <Files />
           <Backup />
           <Password />

@@ -24,7 +24,10 @@ ScanResponse Bus::Exchange(const uint8_t address, const uint16_t data, const boo
         auto response = ExchangeInternal(address, data, forceDataExchange);
 
         if (response.Success)
+        {
+            response.Retries = i;
             return response;
+        }
     }
 
     return ScanResponse { .Success = false };

@@ -63,6 +63,7 @@ and in the configurator.
 | `POST /configuration/forget-ir-code?address=&output=` | Forgetting an IR code; refused while a filter is wired to it |
 | `POST /configuration/forget-everything` | Device panel, danger zone |
 | `GET /diagnostics`, `GET /files`, `GET /files/<name>` | Device panel |
+| `GET /diagnostics/scanning` | Device panel, the charts of the scans and errors per minute; hidden when the firmware does not have it yet |
 | `POST /reset` | Device panel, danger zone; also clears the password |
 | `POST /password` | Setting or changing the password (the body is the new password); needs the current one once set |
 | `POST /firmware` | Device panel, updating the firmware (the body is `firmware.bin` as is); the controller restarts after answering |

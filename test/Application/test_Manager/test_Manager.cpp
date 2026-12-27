@@ -1228,6 +1228,18 @@ void LearnIrCode_WaitsForACode()
     TEST_ASSERT_EQUAL(IrCodeStatus::UnknownModule, manager->LearnIrCode(99).Status);
 }
 
+void DescribeScanHistory_CountsThePollsOfAllModules()
+{
+    // Act: in the first four ticks, both modules are polled once
+    for (int i = 0; i < 4; i++)
+        manager->ProcessNext();
+    for (int i = 0; i < 600; i++)
+        manager->Every100Ms();
+
+    // Assert
+    TEST_ASSERT_TRUE(Contains(manager->DescribeScanHistory(), "\n0,2,"));
+}
+
 int main(int argc, char** argv)
 {
     UNITY_BEGIN();
@@ -1286,6 +1298,7 @@ int main(int argc, char** argv)
     RUN_TEST(DescribeModules_WritesTheDescriptorOfEveryModule);
     RUN_TEST(DescribeModules_SendsEachModuleAsItsOwnChunk);
     RUN_TEST(DescribeModules_SendFails_StopsAndReturnsFalse);
+    RUN_TEST(DescribeScanHistory_CountsThePollsOfAllModules);
 
     RUN_TEST(Start_LoadsAndRegistersFilters);
     RUN_TEST(Start_LoadsTheNames);

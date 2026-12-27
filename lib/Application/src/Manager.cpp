@@ -70,7 +70,10 @@ void Manager::ProcessNext() noexcept
 
     LockGuard guard(m_syncRoot);
     for (const auto& module : m_modules)
+    {
         module->Tick(m_tick);
+        m_scanHistory.Add(module->TakeScanCounters());
+    }
 
     m_tick++;
 }
@@ -82,6 +85,7 @@ void Manager::Every100Ms() noexcept
         filter->Every100Ms();
 
     m_irCodeLearner.Every100Ms();
+    m_scanHistory.Every100Ms();
 }
 
 DetectModulesResult Manager::DetectModules() noexcept
@@ -129,6 +133,18 @@ std::string Manager::DescribeModulesNotAnswering() noexcept
 {
     LockGuard guard(m_syncRoot);
     return m_modules.DescribeNotAnswering();
+}
+
+std::string Manager::DescribeScanHistory() noexcept
+{
+    // Writing a full day takes a while, so do that on a copy
+    const auto history = [&]
+    {
+        LockGuard guard(m_syncRoot);
+        return m_scanHistory;
+    }();
+
+    return history.Describe();
 }
 
 namespace

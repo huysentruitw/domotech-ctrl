@@ -15,6 +15,7 @@ import {
   irCodeNumber,
   parseLearnedOutput,
   parseModuleDescriptors,
+  parseScanHistory,
   parseSchedule,
   parseSettings,
   validatePassword,
@@ -282,6 +283,20 @@ describe('password', () => {
     expect(validatePassword('s3cret ')).not.toBeNull();
     expect(validatePassword('s3\tcret')).not.toBeNull();
     expect(validatePassword('café')).not.toBeNull();
+  });
+});
+
+describe('the scan history', () => {
+  it('turns how long ago a minute ended into a time', () => {
+    const text = 'SecondsAgo,Scans,Retries,Failures\n65,6200,2,1\n5,6180,0,0\n';
+    expect(parseScanHistory(text, 1_000_000)).toEqual([
+      { endedAt: 935_000, scans: 6200, retries: 2, failures: 1 },
+      { endedAt: 995_000, scans: 6180, retries: 0, failures: 0 },
+    ]);
+  });
+
+  it('is empty in the first minute', () => {
+    expect(parseScanHistory('SecondsAgo,Scans,Retries,Failures\n', 1_000_000)).toEqual([]);
   });
 });
 

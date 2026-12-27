@@ -1,0 +1,18 @@
+type: http_request
+model: http_request
+id: rq_Sc4nHy7RqW
+createdAt: 2026-12-08T17:34:20.000000
+updatedAt: 2026-12-08T17:34:20.000000
+workspaceId: wk_u8HifqEVo2
+folderId: null
+authentication: {}
+authenticationType: null
+body: {}
+bodyType: null
+description: ''
+headers: []
+method: GET
+name: Scan history
+sortPriority: 1550.0
+url: ${[ api_uri ]}/diagnostics/scanning
+urlParameters: []

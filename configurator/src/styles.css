@@ -783,6 +783,19 @@ h1, h2 { margin: 0; }
   white-space: pre-wrap;
   overflow-x: auto;
 }
+.scan-readout { margin: 0 0 8px; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.scan-readout b { color: var(--text); }
+.scan-charts { display: block; width: 100%; margin-bottom: 8px; cursor: crosshair; user-select: none; touch-action: pan-y; }
+.scan-charts:focus:not(:focus-visible) { outline: none; }
+.scan-charts:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 4px; }
+.scan-title { font-size: 11.5px; font-weight: 600; fill: var(--text); }
+.scan-tick { font-size: 10.5px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+.scan-grid { stroke: var(--border); }
+.scan-line { fill: none; stroke-width: 1.5; stroke-linejoin: round; }
+.scan-scans .scan-line { stroke: var(--accent); }
+.scan-errors .scan-line { stroke: var(--danger); }
+.scan-crosshair { stroke: var(--faint); pointer-events: none; }
+.scan-selection { fill: var(--accent); fill-opacity: 0.15; stroke: var(--accent); pointer-events: none; }
 .file-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .file-item {
   display: flex;

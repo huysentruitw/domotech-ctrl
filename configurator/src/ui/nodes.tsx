@@ -6,7 +6,7 @@ import { pinKey, type PinDef } from '../api/model';
 import { NODE_WIDTH, filterPinColumns, isSourceModule, moduleSide, orderModulePins } from '../domain/layout';
 import { useStore, type FilterNode, type ModuleNode } from '../state/store';
 import { useFaded, useFilterStatus, useModule, useProblems } from './hooks';
-import { filterTypeLabel, moduleTypeLabel, valueTypeClass } from './labels';
+import { filterLabel, filterTypeLabel, moduleTypeLabel, valueTypeClass } from './labels';
 import { EditableModuleName, EditablePinName } from './ModuleNames';
 
 export function moduleIcon(type: string): LucideIcon {
@@ -61,7 +61,7 @@ export function ModuleNodeView({ id, data, selected }: NodeProps<ModuleNode>) {
       for (const mapping of filter.connections) {
         if (mapping.address !== data.address) continue;
         const key = pinKey(mapping.remote);
-        map.set(key, [...(map.get(key) ?? []), filter.name]);
+        map.set(key, [...(map.get(key) ?? []), filterLabel(filter)]);
       }
     }
     return map;

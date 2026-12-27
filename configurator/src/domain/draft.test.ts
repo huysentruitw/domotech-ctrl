@@ -179,6 +179,10 @@ describe('validateDraft', () => {
     expect(problems.get('c')).toBeDefined();
   });
 
+  it('lets filters of different types have the same name', () => {
+    expect(validate([lamp('I0=A3:O1', { key: 'a', name: 'Bureau' }), lamp('I0=A3:O1', { key: 'b', name: 'Bureau', type: 'Dimmer' })]).size).toBe(0);
+  });
+
   it('flags wires to modules that are gone', () => {
     expect(validate([lamp('I0=A9:O1')]).get('lamp')).toEqual([expect.stringMatching(/A9, which is gone/)]);
   });

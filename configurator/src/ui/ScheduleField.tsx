@@ -4,7 +4,7 @@ import type { ScheduleEntry } from '../api/model';
 import { scheduleSources, type DraftFilter } from '../domain/draft';
 import { DAY_NAMES, MAX_SCHEDULE_ENTRIES, suggestEntry, toggleDay } from '../domain/schedule';
 import { useStore } from '../state/store';
-import { scheduleHint, scheduleLabel } from './labels';
+import { filterLabel, scheduleHint, scheduleLabel } from './labels';
 
 interface ScheduleRowProps {
   entry: ScheduleEntry;
@@ -68,7 +68,7 @@ export function ScheduleField({ filter, values }: { filter: DraftFilter; values:
           onChange={(event) => change(draft.find((f) => f.key === event.target.value)?.schedule ?? schedule)}
         >
           <option value="" disabled>Copy from…</option>
-          {sources.map((source) => <option key={source.key} value={source.key}>{source.name}</option>)}
+          {sources.map((source) => <option key={source.key} value={source.key}>{filterLabel(source)}</option>)}
         </select>
       )}
     </div>

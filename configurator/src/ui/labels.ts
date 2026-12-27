@@ -1,4 +1,4 @@
-import { irCodeNumber, type ModuleInfo, type PinDef } from '../api/model';
+import { irCodeNumber, type FilterConfig, type ModuleInfo, type PinDef } from '../api/model';
 
 export function modulePinLabel(moduleType: string, pin: PinDef): string {
   if (pin.name) return pin.name;
@@ -43,6 +43,9 @@ export function filterTypeLabel(type: string): string {
     default: return type;
   }
 }
+
+/** Names are only unique per type, so this tells filters apart where nothing else shows the type */
+export const filterLabel = ({ name, type }: Pick<FilterConfig, 'name' | 'type'>): string => `${name} (${filterTypeLabel(type)})`;
 
 export function settingLabel(name: string): string {
   const words = name.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();

@@ -88,6 +88,9 @@ yet are dashed, renamed modules and pins are marked. Applying updates the module
 creates, with groups last because they need the ids of the filters in them. What the controller refuses stays in the draft,
 with its reason.
 
+Two filters of the same type cannot have the same name, but a light, a shutter and a climate filter can all be called
+"Bureau". This is a rule of the configurator: the controller and Home Assistant go by the id of the filter.
+
 Modules and their pins are named by double-clicking them on the canvas (for a module, its title), or in the inspector after
 selecting the module. The controller stores the names in `Modules.ini` (`Name=Fuse box`, `Input.0=Living`). An unnamed module
 shows its type, an unnamed pin a default label such as "Channel 1". Names are at most 32 characters, without commas or

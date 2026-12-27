@@ -7,7 +7,7 @@ import { parseIrSignal } from '../domain/irSignal';
 import { orderModulePins } from '../domain/layout';
 import { useStore } from '../state/store';
 import { useFilterStatus, useModule, useProblems } from './hooks';
-import { filterTypeHint, filterTypeLabel, formatDuration, isInHomeAssistant, moduleLabel, modulePinLabel, moduleTypeLabel, settingHint, settingLabel, unitLabel, valueTypeClass } from './labels';
+import { filterLabel, filterTypeHint, filterTypeLabel, formatDuration, isInHomeAssistant, moduleLabel, modulePinLabel, moduleTypeLabel, settingHint, settingLabel, unitLabel, valueTypeClass } from './labels';
 import { ModuleNameField, PinNameField } from './ModuleNames';
 import { filterIcon, moduleIcon } from './nodes';
 import { ScheduleField } from './ScheduleField';
@@ -318,7 +318,7 @@ function ModuleInspector({ address }: { address: number }) {
             const irCode = pin.direction === 'O' ? module.irCodes?.[pin.index] : undefined;
             const users = draft.filter((f) => f.connections.some((m) => m.address === address && m.remote.direction === pin.direction && m.remote.index === pin.index));
             return (
-              <li key={pinKey(pin)} title={users.length > 0 ? `Wired to ${users.map((f) => f.name).join(', ')}` : 'Not wired'}>
+              <li key={pinKey(pin)} title={users.length > 0 ? `Wired to ${users.map(filterLabel).join(', ')}` : 'Not wired'}>
                 <span className={`type-dot ${valueTypeClass(pin.valueType)}${users.length > 0 ? '' : ' hollow'}`} />
                 <span className="pin-key">{pinKey(pin)}</span>
                 <div className="pin-name">
@@ -334,7 +334,7 @@ function ModuleInspector({ address }: { address: number }) {
 
       <div className="field">
         <span className="field-label">Used by</span>
-        <p className="hint">{wiredFilters.length > 0 ? wiredFilters.map((f) => f.name).join(', ') : 'No filter uses this module yet.'}</p>
+        <p className="hint">{wiredFilters.length > 0 ? wiredFilters.map(filterLabel).join(', ') : 'No filter uses this module yet.'}</p>
       </div>
 
       <button className="button danger block" onClick={() => forgetModule(address)} disabled={!!busy}>

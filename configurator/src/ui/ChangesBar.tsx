@@ -72,8 +72,8 @@ export function ChangesBar() {
                     </>
                   )}
                   {change.kind === 'create' && <>Create <b>{change.filter.name}</b> ({filterTypeLabel(change.filter.type)}, {change.filter.connections.length} wire{change.filter.connections.length === 1 ? '' : 's'})</>}
-                  {change.kind === 'update' && <>Update <b>{change.filter.name}</b>: {change.details.join(', ')}</>}
-                  {change.kind === 'remove' && <>Remove <b>{change.original.name}</b></>}
+                  {change.kind === 'update' && <>Update <b>{change.filter.name}</b> ({filterTypeLabel(change.filter.type)}): {change.details.join(', ')}</>}
+                  {change.kind === 'remove' && <>Remove <b>{change.original.name}</b> ({filterTypeLabel(change.original.type)})</>}
                   {(error || problem) && <span className="change-error">{error ?? problem}</span>}
                 </span>
               </li>

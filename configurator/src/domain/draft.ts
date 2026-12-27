@@ -228,13 +228,13 @@ export function validateDraft(context: GraphContext): Map<string, string[]> {
   const problems = new Map<string, string[]>();
   const add = (key: string, problem: string) => problems.set(key, [...(problems.get(key) ?? []), problem]);
 
-  const nameCounts = new Map<string, number>();
-  for (const filter of context.draft) nameCounts.set(filter.name, (nameCounts.get(filter.name) ?? 0) + 1);
+  // For the user, and to match the filters of a backup by name and type: the controller goes by id
+  const hasNamesake = (filter: DraftFilter) => context.draft.some((f) => f.key !== filter.key && f.type === filter.type && f.name === filter.name);
 
   for (const filter of context.draft) {
     const nameProblem = validateName(filter.name);
     if (nameProblem) add(filter.key, nameProblem);
-    if ((nameCounts.get(filter.name) ?? 0) > 1) add(filter.key, `Another filter is also named "${filter.name}"`);
+    if (hasNamesake(filter)) add(filter.key, `Another ${filter.type} filter is also named "${filter.name}"`);
 
     const type = context.filterTypes.find((t) => t.type === filter.type);
     if (!type) add(filter.key, `The controller does not know the ${filter.type} filter type`);

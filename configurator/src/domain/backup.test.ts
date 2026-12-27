@@ -247,7 +247,7 @@ describe('restoreBackup', () => {
     const withoutTeleruptor = MODULES.filter((m) => m.address !== 5);
     const restored = restoreBackup(backup(), withoutTeleruptor, []);
 
-    expect(restored.warnings).toEqual(['Module A5 (Teleruptor) is not on this controller: 1 pin name cannot be restored; Lamp bureau, Garden are wired to it']);
+    expect(restored.warnings).toEqual(['Module A5 (Teleruptor) is not on this controller: 1 pin name cannot be restored; Lamp bureau (Light), Garden (Switch) are wired to it']);
     expect(restored.names).toEqual({});
     expect(validateDraft({ draft: restored.draft, modules: withoutTeleruptor, filterTypes: TYPES }).get(restored.draft[1].key)).toEqual([
       'O0 is wired to module A5, which is gone',

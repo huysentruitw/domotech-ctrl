@@ -317,7 +317,7 @@ function describeMissingModules(backup: Backup, modules: ModuleInfo[]): string[]
     const saved = backup.modules.find((m) => m.address === address);
     const named = Object.keys(saved?.pinNames ?? {}).length;
     const learned = Object.keys(saved?.irCodes ?? {}).length;
-    const wired = backup.filters.filter((f) => f.connections.some((c) => c.address === address)).map((f) => f.name);
+    const wired = backup.filters.filter((f) => f.connections.some((c) => c.address === address)).map((f) => `${f.name} (${f.type})`);
 
     const consequences = [
       ...(named > 0 ? [`${named} pin name${named === 1 ? '' : 's'} cannot be restored`] : []),

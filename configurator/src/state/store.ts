@@ -664,7 +664,7 @@ export const useStore = create<Store>()((set, get) => {
         title: `Forget module A${address}?`,
         body:
           connected.length > 0
-            ? `The controller also removes the ${connected.length} filter${connected.length === 1 ? '' : 's'} wired to it: ${connected.map((f) => f.name).join(', ')}. Unapplied changes are discarded.`
+            ? `The controller also removes the ${connected.length} filter${connected.length === 1 ? '' : 's'} wired to it: ${connected.map((f) => `${f.name} (${f.type})`).join(', ')}. Unapplied changes are discarded.`
             : 'The module disappears from the configuration until it is detected again. Unapplied changes are discarded.',
         confirmLabel: 'Forget module',
         danger: true,

@@ -301,7 +301,7 @@ void ModuleCollection_LoadFromFile_AppliesModuleNames()
     TEST_ASSERT_EQUAL_STRING("", ModuleName(collection, 6).c_str());
 }
 
-void ModuleCollection_SetNames_NamesTheModule()
+void ModuleCollection_Update_NamesTheModule()
 {
     // Arrange
     MockBus bus;
@@ -311,19 +311,19 @@ void ModuleCollection_SetNames_NamesTheModule()
     collection.LoadFromFile([&](ModuleType type, uint8_t address, uint16_t initialData) { return CreateRealModule(bus, type, address, initialData); });
 
     // Act & Assert: named together with a pin
-    TEST_ASSERT_EQUAL(UpdateModuleStatus::NoError, collection.SetNames(4, "Fuse box", {{ .Direction = PinDirection::Input, .Index = 0, .Name = "Living" }}));
+    TEST_ASSERT_EQUAL(UpdateModuleStatus::NoError, collection.Update(4, "Fuse box", {{ .Direction = PinDirection::Input, .Index = 0, .Name = "Living" }}));
     TEST_ASSERT_EQUAL_STRING("[Module]\nType=Dimmer\nAddress=4\nInitialData=0000\nName=Fuse box\nInput.0=Living\n", ReadFile(storage, "modules.ini").c_str());
 
     // Without a module name, it keeps the one it has
-    TEST_ASSERT_EQUAL(UpdateModuleStatus::NoError, collection.SetNames(4, std::nullopt, {{ .Direction = PinDirection::Input, .Index = 0, .Name = "" }}));
+    TEST_ASSERT_EQUAL(UpdateModuleStatus::NoError, collection.Update(4, std::nullopt, {{ .Direction = PinDirection::Input, .Index = 0, .Name = "" }}));
     TEST_ASSERT_EQUAL_STRING("[Module]\nType=Dimmer\nAddress=4\nInitialData=0000\nName=Fuse box\n", ReadFile(storage, "modules.ini").c_str());
 
     // An empty name clears it
-    TEST_ASSERT_EQUAL(UpdateModuleStatus::NoError, collection.SetNames(4, "", {}));
+    TEST_ASSERT_EQUAL(UpdateModuleStatus::NoError, collection.Update(4, "", {}));
     TEST_ASSERT_EQUAL_STRING("[Module]\nType=Dimmer\nAddress=4\nInitialData=0000\n", ReadFile(storage, "modules.ini").c_str());
 }
 
-void ModuleCollection_SetNames_NamesAndSaves()
+void ModuleCollection_Update_NamesAndSaves()
 {
     // Arrange
     MockBus bus;
@@ -333,7 +333,7 @@ void ModuleCollection_SetNames_NamesAndSaves()
     collection.LoadFromFile([&](ModuleType type, uint8_t address, uint16_t initialData) { return CreateRealModule(bus, type, address, initialData); });
 
     // Act: name one, clear another
-    const auto status = collection.SetNames(4, std::nullopt, {
+    const auto status = collection.Update(4, std::nullopt, {
         { .Direction = PinDirection::Input, .Index = 0, .Name = "Living" },
         { .Direction = PinDirection::Input, .Index = 1, .Name = "" },
     });
@@ -348,7 +348,7 @@ void ModuleCollection_SetNames_NamesAndSaves()
     TEST_ASSERT_EQUAL_STRING("", PinName(reloaded, 4, PinDirection::Input, 1).c_str());
 }
 
-void ModuleCollection_SetNames_InvalidUpdate_ChangesNothing()
+void ModuleCollection_Update_InvalidUpdate_ChangesNothing()
 {
     // Arrange
     MockBus bus;
@@ -358,21 +358,21 @@ void ModuleCollection_SetNames_InvalidUpdate_ChangesNothing()
     collection.LoadFromFile([&](ModuleType type, uint8_t address, uint16_t initialData) { return CreateRealModule(bus, type, address, initialData); });
 
     // Act & Assert: the first update is fine, but the second is not, so neither happens
-    TEST_ASSERT_EQUAL(UpdateModuleStatus::PinIndexOutOfRange, collection.SetNames(4, std::nullopt, {
+    TEST_ASSERT_EQUAL(UpdateModuleStatus::PinIndexOutOfRange, collection.Update(4, std::nullopt, {
         { .Direction = PinDirection::Input, .Index = 0, .Name = "Living" },
         { .Direction = PinDirection::Output, .Index = 0, .Name = "Dimmers have no outputs" },
     }));
-    TEST_ASSERT_EQUAL(UpdateModuleStatus::InvalidPinName, collection.SetNames(4, std::nullopt, {
+    TEST_ASSERT_EQUAL(UpdateModuleStatus::InvalidPinName, collection.Update(4, std::nullopt, {
         { .Direction = PinDirection::Input, .Index = 0, .Name = "Living" },
         { .Direction = PinDirection::Input, .Index = 1, .Name = "Kitchen, left" },
     }));
-    TEST_ASSERT_EQUAL(UpdateModuleStatus::InvalidModuleName, collection.SetNames(4, "Fuse box, left", {
+    TEST_ASSERT_EQUAL(UpdateModuleStatus::InvalidModuleName, collection.Update(4, "Fuse box, left", {
         { .Direction = PinDirection::Input, .Index = 0, .Name = "Living" },
     }));
-    TEST_ASSERT_EQUAL(UpdateModuleStatus::PinIndexOutOfRange, collection.SetNames(4, "Fuse box", {
+    TEST_ASSERT_EQUAL(UpdateModuleStatus::PinIndexOutOfRange, collection.Update(4, "Fuse box", {
         { .Direction = PinDirection::Output, .Index = 0, .Name = "Dimmers have no outputs" },
     }));
-    TEST_ASSERT_EQUAL(UpdateModuleStatus::UnknownModule, collection.SetNames(9, "Fuse box", {}));
+    TEST_ASSERT_EQUAL(UpdateModuleStatus::UnknownModule, collection.Update(9, "Fuse box", {}));
 
     TEST_ASSERT_EQUAL_STRING("", ModuleName(collection, 4).c_str());
 
@@ -380,7 +380,7 @@ void ModuleCollection_SetNames_InvalidUpdate_ChangesNothing()
     TEST_ASSERT_EQUAL_STRING("[Module]\nType=Dimmer\nAddress=4\nInitialData=0000\n", ReadFile(storage, "modules.ini").c_str());
 }
 
-void ModuleCollection_SetNames_SaveFails_RestoresNames()
+void ModuleCollection_Update_SaveFails_RestoresNames()
 {
     // Arrange
     MockBus bus;
@@ -391,7 +391,7 @@ void ModuleCollection_SetNames_SaveFails_RestoresNames()
     storage.FailWrites = true;
 
     // Act
-    const auto status = collection.SetNames(4, "Attic", {
+    const auto status = collection.Update(4, "Attic", {
         { .Direction = PinDirection::Input, .Index = 0, .Name = "First" },
         { .Direction = PinDirection::Input, .Index = 0, .Name = "Second" },
     });
@@ -400,6 +400,94 @@ void ModuleCollection_SetNames_SaveFails_RestoresNames()
     TEST_ASSERT_EQUAL(UpdateModuleStatus::FailedToStoreModules, status);
     TEST_ASSERT_EQUAL_STRING("Fuse box", ModuleName(collection, 4).c_str());
     TEST_ASSERT_EQUAL_STRING("Living", PinName(collection, 4, PinDirection::Input, 0).c_str());
+}
+
+constexpr char TemperatureModule[] = "[Module]\nType=PushButtonWithTemperature\nAddress=7\nInitialData=6000\n";
+
+std::string LoadSettings(std::string_view fileContent)
+{
+    MockBus bus;
+    MockStorage storage;
+    storage.AddTestFile("modules.ini", std::string(fileContent));
+    ModuleCollection collection(storage, "modules.ini");
+    collection.LoadFromFile([&](ModuleType type, uint8_t address, uint16_t initialData) { return CreateRealModule(bus, type, address, initialData); });
+    return collection.TryGetModuleByAddress(7)->FormatSettings();
+}
+
+void ModuleCollection_LoadFromFile_AppliesSettings()
+{
+    // Stored by firmware without settings
+    TEST_ASSERT_EQUAL_STRING("TemperatureOffset:0", LoadSettings(TemperatureModule).c_str());
+
+    // In any order
+    TEST_ASSERT_EQUAL_STRING("TemperatureOffset:-1.5", LoadSettings(std::string(TemperatureModule) + "Settings=TemperatureOffset:-1.5\n").c_str());
+    TEST_ASSERT_EQUAL_STRING("TemperatureOffset:2", LoadSettings("[Module]\nSettings=TemperatureOffset:2\nType=PushButtonWithTemperature\nAddress=7\nInitialData=6000\n").c_str());
+
+    // Settings this firmware cannot use do not cost us the module
+    TEST_ASSERT_EQUAL_STRING("TemperatureOffset:0", LoadSettings(std::string(TemperatureModule) + "Settings=TemperatureOffset:99\n").c_str());
+    TEST_ASSERT_EQUAL_STRING("TemperatureOffset:0", LoadSettings(std::string(TemperatureModule) + "Settings=Unknown:1\n").c_str());
+}
+
+void ModuleCollection_Update_Settings_AppliesAndSaves()
+{
+    // Arrange
+    MockBus bus;
+    MockStorage storage;
+    storage.AddTestFile("modules.ini", TemperatureModule);
+    ModuleCollection collection(storage, "modules.ini");
+    collection.LoadFromFile([&](ModuleType type, uint8_t address, uint16_t initialData) { return CreateRealModule(bus, type, address, initialData); });
+
+    // Act & Assert
+    TEST_ASSERT_EQUAL(UpdateModuleStatus::NoError, collection.Update(7, "Hall", {}, "TemperatureOffset:-1.5"));
+    const std::string expected = std::string(TemperatureModule) + "Name=Hall\nSettings=TemperatureOffset:-1.5\n";
+    TEST_ASSERT_EQUAL_STRING(expected.c_str(), ReadFile(storage, "modules.ini").c_str());
+    TEST_ASSERT_EQUAL_STRING("TemperatureOffset:-1.5", LoadSettings(expected).c_str());
+
+    // Naming a pin keeps the settings
+    TEST_ASSERT_EQUAL(UpdateModuleStatus::NoError, collection.Update(7, std::nullopt, {{ .Direction = PinDirection::Output, .Index = 0, .Name = "Door" }}));
+    TEST_ASSERT_EQUAL_STRING((expected + "Output.0=Door\n").c_str(), ReadFile(storage, "modules.ini").c_str());
+}
+
+void ModuleCollection_Update_InvalidSettings_ChangesNothing()
+{
+    // Arrange
+    MockBus bus;
+    MockStorage storage;
+    const std::string content = std::string(TemperatureModule) + "Settings=TemperatureOffset:1\n\n[Module]\nType=Dimmer\nAddress=4\nInitialData=0000\n";
+    storage.AddTestFile("modules.ini", content);
+    ModuleCollection collection(storage, "modules.ini");
+    collection.LoadFromFile([&](ModuleType type, uint8_t address, uint16_t initialData) { return CreateRealModule(bus, type, address, initialData); });
+
+    // Act & Assert: out of range, between two steps, unknown, and a module without settings
+    for (const auto settings : { "TemperatureOffset:5.5", "TemperatureOffset:0.3", "TemperatureOffset:x", "Unknown:1" })
+        TEST_ASSERT_EQUAL(UpdateModuleStatus::InvalidSettings, collection.Update(7, "Hall", {}, settings));
+    TEST_ASSERT_EQUAL(UpdateModuleStatus::InvalidSettings, collection.Update(4, "Fuse box", {}, "TemperatureOffset:1"));
+
+    // An invalid pin name keeps valid settings from being applied
+    TEST_ASSERT_EQUAL(UpdateModuleStatus::InvalidPinName, collection.Update(7, std::nullopt, {{ .Direction = PinDirection::Output, .Index = 0, .Name = "a,b" }}, "TemperatureOffset:2"));
+
+    TEST_ASSERT_EQUAL_STRING("", ModuleName(collection, 7).c_str());
+    TEST_ASSERT_EQUAL_STRING("", ModuleName(collection, 4).c_str());
+    TEST_ASSERT_EQUAL_STRING("TemperatureOffset:1", collection.TryGetModuleByAddress(7)->FormatSettings().c_str());
+    TEST_ASSERT_EQUAL_STRING(content.c_str(), ReadFile(storage, "modules.ini").c_str());
+}
+
+void ModuleCollection_Update_SaveFails_RestoresSettings()
+{
+    // Arrange
+    MockBus bus;
+    MockStorage storage;
+    storage.AddTestFile("modules.ini", std::string(TemperatureModule) + "Settings=TemperatureOffset:1\n");
+    ModuleCollection collection(storage, "modules.ini");
+    collection.LoadFromFile([&](ModuleType type, uint8_t address, uint16_t initialData) { return CreateRealModule(bus, type, address, initialData); });
+    storage.FailWrites = true;
+
+    // Act
+    const auto status = collection.Update(7, std::nullopt, {}, "TemperatureOffset:-2");
+
+    // Assert
+    TEST_ASSERT_EQUAL(UpdateModuleStatus::FailedToStoreModules, status);
+    TEST_ASSERT_EQUAL_STRING("TemperatureOffset:1", collection.TryGetModuleByAddress(7)->FormatSettings().c_str());
 }
 
 void ModuleCollection_DescribeNotAnswering_ListsThemUntilTheyAnswerAgain()
@@ -465,10 +553,14 @@ int main()
 
     RUN_TEST(ModuleCollection_LoadFromFile_AppliesPinNames);
     RUN_TEST(ModuleCollection_LoadFromFile_AppliesModuleNames);
-    RUN_TEST(ModuleCollection_SetNames_NamesTheModule);
-    RUN_TEST(ModuleCollection_SetNames_NamesAndSaves);
-    RUN_TEST(ModuleCollection_SetNames_InvalidUpdate_ChangesNothing);
-    RUN_TEST(ModuleCollection_SetNames_SaveFails_RestoresNames);
+    RUN_TEST(ModuleCollection_Update_NamesTheModule);
+    RUN_TEST(ModuleCollection_Update_NamesAndSaves);
+    RUN_TEST(ModuleCollection_Update_InvalidUpdate_ChangesNothing);
+    RUN_TEST(ModuleCollection_Update_SaveFails_RestoresNames);
+    RUN_TEST(ModuleCollection_LoadFromFile_AppliesSettings);
+    RUN_TEST(ModuleCollection_Update_Settings_AppliesAndSaves);
+    RUN_TEST(ModuleCollection_Update_InvalidSettings_ChangesNothing);
+    RUN_TEST(ModuleCollection_Update_SaveFails_RestoresSettings);
     
     RUN_TEST(ModuleCollection_Constructor_FileMissing_InitializesEmpty);
     RUN_TEST(ModuleCollection_Constructor_FileWithContent_LoadsModules);

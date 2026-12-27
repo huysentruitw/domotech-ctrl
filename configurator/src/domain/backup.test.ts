@@ -103,7 +103,7 @@ describe('restoreBackup', () => {
   it('changes nothing on the controller it was taken from', () => {
     const restored = restoreBackup(backup(), MODULES, FILTERS);
     expect(computeChanges(FILTERS, restored.draft)).toEqual([]);
-    expect(computeModuleChanges(MODULES, restored.names)).toEqual([]);
+    expect(computeModuleChanges(MODULES, restored.names, restored.moduleSettings)).toEqual([]);
     expect(restored.warnings).toEqual([]);
   });
 
@@ -155,6 +155,39 @@ describe('restoreBackup', () => {
       'Module A3 keeps its name: "Hall, left" is not allowed (No commas)',
       'Module A5 cannot be named "Fuse box": update the firmware first',
     ]);
+  });
+
+  describe('module settings', () => {
+    const withOffset = (value: number): ModuleInfo[] => [
+      { ...MODULES[0], settingDefs: [{ name: 'TemperatureOffset', unit: 'Celsius', default: 0, min: -5, max: 5, step: 0.5 }], settings: { TemperatureOffset: value } },
+      MODULES[1],
+    ];
+    const saved = (value: number) => {
+      const parsed = parseBackup(serializeBackup(createBackup(withOffset(value), FILTERS, LAYOUT, new Date())));
+      if (!parsed.ok) throw new Error(parsed.reason);
+      return parsed.backup;
+    };
+
+    it('restores them, also to the default', () => {
+      expect(restoreBackup(saved(-1.5), withOffset(2), FILTERS)).toMatchObject({ moduleSettings: { '3:TemperatureOffset': -1.5 }, warnings: [] });
+      expect(restoreBackup(saved(0), withOffset(2), FILTERS)).toMatchObject({ moduleSettings: { '3:TemperatureOffset': 0 }, warnings: [] });
+      expect(restoreBackup(saved(2), withOffset(2), FILTERS)).toMatchObject({ moduleSettings: {}, warnings: [] });
+    });
+
+    it('leaves them alone when the backup has none', () => {
+      expect(restoreBackup(backup(), withOffset(2), FILTERS)).toMatchObject({ moduleSettings: {}, warnings: [] });
+    });
+
+    it('reports what the controller cannot store', () => {
+      expect(restoreBackup(saved(-1.5), MODULES, FILTERS)).toMatchObject({ moduleSettings: {}, warnings: ['Module A3 has no setting TemperatureOffset, so -1.5 is not restored'] });
+      expect(restoreBackup(saved(9), withOffset(2), FILTERS)).toMatchObject({ moduleSettings: {}, warnings: ['Module A3 keeps its TemperatureOffset: 9 is not allowed'] });
+    });
+
+    it('refuses damaged ones', () => {
+      const json = JSON.parse(serializeBackup(saved(1)));
+      json.modules[0].settings = { TemperatureOffset: 'warm' };
+      expect(parseBackup(JSON.stringify(json))).toEqual({ ok: false, reason: 'Module 1 in the backup is damaged' });
+    });
   });
 
   it('places the nodes where the backup had them', () => {

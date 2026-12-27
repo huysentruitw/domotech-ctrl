@@ -11,7 +11,7 @@ import {
   parseDeviceInfo,
   parseFiltersFile,
   parseKnownFilters,
-  moduleNamesToIni,
+  moduleUpdateToIni,
   parseModuleDescriptors,
   parseSettings,
   validatePassword,
@@ -158,9 +158,28 @@ describe('module and pin names', () => {
       { pin: { direction: 'I' as const, index: 0 }, name: 'Living' },
       { pin: { direction: 'O' as const, index: 3 }, name: '' },
     ];
-    expect(writeIni([moduleNamesToIni({ pins })])).toBe('[Module]\nInput.0=Living\nOutput.3=\n');
-    expect(writeIni([moduleNamesToIni({ name: 'Fuse box', pins })])).toBe('[Module]\nName=Fuse box\nInput.0=Living\nOutput.3=\n');
-    expect(writeIni([moduleNamesToIni({ name: '', pins: [] })])).toBe('[Module]\nName=\n');
+    expect(writeIni([moduleUpdateToIni({ pins })])).toBe('[Module]\nInput.0=Living\nOutput.3=\n');
+    expect(writeIni([moduleUpdateToIni({ name: 'Fuse box', pins })])).toBe('[Module]\nName=Fuse box\nInput.0=Living\nOutput.3=\n');
+    expect(writeIni([moduleUpdateToIni({ name: '', pins: [] })])).toBe('[Module]\nName=\n');
+  });
+});
+
+describe('module settings', () => {
+  const descriptor = '[Module]\nId=A11\nType=PushButtonWithTemperature\nAddress=11\nName=\nOutput.0=,TemperatureValue\n';
+
+  it('reads their definitions and values from the descriptor', () => {
+    const [module] = parseModuleDescriptors(`${descriptor}Setting.TemperatureOffset=Celsius,0,-5,5,0.5\nSettings=TemperatureOffset:-1.5\n`);
+    expect(module.settingDefs).toEqual([{ name: 'TemperatureOffset', unit: 'Celsius', default: 0, min: -5, max: 5, step: 0.5 }]);
+    expect(module.settings).toEqual({ TemperatureOffset: -1.5 });
+  });
+
+  it('has none with older firmware', () => {
+    const [module] = parseModuleDescriptors(descriptor);
+    expect([module.settingDefs, module.settings]).toEqual([undefined, undefined]);
+  });
+
+  it('writes them in the update-module body', () => {
+    expect(writeIni([moduleUpdateToIni({ name: 'Hall', pins: [], settings: { TemperatureOffset: -1.5 } })])).toBe('[Module]\nName=Hall\nSettings=TemperatureOffset:-1.5\n');
   });
 });
 

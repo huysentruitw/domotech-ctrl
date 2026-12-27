@@ -416,6 +416,26 @@ void UpdateModule_ModuleName_ShowsInTheDescriptorAndSurvivesARestart()
     TEST_ASSERT_TRUE(Contains(DescribeAllModules(restarted), "Address=5\nName=Fuse box\n"));
 }
 
+void UpdateModule_Settings_ShowInTheDescriptorAndSurviveARestart()
+{
+    // Arrange
+    storage->WriteFile("Modules.ini", "[Module]\nType=PushButtonWithTemperature\nAddress=7\nInitialData=0000\n");
+    Manager updated(*storage, *bridge);
+    updated.Start();
+    TEST_ASSERT_TRUE(Contains(DescribeAllModules(updated), "Setting.TemperatureOffset=Celsius,0,-5,5,0.5\nSettings=TemperatureOffset:0\n"));
+
+    // Act
+    const auto status = updated.UpdateModule(7, std::nullopt, {}, "TemperatureOffset:-1.5");
+
+    // Assert
+    TEST_ASSERT_EQUAL(UpdateModuleStatus::NoError, status);
+    TEST_ASSERT_TRUE(Contains(DescribeAllModules(updated), "Settings=TemperatureOffset:-1.5\n"));
+
+    Manager restarted(*storage, *bridge);
+    restarted.Start();
+    TEST_ASSERT_TRUE(Contains(DescribeAllModules(restarted), "Settings=TemperatureOffset:-1.5\n"));
+}
+
 void UpdateModule_UnknownModule_Fails()
 {
     TEST_ASSERT_EQUAL(UpdateModuleStatus::UnknownModule, manager->UpdateModule(99, std::nullopt, {}));
@@ -1034,6 +1054,7 @@ int main(int argc, char** argv)
 
     RUN_TEST(UpdateModule_ShowsInTheDescriptorAndSurvivesARestart);
     RUN_TEST(UpdateModule_ModuleName_ShowsInTheDescriptorAndSurvivesARestart);
+    RUN_TEST(UpdateModule_Settings_ShowInTheDescriptorAndSurviveARestart);
     RUN_TEST(UpdateModule_UnknownModule_Fails);
 
     RUN_TEST(UpdateFilter_SameConnections_TakesOverItsOwnPins);

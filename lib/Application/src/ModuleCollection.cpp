@@ -23,9 +23,10 @@ bool ModuleCollection::LoadFromFile(ModuleFactoryFn factory) noexcept
     std::optional<uint8_t> address;
     std::optional<uint16_t> initialData;
 
-    // Names can only be applied once the module exists, which is as soon as type, address and initial data are known
+    // Names and settings can only be applied once the module exists, which is as soon as type, address and initial data are known
     Module* current = nullptr;
     std::string pendingModuleName;
+    std::string pendingSettings;
     std::vector<std::pair<PinNameKey, std::string>> pendingPinNames;
 
     auto applyModuleName = [](Module& module, std::string_view name)
@@ -47,6 +48,7 @@ bool ModuleCollection::LoadFromFile(ModuleFactoryFn factory) noexcept
         initialData = std::nullopt;
         current = nullptr;
         pendingModuleName.clear();
+        pendingSettings.clear();
         pendingPinNames.clear();
     });
 
@@ -67,6 +69,15 @@ bool ModuleCollection::LoadFromFile(ModuleFactoryFn factory) noexcept
                 pendingModuleName = value;
             return;
         }
+        else if (key == "Settings")
+        {
+            // When this firmware cannot use them, the module keeps the defaults
+            if (current)
+                current->TryApplySettings(value);
+            else
+                pendingSettings = value;
+            return;
+        }
         else if (const auto pinNameKey = TryParsePinNameKey(key))
         {
             if (current)
@@ -82,6 +93,7 @@ bool ModuleCollection::LoadFromFile(ModuleFactoryFn factory) noexcept
             {
                 current = module.get();
                 applyModuleName(*current, pendingModuleName);
+                current->TryApplySettings(pendingSettings);
                 for (const auto& [pinNameKey, name] : pendingPinNames)
                     applyPinName(*current, pinNameKey, name);
                 modules.push_back(std::move(module));
@@ -175,6 +187,8 @@ bool ModuleCollection::SaveToFile() const noexcept
         iniWriter.WriteKeyValue("InitialData", NumberUtilities::ToHex4(module->GenerateInitialData()));
         if (!module->GetName().empty())
             iniWriter.WriteKeyValue("Name", module->GetName());
+        if (const auto settings = module->FormatSettings(); !settings.empty())
+            iniWriter.WriteKeyValue("Settings", settings);
 
         char key[16];
         for (const auto direction : { PinDirection::Input, PinDirection::Output })
@@ -194,7 +208,7 @@ bool ModuleCollection::SaveToFile() const noexcept
     return m_storage.WriteFile(m_fileName, iniWriter.GetContent());
 }
 
-UpdateModuleStatus ModuleCollection::SetNames(uint8_t address, std::optional<std::string_view> moduleName, const std::vector<PinNameUpdate>& pinNames) noexcept
+UpdateModuleStatus ModuleCollection::Update(uint8_t address, std::optional<std::string_view> moduleName, const std::vector<PinNameUpdate>& pinNames, std::string_view settings) noexcept
 {
     const auto module = TryGetModuleByAddress(address);
     if (!module)
@@ -218,6 +232,11 @@ UpdateModuleStatus ModuleCollection::SetNames(uint8_t address, std::optional<std
         pins.push_back(std::move(pin));
     }
 
+    // Last, as this applies them too
+    const std::string previousSettings = module->FormatSettings();
+    if (!module->TryApplySettings(settings))
+        return UpdateModuleStatus::InvalidSettings;
+
     const std::string previousModuleName(module->GetName());
     if (moduleName)
         module->SetName(*moduleName);
@@ -237,6 +256,7 @@ UpdateModuleStatus ModuleCollection::SetNames(uint8_t address, std::optional<std
     for (size_t i = pins.size(); i-- > 0;)
         pins[i]->SetName(previousNames[i]);
     module->SetName(previousModuleName);
+    module->TryApplySettings(previousSettings);
 
     return UpdateModuleStatus::FailedToStoreModules;
 }

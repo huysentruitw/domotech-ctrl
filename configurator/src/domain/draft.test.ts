@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { parseConnections, type FilterConfig, type FilterTypeDef, type Mapping, type ModuleInfo, type PinDef } from '../api/model';
 import {
+  applyModuleSettings,
   applyNames,
   changeType,
   computeChanges,
@@ -12,10 +13,12 @@ import {
   isMappingApplied,
   parseEdgeId,
   pruneMembers,
+  pruneModuleSettings,
   pruneNames,
   resolveConnection,
   setMember,
   setModuleName,
+  setModuleSetting,
   setPinName,
   settingValue,
   suggestName,
@@ -296,7 +299,7 @@ describe('pin names', () => {
   });
 
   it('lists the renames per module', () => {
-    const changes = computeModuleChanges(named, { '4:I0': 'Living', '4:I1': '', '3:O0': 'Hall' });
+    const changes = computeModuleChanges(named, { '4:I0': 'Living', '4:I1': '', '3:O0': 'Hall' }, {});
     expect(changes).toEqual([
       { kind: 'module', address: 3, moduleType: 'PushButton', renames: [{ pin: { direction: 'O', index: 0 }, from: '', to: 'Hall' }] },
       {
@@ -334,7 +337,7 @@ describe('module names', () => {
   });
 
   it('puts the name and the pins of a module in one change', () => {
-    expect(computeModuleChanges(named, { '3': '', '4': 'Fuse box', '4:I0': 'Living' })).toEqual([
+    expect(computeModuleChanges(named, { '3': '', '4': 'Fuse box', '4:I0': 'Living' }, {})).toEqual([
       { kind: 'module', address: 3, moduleType: 'PushButton', rename: { from: 'Hall buttons', to: '' }, renames: [] },
       {
         kind: 'module',
@@ -348,6 +351,49 @@ describe('module names', () => {
 
   it('prunes names the controller now has or cannot store, and modules that are gone', () => {
     expect(pruneNames({ '3': 'Hall buttons', '4': 'Fuse box', '5': 'Too old', '9': 'Gone' }, named)).toEqual({ '4': 'Fuse box' });
+  });
+});
+
+describe('module settings', () => {
+  const sensor: ModuleInfo = {
+    id: 'A11',
+    type: 'PushButtonWithTemperature',
+    address: 11,
+    name: '',
+    inputs: [],
+    outputs: pins('O', 1, 'TemperatureValue'),
+    settingDefs: [{ name: 'TemperatureOffset', unit: 'Celsius', default: 0, min: -5, max: 5, step: 0.5 }],
+    settings: { TemperatureOffset: 1 },
+  };
+  const modules = [...MODULES, sensor];
+
+  it('keeps only values that differ from the controller', () => {
+    const draft = setModuleSetting({}, modules, 11, 'TemperatureOffset', -1.5);
+    expect(draft).toEqual({ '11:TemperatureOffset': -1.5 });
+    expect(setModuleSetting(draft, modules, 11, 'TemperatureOffset', 1)).toEqual({});
+  });
+
+  it('applies the draft to the modules', () => {
+    expect(applyModuleSettings(modules, { '11:TemperatureOffset': 0 }).map((m) => m.settings)).toEqual([undefined, undefined, undefined, { TemperatureOffset: 0 }]);
+  });
+
+  it('puts the name and the settings of a module in one change', () => {
+    expect(computeModuleChanges(modules, { '11': 'Hall' }, { '11:TemperatureOffset': -1.5 })).toEqual([
+      {
+        kind: 'module',
+        address: 11,
+        moduleType: 'PushButtonWithTemperature',
+        rename: { from: '', to: 'Hall' },
+        renames: [],
+        settings: [{ name: 'TemperatureOffset', unit: 'Celsius', to: -1.5 }],
+      },
+    ]);
+  });
+
+  it('prunes what the controller has or cannot store', () => {
+    const prune = (value: number) => pruneModuleSettings({ '11:TemperatureOffset': value }, modules);
+    expect([prune(1), prune(6), prune(0.3)]).toEqual([{}, {}, {}]);
+    expect(pruneModuleSettings({ '11:Unknown': 1, '3:TemperatureOffset': 1, '9:TemperatureOffset': 1 }, modules)).toEqual({});
   });
 });
 

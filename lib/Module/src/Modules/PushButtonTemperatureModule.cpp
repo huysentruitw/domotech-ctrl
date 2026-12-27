@@ -4,6 +4,17 @@
 
 static const uint8_t ButtonMasks6[6] = { 0x10, 0x20, 0x08, 0x04, 0x02, 0x01 };
 
+namespace
+{
+    // In steps of what the sensor measures: a finer offset would shift the temperatures at which a thermostat switches
+    constexpr SettingDescriptor Settings[] =
+    {
+        { .Name = "TemperatureOffset", .Unit = SettingUnit::Celsius, .Default = 0.0f, .Min = -5.0f, .Max = 5.0f, .Step = 0.5f },
+    };
+
+    constexpr size_t TemperatureOffsetSetting = 0;
+}
+
 PushButtonTemperatureModule::PushButtonTemperatureModule(const Bus& bus, const uint8_t address, const uint8_t numberOfButtons) noexcept
     : Module(bus, address, ModuleType::PushButtonWithTemperature)
     , m_numberOfButtons(numberOfButtons)
@@ -14,6 +25,8 @@ PushButtonTemperatureModule::PushButtonTemperatureModule(const Bus& bus, const u
         m_outputPins.emplace_back(PinFactory::CreateOutputPin<DigitalValue>());
 
     m_outputPins.emplace_back(PinFactory::CreateOutputPin<TemperatureValue>());
+
+    DefineSettings(Settings);
 }
 
 std::unique_ptr<PushButtonTemperatureModule> PushButtonTemperatureModule::CreateFromInitialData(const Bus& bus, const uint8_t address, const uint16_t initialData) noexcept
@@ -47,7 +60,7 @@ ProcessResponse PushButtonTemperatureModule::Process() noexcept
             auto temperature = TryRequestTemperature(!m_stateInSync);
             if (temperature != std::nullopt)
             {
-                TemperaturePin()->SetState(temperature.value());
+                SetMeasuredTemperature(temperature.value());
 
                 // Only in sync with a reading: the module reports a temperature by itself only when it changes
                 m_stateInSync = true;
@@ -70,7 +83,26 @@ ProcessResponse PushButtonTemperatureModule::Process() noexcept
 void PushButtonTemperatureModule::OnStoppedAnswering() noexcept
 {
     m_stateInSync = false;
-    TemperaturePin()->SetState(TemperatureValue());
+    SetMeasuredTemperature(TemperatureValue());
+}
+
+void PushButtonTemperatureModule::OnSettingsChanged() noexcept
+{
+    // The module reports a temperature only when it changes, so correct the last one instead of waiting for the next
+    UpdateTemperaturePin();
+}
+
+void PushButtonTemperatureModule::SetMeasuredTemperature(TemperatureValue temperature) noexcept
+{
+    m_measuredTemperature = temperature;
+    UpdateTemperaturePin();
+}
+
+void PushButtonTemperatureModule::UpdateTemperaturePin() noexcept
+{
+    TemperaturePin()->SetState(m_measuredTemperature.IsKnown()
+        ? TemperatureValue(static_cast<float>(m_measuredTemperature) + GetSetting(TemperatureOffsetSetting))
+        : TemperatureValue());
 }
 
 std::optional<TemperatureValue> PushButtonTemperatureModule::TryRequestTemperature(const bool forceDataExchange) noexcept

@@ -34,9 +34,9 @@ public:
     // E.g. "A11, A13", or "none" when all modules answer
     std::string DescribeNotAnswering() const noexcept;
 
-    // Names (or, with an empty name, unnames) a module and its pins and saves, all or nothing: on any problem no name
-    // changes. Without a module name, the module keeps the name it has.
-    UpdateModuleStatus SetNames(uint8_t address, std::optional<std::string_view> moduleName, const std::vector<PinNameUpdate>& pinNames) noexcept;
+    // Names (or, with an empty name, unnames) a module and its pins, applies settings and saves, all or nothing: on any
+    // problem nothing changes. What is left out stays as it is.
+    UpdateModuleStatus Update(uint8_t address, std::optional<std::string_view> moduleName, const std::vector<PinNameUpdate>& pinNames, std::string_view settings = {}) noexcept;
 
     auto begin() const noexcept { return m_modules.begin(); }
     auto end() const noexcept { return m_modules.end(); }

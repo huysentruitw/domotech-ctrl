@@ -143,4 +143,10 @@ void Module::WriteDescriptor(IniWriter& iniWriter) const noexcept
             iniWriter.WriteKeyValue(std::string_view(key, keyLen), std::string_view(value, valueLen));
         }
     }
+
+    for (const auto& setting : GetSettingDescriptors())
+        iniWriter.WriteKeyValue(std::string("Setting.").append(setting.Name), setting.Describe());
+
+    if (const auto settings = FormatSettings(); !settings.empty())
+        iniWriter.WriteKeyValue("Settings", settings);
 }

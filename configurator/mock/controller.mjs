@@ -32,8 +32,8 @@ const FILTER_TYPES = {
   Group: { inputs: [['Off', 'DigitalValue']], outputs: [['Any on', 'DigitalValue']], members: ['Switch', 'Light', 'Dimmer'] },
 };
 
-function resolveSettings(typeName, text) {
-  const definitions = FILTER_TYPES[typeName]?.settings ?? [];
+// Null when the text is invalid; settings that are left out get their default
+function resolveSettings(definitions = [], text) {
   const values = new Map(definitions.map(([name, , defaultValue]) => [name, defaultValue]));
   for (const entry of text.split(',').filter((e) => e.trim() !== '')) {
     const [name, raw] = entry.split(':').map((part) => part?.trim());
@@ -57,6 +57,10 @@ const MODULE_TYPES = {
   Teleruptor: (data) => ({ inputs: range(data & 0xf, 'DigitalValue'), outputs: range(data & 0xf, 'DigitalValue') }),
   Relais: (data) => ({ inputs: range(data & 0xf, 'DigitalValue'), outputs: range(data & 0xf, 'DigitalValue') }),
   Input: (data) => ({ inputs: [], outputs: range((data >> 12) & 0xf || 8, 'DigitalValue') }),
+};
+
+const MODULE_SETTINGS = {
+  PushButtonWithTemperature: [['TemperatureOffset', 'Celsius', 0, -5, 5, 0.5]],
 };
 
 const SAMPLE_MODULES = [
@@ -109,6 +113,9 @@ export function createMockController({ restartMs = 2000 } = {}) {
   const isValidName = (name) => name.length > 0 && name.length <= 64 && !/[\x00-\x1f]/.test(name);
 
   const pinsOf = (module) => MODULE_TYPES[module.type]?.(module.data) ?? { inputs: [], outputs: [] };
+
+  // Unlike for a filter, settings that are left out keep their value
+  const moduleSettings = (module, changes = '') => resolveSettings(MODULE_SETTINGS[module.type], [module.settings, changes].filter(Boolean).join(','));
 
   function parseIniSections(text) {
     const sections = [];
@@ -179,12 +186,16 @@ export function createMockController({ restartMs = 2000 } = {}) {
     outputs.forEach((pin, i) => lines.push(`Output.${i}=${nameOf(pin, 'O', i)},${Array.isArray(pin) ? pin[1] : pin}`));
   };
 
+  const describeSettings = (lines, definitions) => {
+    for (const [name, unit, ...numbers] of definitions) lines.push(`Setting.${name}=${unit},${numbers.join(',')}`);
+  };
+
   const knownFilters = () =>
     Object.entries(FILTER_TYPES)
       .map(([type, { inputs, outputs, settings = [], members }]) => {
         const lines = ['[Filter]', `Type=${type}`];
         describePins(lines, inputs, outputs, (pin) => pin[0]);
-        for (const [name, unit, ...numbers] of settings) lines.push(`Setting.${name}=${unit},${numbers.join(',')}`);
+        describeSettings(lines, settings);
         if (members) lines.push(`Members=${members.join(',')}`);
         return lines.join('\n') + '\n';
       })
@@ -196,6 +207,8 @@ export function createMockController({ restartMs = 2000 } = {}) {
         const { inputs, outputs } = pinsOf(module);
         const lines = ['[Module]', `Id=A${module.address}`, `Type=${module.type}`, `Address=${module.address}`, `Name=${module.name ?? ''}`];
         describePins(lines, inputs, outputs, (_pin, direction, index) => module.names?.[`${direction}${index}`] ?? '');
+        describeSettings(lines, MODULE_SETTINGS[module.type] ?? []);
+        if (moduleSettings(module)) lines.push(`Settings=${moduleSettings(module)}`);
         return lines.join('\n') + '\n';
       })
       .join('\n');
@@ -208,7 +221,7 @@ export function createMockController({ restartMs = 2000 } = {}) {
     modules
       .map((m) => {
         const names = Object.entries(m.names ?? {}).map(([pin, name]) => `${pin[0] === 'I' ? 'Input' : 'Output'}.${pin.slice(1)}=${name}\n`);
-        return `[Module]\nType=${m.type}\nAddress=${m.address}\nInitialData=${m.data.toString(16).padStart(4, '0')}\n${m.name ? `Name=${m.name}\n` : ''}${names.join('')}`;
+        return `[Module]\nType=${m.type}\nAddress=${m.address}\nInitialData=${m.data.toString(16).padStart(4, '0')}\n${m.name ? `Name=${m.name}\n` : ''}${moduleSettings(m) ? `Settings=${moduleSettings(m)}\n` : ''}${names.join('')}`;
       })
       .join('\n');
 
@@ -255,11 +268,16 @@ export function createMockController({ restartMs = 2000 } = {}) {
       const { inputs, outputs } = pinsOf(module);
       const isValidPinName = (name) => name.length <= 32 && !name.includes(',') && !/[\x00-\x1f\x7f]/.test(name);
       let moduleName = module.name;
+      let requestedSettings = '';
       const updates = [];
       for (const [key, name] of Object.entries(sections[0].values)) {
         if (key === 'Name') {
           if (!isValidPinName(name)) return [400, 'Invalid module name: at most 32 characters, no commas, line breaks or surrounding spaces'];
           moduleName = name;
+          continue;
+        }
+        if (key === 'Settings') {
+          requestedSettings = name;
           continue;
         }
         const match = /^(Input|Output)\.(\d{1,3})$/.exec(key);
@@ -275,7 +293,11 @@ export function createMockController({ restartMs = 2000 } = {}) {
         updates.push([`${direction}${Number(match[2])}`, name]);
       }
 
+      const settings = moduleSettings(module, requestedSettings);
+      if (settings === null) return [400, 'Invalid settings'];
+
       module.name = moduleName;
+      module.settings = settings;
       module.names ??= {};
       for (const [pin, name] of updates) {
         if (name) module.names[pin] = name;
@@ -301,7 +323,7 @@ export function createMockController({ restartMs = 2000 } = {}) {
       const { Name: name = '', Type: type = '', Connections: connections, Settings: requested = '', Members: memberIds = '' } = sections[0].values;
       if (!connections) return [400, 'Missing connections'];
       if (!isValidName(name)) return [400, 'Invalid name'];
-      const settings = resolveSettings(type, requested);
+      const settings = resolveSettings(FILTER_TYPES[type]?.settings, requested);
       if (settings === null) return [400, 'Invalid settings'];
       const members = parseMembers(memberIds);
       const filter = { id: generateId(), name, type, connections, settings, members: members.join(',') };
@@ -323,7 +345,7 @@ export function createMockController({ restartMs = 2000 } = {}) {
       if (type && type !== existing.type) return [400, 'The type of a filter cannot change'];
       const replacementName = name || existing.name;
       if (!isValidName(replacementName)) return [400, 'Invalid name'];
-      const settings = requested !== undefined ? resolveSettings(existing.type, requested) : existing.settings;
+      const settings = requested !== undefined ? resolveSettings(FILTER_TYPES[existing.type].settings, requested) : existing.settings;
       if (settings === null) return [400, 'Invalid settings'];
       const members = parseMembers(memberIds ?? existing.members ?? '');
       const replacement = { id, name: replacementName, type: existing.type, connections, settings, members: members.join(',') };

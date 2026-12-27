@@ -166,6 +166,39 @@ describe('settings', () => {
     expect(device.requests.filter((r) => r.startsWith('POST'))).toEqual([]);
   });
 
+  const moduleOffset = () => state().modules.find((m) => m.address === 11)!.settings;
+
+  it('applies a changed setting of a module, together with its name', async () => {
+    state().setModuleSetting(11, 'TemperatureOffset', -1.5);
+    state().renameModule(11, 'Hall');
+    expect(moduleOffset()).toEqual({ TemperatureOffset: 0 }); // Nothing sent yet
+
+    await state().applyChanges();
+
+    expect(state().applyErrors).toEqual({});
+    expect(moduleOffset()).toEqual({ TemperatureOffset: -1.5 });
+    expect(state().moduleSettings).toEqual({});
+    expect(device.requests.filter((r) => r === 'POST /configuration/update-module?address=11')).toHaveLength(1);
+
+    // Naming it again keeps the setting
+    state().renameModule(11, '');
+    await state().applyChanges();
+    expect(moduleOffset()).toEqual({ TemperatureOffset: -1.5 });
+  });
+
+  it('discards a changed setting of a module', async () => {
+    state().setModuleSetting(11, 'TemperatureOffset', 2);
+    await state().discardChanges();
+    expect(state().moduleSettings).toEqual({});
+  });
+
+  it('cannot store a setting of a module that is out of range, or that it does not have', () => {
+    const update = (address: number, settings: string) => device.controller!.handle('POST', `/configuration/update-module?address=${address}`, `[Module]\nName=X\nSettings=${settings}\n`);
+    expect(update(11, 'TemperatureOffset:5.5')).toEqual([400, 'Invalid settings']);
+    expect(update(4, 'TemperatureOffset:1')).toEqual([400, 'Invalid settings']);
+    expect(device.controller!.handle('GET', '/files/Modules.ini')[1]).not.toContain('Name=X');
+  });
+
   it('gives a new filter the defaults', async () => {
     state().addFilter('HeatingSource', { x: 0, y: 0 });
     const heating = state().draft.at(-1)!;
@@ -361,7 +394,7 @@ describe('settings that no longer exist', () => {
 
 describe('backup', () => {
   const describeChanges = () => [
-    ...computeModuleChanges(state().modules, state().names).map((c) => `name pins of A${c.address}`),
+    ...computeModuleChanges(state().modules, state().names, state().moduleSettings).map((c) => `name pins of A${c.address}`),
     ...pendingChanges().map((c) => `${c.kind} ${c.kind === 'remove' ? c.original.name : c.filter.name}`),
   ];
   const configuration = (controller: MockController) =>

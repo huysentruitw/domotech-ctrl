@@ -1,5 +1,6 @@
 import {
   formatConnections,
+  isValidSetting,
   parseConnections,
   parsePinKey,
   pinKey,
@@ -8,7 +9,19 @@ import {
   type ModuleInfo,
   type Settings,
 } from '../api/model';
-import { filterNodeId, findPin, moduleNodeId, newKey, setModuleName, setPinName, validatePinName, type DraftFilter, type NameDraft } from './draft';
+import {
+  filterNodeId,
+  findPin,
+  moduleNodeId,
+  newKey,
+  setModuleName,
+  setModuleSetting,
+  setPinName,
+  validatePinName,
+  type DraftFilter,
+  type ModuleSettingsDraft,
+  type NameDraft,
+} from './draft';
 import { filterLayoutKey, moduleLayoutKey, type XY } from './layout';
 
 export const BACKUP_FORMAT = 'domotech-configurator-backup';
@@ -22,6 +35,8 @@ export interface BackupModule {
   /** Undefined in a backup taken before modules had names */
   name?: string;
   pinNames: Record<string, string>;
+  /** Undefined when the module has none, or in a backup taken before modules had settings */
+  settings?: Settings;
   position?: XY;
 }
 
@@ -49,6 +64,7 @@ export function createBackup(modules: ModuleInfo[], filters: FilterConfig[], lay
       type: module.type,
       name: module.name,
       pinNames: Object.fromEntries([...module.inputs, ...module.outputs].filter((pin) => pin.name !== '').map((pin) => [pinKey(pin), pin.name])),
+      ...(module.settings && { settings: { ...module.settings } }),
       position: layout[moduleLayoutKey(module.address)],
     })),
     filters: filters.map((filter) => ({
@@ -91,7 +107,17 @@ function readModule(value: unknown): BackupModule | null {
   const pinNames = value.pinNames ?? {};
   if (!isRecord(pinNames) || Object.entries(pinNames).some(([pin, name]) => !parsePinKey(pin) || !isString(name))) return null;
 
-  return { address: value.address as number, type: value.type, name: value.name, pinNames: pinNames as Record<string, string>, position: readPosition(value.position) };
+  const settings = value.settings;
+  if (settings !== undefined && !(isRecord(settings) && Object.values(settings).every(isNumber))) return null;
+
+  return {
+    address: value.address as number,
+    type: value.type,
+    name: value.name,
+    pinNames: pinNames as Record<string, string>,
+    ...(settings !== undefined && { settings: settings as Settings }),
+    position: readPosition(value.position),
+  };
 }
 
 function readFilter(value: unknown, _index: number, all: unknown[]): BackupFilter | null {
@@ -145,6 +171,7 @@ export function parseBackup(text: string): ParsedBackup {
 export interface RestoredBackup {
   draft: DraftFilter[];
   names: NameDraft;
+  moduleSettings: ModuleSettingsDraft;
   positions: Record<string, XY>;
   warnings: string[];
 }
@@ -200,6 +227,25 @@ function restoreNames(backup: Backup, modules: ModuleInfo[]): { names: NameDraft
   return { names, warnings };
 }
 
+function restoreModuleSettings(backup: Backup, modules: ModuleInfo[]): { moduleSettings: ModuleSettingsDraft; warnings: string[] } {
+  let moduleSettings: ModuleSettingsDraft = {};
+  const warnings: string[] = [];
+
+  for (const saved of backup.modules) {
+    const module = modules.find((m) => m.address === saved.address);
+    if (!module) continue;
+
+    for (const [name, value] of Object.entries(saved.settings ?? {})) {
+      const def = module.settingDefs?.find((s) => s.name === name);
+      if (def && isValidSetting(def, value)) moduleSettings = setModuleSetting(moduleSettings, modules, module.address, name, value);
+      else if (def) warnings.push(`Module A${module.address} keeps its ${name}: ${value} is not allowed`);
+      else warnings.push(`Module A${module.address} has no setting ${name}, so ${value} is not restored`);
+    }
+  }
+
+  return { moduleSettings, warnings };
+}
+
 function restorePositions(backup: Backup, draft: DraftFilter[]): Record<string, XY> {
   const positions: Record<string, XY> = {};
   for (const module of backup.modules) {
@@ -233,5 +279,12 @@ function describeMissingModules(backup: Backup, modules: ModuleInfo[]): string[]
 export function restoreBackup(backup: Backup, modules: ModuleInfo[], device: FilterConfig[]): RestoredBackup {
   const draft = restoreFilters(backup, device);
   const { names, warnings } = restoreNames(backup, modules);
-  return { draft, names, positions: restorePositions(backup, draft), warnings: [...describeMissingModules(backup, modules), ...warnings] };
+  const settings = restoreModuleSettings(backup, modules);
+  return {
+    draft,
+    names,
+    moduleSettings: settings.moduleSettings,
+    positions: restorePositions(backup, draft),
+    warnings: [...describeMissingModules(backup, modules), ...warnings, ...settings.warnings],
+  };
 }

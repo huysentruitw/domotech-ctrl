@@ -92,7 +92,7 @@ modules do not answer) and the HTTP server.
 
 | Where | What |
 |---|---|
-| `Modules.ini` (LittleFS) | Module type, address, initial data, and the names of the module and its pins |
+| `Modules.ini` (LittleFS) | Module type, address, initial data, settings, and the names of the module and its pins |
 | `Filter.ini` (LittleFS) | Filter id, name, type, connections and settings |
 | `State_<filter id>.ini` (LittleFS) | What a filter remembers across a restart |
 | NVS | Wi-Fi and MQTT credentials, hash of the API password |
@@ -104,8 +104,8 @@ Installed controllers keep these files across firmware updates, so treat them as
 - Filter and module type names, setting names and state keys are stored as text. Do not rename them.
 - `Members` of a group are filter ids. An unknown one is ignored when loading, and removing a filter takes it out of its
   groups.
-- When a stored setting is unknown or out of range, the filter loads with **all** its settings at their defaults. So
-  removing a setting or narrowing its range resets the filter's other settings too.
+- When a stored setting is unknown or out of range, the filter or module loads with **all** its settings at their defaults.
+  So removing a setting or narrowing its range resets the other settings too.
 - The filter id is also the Home Assistant `unique_id` and part of the MQTT topics. It never changes; the name can.
 
 ## Making common changes

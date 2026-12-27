@@ -43,6 +43,9 @@ export interface ModuleInfo {
   name?: string;
   inputs: PinDef[];
   outputs: PinDef[];
+  /** Undefined when this type of module has no settings, or when the firmware is too old to have them */
+  settingDefs?: SettingDef[];
+  settings?: Settings;
 }
 
 /** "I0=A13:O3": filter pin I0 to output 3 of module 13 */
@@ -212,7 +215,16 @@ export function parseModuleDescriptors(text: string): ModuleInfo[] {
       const address = Number(getValue(section, 'Address'));
       const type = getValue(section, 'Type');
       if (!type || !Number.isInteger(address)) return [];
-      return [{ id: getValue(section, 'Id') ?? `A${address}`, type, address, name: getValue(section, 'Name'), ...parsePins(section) }];
+      const settingDefs = parseSettingDefs(section);
+      const settings = { ...Object.fromEntries(settingDefs.map((def) => [def.name, def.default])), ...parseSettings(getValue(section, 'Settings') ?? '') };
+      return [{
+        id: getValue(section, 'Id') ?? `A${address}`,
+        type,
+        address,
+        name: getValue(section, 'Name'),
+        ...parsePins(section),
+        ...(settingDefs.length > 0 && { settingDefs, settings }),
+      }];
     })
     .sort((a, b) => a.address - b.address);
 }
@@ -244,15 +256,19 @@ export function filterToIni(filter: FilterDefinition): IniSection {
   return { name: 'Filter', entries };
 }
 
-/** What is left out keeps its name; an empty name clears it */
-export interface ModuleNames {
+/** What is left out stays as it is; an empty name clears it */
+export interface ModuleUpdate {
   name?: string;
   pins: Array<{ pin: PinRef; name: string }>;
+  settings?: Settings;
 }
 
-export function moduleNamesToIni({ name, pins }: ModuleNames): IniSection {
-  const entries: IniSection['entries'] = pins.map((p) => [`${p.pin.direction === 'I' ? 'Input' : 'Output'}.${p.pin.index}`, p.name]);
-  return { name: 'Module', entries: name === undefined ? entries : [['Name', name], ...entries] };
+export function moduleUpdateToIni({ name, pins, settings }: ModuleUpdate): IniSection {
+  const entries: IniSection['entries'] = [];
+  if (name !== undefined) entries.push(['Name', name]);
+  if (settings) entries.push(['Settings', formatSettings(settings)]);
+  for (const p of pins) entries.push([`${p.pin.direction === 'I' ? 'Input' : 'Output'}.${p.pin.index}`, p.name]);
+  return { name: 'Module', entries };
 }
 
 /** GET / */

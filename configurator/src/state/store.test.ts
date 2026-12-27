@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMockController, type MockController } from '../../mock/controller.mjs';
 import { parseConnections } from '../api/model';
 import type { DeviceRequest } from '../api/transport';
-import { computeChanges, computeModuleChanges, filterNodeId, moduleNodeId } from '../domain/draft';
+import { computeChanges, computeModuleChanges, edgeId, filterNodeId, moduleNodeId } from '../domain/draft';
 
 const device = vi.hoisted(() => ({ controller: null as MockController | null, requests: [] as string[] }));
 
@@ -61,6 +61,19 @@ describe('load', () => {
     expect(state().connection).toBe('error');
     expect(state().loadError).toBe('Boom');
     device.controller = controller;
+  });
+});
+
+describe('select', () => {
+  it('selects one node and nothing else', () => {
+    const lamp = state().draft.find((f) => f.name === 'Lamp bureau')!;
+    state().select(moduleNodeId(3));
+    useStore.setState({ selectedEdgeIds: [edgeId(lamp.key, lamp.connections[0])] });
+
+    state().select(filterNodeId(lamp.key));
+
+    expect(state().nodes.filter((n) => n.selected).map((n) => n.id)).toEqual([filterNodeId(lamp.key)]);
+    expect(state().selectedEdgeIds).toEqual([]);
   });
 });
 

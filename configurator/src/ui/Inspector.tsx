@@ -368,9 +368,11 @@ export function Inspector() {
         <div className="inspector-empty">
           <h2>Getting around</h2>
           <ul className="tips">
+            <li><b>Find</b> a filter, module or pin with <kbd>Ctrl</kbd>+<kbd>K</kbd>.</li>
             <li><b>Drag</b> a filter from the left onto the canvas.</li>
             <li><b>Wire</b> by dragging from a pin to a pin; colors must match.</li>
             <li><b>Select</b> a wire or filter and press <kbd>Delete</kbd> to remove it.</li>
+            <li><b>Select</b> a filter or module to see only what it is connected to; the rest fades.</li>
             <li><b>Double-click</b> the title of a module or one of its pins to name it.</li>
             <li>Nothing reaches the controller until you <b>Apply</b> (<kbd>Ctrl</kbd>+<kbd>S</kbd>).</li>
           </ul>

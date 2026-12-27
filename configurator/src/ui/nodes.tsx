@@ -5,7 +5,7 @@ import { useEffect, useMemo } from 'react';
 import { pinKey, type PinDef } from '../api/model';
 import { NODE_WIDTH, filterPinColumns, isSourceModule, moduleSide, orderModulePins } from '../domain/layout';
 import { useStore, type FilterNode, type ModuleNode } from '../state/store';
-import { useFilterStatus, useModule, useProblems } from './hooks';
+import { useFaded, useFilterStatus, useModule, useProblems } from './hooks';
 import { filterTypeLabel, moduleTypeLabel, valueTypeClass } from './labels';
 import { EditableModuleName, EditablePinName } from './ModuleNames';
 
@@ -51,6 +51,7 @@ export function ModuleNodeView({ id, data, selected }: NodeProps<ModuleNode>) {
   const draft = useStore((s) => s.draft);
   const side = useHandleSide(data.address, module ? isSourceModule(module) : true);
   const updateNodeInternals = useUpdateNodeInternals();
+  const faded = useFaded(id);
 
   useEffect(() => updateNodeInternals(id), [id, side, updateNodeInternals]);
 
@@ -73,7 +74,7 @@ export function ModuleNodeView({ id, data, selected }: NodeProps<ModuleNode>) {
   const position = side === 'right' ? Position.Right : Position.Left;
 
   return (
-    <div className={`node module-node side-${side}${selected ? ' selected' : ''}`} style={{ width: NODE_WIDTH }}>
+    <div className={`node module-node side-${side}${selected ? ' selected' : ''}${faded ? ' faded' : ''}`} style={{ width: NODE_WIDTH }}>
       <header className="node-header">
         <span className="node-icon"><Icon size={15} /></span>
         <div className="node-heading">
@@ -122,12 +123,13 @@ function FilterPin({ pin, side, connected }: { pin: PinDef | undefined; side: 'l
   );
 }
 
-export function FilterNodeView({ data, selected }: NodeProps<FilterNode>) {
+export function FilterNodeView({ id, data, selected }: NodeProps<FilterNode>) {
   const filter = useStore((s) => s.draft.find((f) => f.key === data.key));
   const type = useStore((s) => s.filterTypes.find((t) => t.type === filter?.type));
   const applyError = useStore((s) => s.applyErrors[data.key]);
   const problems = useProblems().get(data.key);
   const status = useFilterStatus(data.key);
+  const faded = useFaded(id);
 
   if (!filter) return null;
 
@@ -139,7 +141,7 @@ export function FilterNodeView({ data, selected }: NodeProps<FilterNode>) {
   const warning = applyError ?? problems?.[0];
 
   return (
-    <div className={`node filter-node ft-${filter.type}${selected ? ' selected' : ''}${warning ? ' has-problem' : ''}`} style={{ width: NODE_WIDTH }}>
+    <div className={`node filter-node ft-${filter.type}${selected ? ' selected' : ''}${warning ? ' has-problem' : ''}${faded ? ' faded' : ''}`} style={{ width: NODE_WIDTH }}>
       <header className="node-header">
         <span className="node-icon"><Icon size={15} /></span>
         <span className="node-title" title={filter.name}>{filter.name}</span>

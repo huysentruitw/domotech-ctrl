@@ -5,6 +5,7 @@ import {
   MiniMap,
   Panel,
   ReactFlow,
+  useConnection,
   useNodesInitialized,
   useReactFlow,
   type Edge,
@@ -16,13 +17,28 @@ import { useCallback, useEffect, useMemo, useRef, type DragEvent } from 'react';
 import { pinKey } from '../api/model';
 import { edgeId, filterNodeId, findPin, isMappingApplied, moduleNodeId, resolveConnection, type ConnectionRequest } from '../domain/draft';
 import { NODE_WIDTH } from '../domain/layout';
+import { highlightConnected, type Highlight } from '../domain/overview';
 import { useStore, type AppNode } from '../state/store';
+import { HighlightContext, useSelectedNodeIds } from './hooks';
 import { valueTypeClass } from './labels';
 import { nodeTypes } from './nodes';
 
 export const FILTER_DRAG_TYPE = 'application/x-domotech-filter';
 
-function useEdges(): Edge[] {
+function useHighlight(): Highlight | null {
+  const draft = useStore((s) => s.draft);
+  const selectedNodeIds = useSelectedNodeIds();
+  const selectedEdgeIds = useStore((s) => s.selectedEdgeIds);
+  const connecting = useConnection((connection) => connection.inProgress);
+
+  // A new wire can go to any module or filter, so show them all while drawing one
+  return useMemo(
+    () => (connecting ? null : highlightConnected(selectedNodeIds, selectedEdgeIds, draft)),
+    [connecting, selectedNodeIds, selectedEdgeIds, draft],
+  );
+}
+
+function useEdges(highlight: Highlight | null): Edge[] {
   const draft = useStore((s) => s.draft);
   const deviceFilters = useStore((s) => s.deviceFilters);
   const modules = useStore((s) => s.modules);
@@ -43,13 +59,14 @@ function useEdges(): Edge[] {
         const pending = !isMappingApplied(deviceFilters, filter, mapping);
         const fromFilter = mapping.local.direction === 'O';
         const id = edgeId(filter.key, mapping);
+        const faded = highlight !== null && !highlight.edgeIds.has(id);
         edges.push({
           id,
           source: fromFilter ? filterNodeId(filter.key) : moduleNodeId(mapping.address),
           sourceHandle: fromFilter ? pinKey(mapping.local) : pinKey(mapping.remote),
           target: fromFilter ? moduleNodeId(mapping.address) : filterNodeId(filter.key),
           targetHandle: fromFilter ? pinKey(mapping.remote) : pinKey(mapping.local),
-          className: `wire ${valueTypeClass(filterPin.valueType)}${pending ? ' pending' : ''}`,
+          className: `wire ${valueTypeClass(filterPin.valueType)}${pending ? ' pending' : ''}${faded ? ' faded' : ''}`,
           animated: pending,
           selected: selected.has(id),
         });
@@ -57,7 +74,7 @@ function useEdges(): Edge[] {
     }
 
     return edges;
-  }, [draft, deviceFilters, modules, filterTypes, selectedEdgeIds]);
+  }, [draft, deviceFilters, modules, filterTypes, selectedEdgeIds, highlight]);
 }
 
 export function Canvas() {
@@ -70,7 +87,8 @@ export function Canvas() {
   const tidyUp = useStore((s) => s.tidyUp);
   const explainRejectedConnection = useStore((s) => s.explainRejectedConnection);
   const host = useStore((s) => s.host);
-  const edges = useEdges();
+  const highlight = useHighlight();
+  const edges = useEdges(highlight);
   const { screenToFlowPosition, fitView } = useReactFlow();
 
   const nodesInitialized = useNodesInitialized();
@@ -118,51 +136,53 @@ export function Canvas() {
   );
 
   return (
-    <ReactFlow<AppNode>
-      nodes={nodes}
-      edges={edges}
-      nodeTypes={nodeTypes}
-      onNodesChange={onNodesChange}
-      onEdgesChange={onEdgesChange}
-      onConnect={connect}
-      onConnectEnd={onConnectEnd}
-      isValidConnection={isValidConnection}
-      onDrop={onDrop}
-      onDragOver={onDragOver}
-      nodesConnectable={!busy}
-      nodesDraggable={!busy}
-      elementsSelectable={!busy}
-      deleteKeyCode={busy ? null : ['Delete', 'Backspace']}
-      minZoom={0.15}
-      maxZoom={2}
-      snapToGrid
-      snapGrid={[10, 10]}
-      connectionRadius={28}
-    >
-      <Background variant={BackgroundVariant.Dots} gap={20} size={1.2} />
-      <Controls showInteractive={false} />
-      <MiniMap
-        pannable
-        zoomable
-        nodeBorderRadius={6}
-        nodeClassName={(node) => (node.type === 'filter' ? 'minimap-filter' : 'minimap-module')}
-      />
-      <Panel position="top-right" className="canvas-tools">
-        <button
-          className="tool-button"
-          onClick={(event) => {
-            const canvas = event.currentTarget.closest('.react-flow');
-            tidyUp(canvas ? canvas.clientWidth / canvas.clientHeight : undefined);
-            void fitView({ padding: '5%', duration: 300 });
-          }}
-          title="Arrange the filters around the modules they drive"
-        >
-          <LayoutGrid size={15} /> Tidy up
-        </button>
-        <button className="tool-button" onClick={() => fitView({ padding: '5%', duration: 300 })} title="Fit everything in view">
-          <Maximize size={15} />
-        </button>
-      </Panel>
-    </ReactFlow>
+    <HighlightContext value={highlight}>
+      <ReactFlow<AppNode>
+        nodes={nodes}
+        edges={edges}
+        nodeTypes={nodeTypes}
+        onNodesChange={onNodesChange}
+        onEdgesChange={onEdgesChange}
+        onConnect={connect}
+        onConnectEnd={onConnectEnd}
+        isValidConnection={isValidConnection}
+        onDrop={onDrop}
+        onDragOver={onDragOver}
+        nodesConnectable={!busy}
+        nodesDraggable={!busy}
+        elementsSelectable={!busy}
+        deleteKeyCode={busy ? null : ['Delete', 'Backspace']}
+        minZoom={0.15}
+        maxZoom={2}
+        snapToGrid
+        snapGrid={[10, 10]}
+        connectionRadius={28}
+      >
+        <Background variant={BackgroundVariant.Dots} gap={20} size={1.2} />
+        <Controls showInteractive={false} />
+        <MiniMap
+          pannable
+          zoomable
+          nodeBorderRadius={6}
+          nodeClassName={(node) => `${node.type === 'filter' ? 'minimap-filter' : 'minimap-module'}${highlight && !highlight.nodeIds.has(node.id) ? ' faded' : ''}`}
+        />
+        <Panel position="top-right" className="canvas-tools">
+          <button
+            className="tool-button"
+            onClick={(event) => {
+              const canvas = event.currentTarget.closest('.react-flow');
+              tidyUp(canvas ? canvas.clientWidth / canvas.clientHeight : undefined);
+              void fitView({ padding: '5%', duration: 300 });
+            }}
+            title="Arrange the filters around the modules they drive"
+          >
+            <LayoutGrid size={15} /> Tidy up
+          </button>
+          <button className="tool-button" onClick={() => fitView({ padding: '5%', duration: 300 })} title="Fit everything in view">
+            <Maximize size={15} />
+          </button>
+        </Panel>
+      </ReactFlow>
+    </HighlightContext>
   );
 }

@@ -1,8 +1,36 @@
-import { useMemo } from 'react';
+import { useReactFlow } from '@xyflow/react';
+import { createContext, useCallback, useContext, useMemo } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 
 import type { ModuleInfo } from '../api/model';
 import { applyModuleSettings, applyNames, computeChanges, computeModuleChanges, describeUpdate, validateDraft, type Change } from '../domain/draft';
+import type { Highlight } from '../domain/overview';
 import { useStore } from '../state/store';
+
+/** Null when nothing fades */
+export const HighlightContext = createContext<Highlight | null>(null);
+
+export function useFaded(nodeId: string): boolean {
+  const highlight = useContext(HighlightContext);
+  return highlight !== null && !highlight.nodeIds.has(nodeId);
+}
+
+export function useSelectedNodeIds(): string[] {
+  return useStore(useShallow((s) => s.nodes.filter((n) => n.selected).map((n) => n.id)));
+}
+
+/** Selects a filter or module and brings it into view */
+export function useJumpTo(): (nodeId: string) => void {
+  const select = useStore((s) => s.select);
+  const { fitView } = useReactFlow();
+  return useCallback(
+    (nodeId) => {
+      select(nodeId);
+      void fitView({ nodes: [{ id: nodeId }], maxZoom: 1, padding: '10%', duration: 300 });
+    },
+    [select, fitView],
+  );
+}
 
 export function useProblems(): Map<string, string[]> {
   const draft = useStore((s) => s.draft);

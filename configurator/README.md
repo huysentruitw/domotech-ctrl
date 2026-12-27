@@ -77,6 +77,11 @@ which the configurator reports as an error.
 
 ## Editing model
 
+The sidebar lists the filters by type, and the modules. The search box above it (<kbd>Ctrl</kbd>+<kbd>K</kbd>) finds filters
+and modules by name and type, and modules also by address and by the names of their pins. Choosing one brings it into view and
+selects it. What is not directly connected to the selection fades, so its wires can be followed; click an empty spot of the
+canvas to see everything again.
+
 Edits to filters (adding, wiring, renaming, retyping, removing), the settings of modules and the names of modules and their
 pins stay local until you **Apply** (<kbd>Ctrl</kbd>+<kbd>S</kbd>). The changes bar lists what will happen; wires that are not on the controller
 yet are dashed, renamed modules and pins are marked. Applying updates the modules first, then removes filters, updates, and
@@ -146,7 +151,7 @@ original configuration software.
 
 ```
 src/api/        INI parsing, the data model, the HTTP client
-src/domain/     draft filters, wiring rules, diffing against the controller, backups, auto layout, button labels, IR signals (pure, unit tested)
+src/domain/     draft filters, search, wiring rules, diffing against the controller, backups, auto layout, button labels, IR signals (pure, unit tested)
 src/state/      the zustand store: loading, editing, applying
 src/ui/         React components: canvas, nodes, sidebar, inspector, changes bar, device panel, button labels
 mock/           the fake controller (also used by the store tests)

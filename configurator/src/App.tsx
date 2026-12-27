@@ -8,6 +8,7 @@ import { Canvas } from './ui/Canvas';
 import { ChangesBar } from './ui/ChangesBar';
 import { DevicePanel } from './ui/DevicePanel';
 import { Inspector } from './ui/Inspector';
+import { LabelsDialog } from './ui/LabelsDialog';
 import { ConfirmDialog, PasswordDialog, Toasts } from './ui/Overlays';
 import { Sidebar } from './ui/Sidebar';
 import { INFO_REFRESH_MS, TopBar } from './ui/TopBar';
@@ -114,6 +115,7 @@ export function App() {
           <Inspector />
         </main>
         <DevicePanel />
+        <LabelsDialog />
         <ConfirmDialog />
         <PasswordDialog />
         <Toasts />

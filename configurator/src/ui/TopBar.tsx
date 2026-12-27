@@ -1,4 +1,4 @@
-import { Activity, Clock, Cpu, LockOpen, MemoryStick, Monitor, Moon, RefreshCw, Router, Sun, Wifi, WifiOff } from 'lucide-react';
+import { Activity, Clock, Cpu, LockOpen, MemoryStick, Monitor, Moon, Printer, RefreshCw, Router, Sun, Wifi, WifiOff } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { useStore, type Theme } from '../state/store';
@@ -104,6 +104,8 @@ export function TopBar() {
   const theme = useStore((s) => s.theme);
   const setTheme = useStore((s) => s.setTheme);
   const setDevicePanelOpen = useStore((s) => s.setDevicePanelOpen);
+  const setLabelsOpen = useStore((s) => s.setLabelsOpen);
+  const ready = useStore((s) => s.connection === 'ready');
   const ThemeIcon = theme === 'light' ? Sun : theme === 'dark' ? Moon : Monitor;
 
   return (
@@ -115,6 +117,9 @@ export function TopBar() {
       <HostField />
       <DeviceStatus />
       <div className="top-actions">
+        <button className="button ghost" onClick={() => setLabelsOpen(true)} disabled={!ready} title="Print labels for the push buttons">
+          <Printer size={15} /> Labels
+        </button>
         <button className="button ghost" onClick={() => setDevicePanelOpen(true)}>
           <Cpu size={15} /> Device
         </button>

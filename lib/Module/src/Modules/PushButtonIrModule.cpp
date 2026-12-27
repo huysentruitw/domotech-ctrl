@@ -2,7 +2,9 @@
 
 #include <PinFactory.h>
 
+#include <algorithm>
 #include <iterator>
+#include <string>
 #include <utility>
 
 namespace
@@ -18,21 +20,25 @@ namespace
     constexpr uint16_t AcceptIrCode = 0xFF1F; // CMD15 - Blink the LED, and clear received IR code once the key is released
 
     constexpr uint8_t LengthsPerRead = 4;
+
+    std::string GetStoredKey(uint8_t output) noexcept
+    {
+        return "IrCode." + std::to_string(output);
+    }
 }
 
-PushButtonIrModule::PushButtonIrModule(const Bus& bus, const IIrCodeMatcher& irCodes, const uint8_t address) noexcept
+PushButtonIrModule::PushButtonIrModule(const Bus& bus, const uint8_t address) noexcept
     : Module(bus, address, ModuleType::PushButtonWithIr)
-    , m_irCodes(irCodes)
 {
-    constexpr size_t NumberOfOutputs = NumberOfButtons + IIrCodeMatcher::MaxCodes;
+    constexpr size_t NumberOfOutputs = NumberOfButtons + MaxIrCodes;
     m_outputPins.reserve(NumberOfOutputs);
     for (size_t i = 0; i < NumberOfOutputs; ++i)
         m_outputPins.emplace_back(PinFactory::CreateOutputPin<DigitalValue>());
 }
 
-std::unique_ptr<PushButtonIrModule> PushButtonIrModule::CreateFromInitialData(const Bus& bus, const IIrCodeMatcher& irCodes, const uint8_t address, const uint16_t initialData) noexcept
+std::unique_ptr<PushButtonIrModule> PushButtonIrModule::CreateFromInitialData(const Bus& bus, const uint8_t address, const uint16_t initialData) noexcept
 {
-    return std::make_unique<PushButtonIrModule>(bus, irCodes, address);
+    return std::make_unique<PushButtonIrModule>(bus, address);
 }
 
 uint16_t PushButtonIrModule::GenerateInitialData() const noexcept
@@ -84,8 +90,8 @@ void PushButtonIrModule::ProcessIrCode() noexcept
     if (!TryReadIrCode(code))
         return; // Try again at the next poll
 
-    const auto number = m_isLearning ? std::nullopt : m_irCodes.FindMatch(code);
-    if (code.IsEmpty() || (!m_isLearning && !number))
+    const auto output = m_isLearning ? std::nullopt : FindIrCode(code);
+    if (code.IsEmpty() || (!m_isLearning && !output))
     {
         Exchange(ClearIrCode, true);
         return;
@@ -101,16 +107,18 @@ void PushButtonIrModule::ProcessIrCode() noexcept
         return;
     }
 
-    m_irCodeOutput = GetIrCodeOutput(*number);
-    m_outputPins[*m_irCodeOutput]->SetState(DigitalValue(true));
+    m_irCodeOutput = output;
+    m_outputPins[*output]->SetState(DigitalValue(true));
 }
 
 // Reading a whole code takes the bus for a while, so this stops as soon as it cannot be one of the learned codes
 bool PushButtonIrModule::TryReadIrCode(IrCode& code) const noexcept
 {
+    const auto canMatch = [&](const std::optional<IrCode>& learned) { return learned && learned->StartsWith(code); };
+
     for (uint16_t part = 1; part <= IrCode::MaxLengths / LengthsPerRead; part++)
     {
-        if (!m_isLearning && !m_irCodes.CanMatch(code))
+        if (!m_isLearning && std::none_of(m_irCodes.begin(), m_irCodes.end(), canMatch))
             return true;
 
         const auto response = Exchange(ReadIrCode | part, true);
@@ -149,4 +157,43 @@ void PushButtonIrModule::StopLearning() noexcept
 {
     m_isLearning = false;
     m_capturedCode.reset();
+}
+
+bool PushButtonIrModule::HasIrCode(uint8_t output) const noexcept
+{
+    return output >= NumberOfButtons && output < m_outputPins.size() && m_irCodes[output - NumberOfButtons];
+}
+
+std::optional<uint8_t> PushButtonIrModule::FindIrCode(const IrCode& received) const noexcept
+{
+    for (uint8_t i = 0; i < MaxIrCodes; i++)
+    {
+        if (m_irCodes[i] && m_irCodes[i]->Matches(received))
+            return NumberOfButtons + i;
+    }
+
+    return std::nullopt;
+}
+
+void PushButtonIrModule::SetIrCode(uint8_t output, const std::optional<IrCode>& code) noexcept
+{
+    m_irCodes[output - NumberOfButtons] = code;
+}
+
+void PushButtonIrModule::WriteStoredData(IniWriter& iniWriter) const noexcept
+{
+    for (uint8_t i = 0; i < MaxIrCodes; i++)
+    {
+        if (m_irCodes[i])
+            iniWriter.WriteKeyValue(GetStoredKey(NumberOfButtons + i), m_irCodes[i]->Format());
+    }
+}
+
+void PushButtonIrModule::LoadStoredData(std::string_view key, std::string_view value) noexcept
+{
+    for (uint8_t i = 0; i < MaxIrCodes; i++)
+    {
+        if (key == GetStoredKey(NumberOfButtons + i))
+            m_irCodes[i] = IrCode::TryParse(value);
+    }
 }

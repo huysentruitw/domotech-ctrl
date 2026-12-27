@@ -229,18 +229,6 @@ describe('restoreBackup', () => {
   });
 });
 
-describe('IR codes', () => {
-  const irModule = (name: string): ModuleInfo => ({ id: 'A22', type: 'PushButtonWithIr', address: 22, name: '', inputs: [], outputs: pins('O', 7, { 0: 'Door', 6: name }), hasIrCodes: true });
-
-  it('are not in the backup, and keep their name when restoring', () => {
-    const backup = createBackup([irModule('Mute')], [], {}, new Date());
-    expect(backup.modules[0].pinNames).toEqual({ O0: 'Door' });
-
-    const older = { ...backup, modules: [{ ...backup.modules[0], pinNames: { O0: 'Door', O6: 'Volume up' } }] };
-    for (const saved of [backup, older]) expect(restoreBackup(saved, [irModule('Mute')], [])).toMatchObject({ names: {}, warnings: [] });
-  });
-});
-
 describe('backupFileName', () => {
   it('names the file after the controller and the day', () => {
     expect(backupFileName('192.168.1.199', new Date(2026, 11, 9, 22, 30))).toBe('domotech-192.168.1.199-2026-12-09.json');

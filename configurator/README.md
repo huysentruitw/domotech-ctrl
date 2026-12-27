@@ -51,18 +51,16 @@ and in the configurator.
 | --- | --- |
 | `GET /` | Status in the top bar, refreshed every 30 seconds, including whether a password is set and the firmware version and partition; never needs the password |
 | `GET /known-filters` | The filter palette and filter pins |
-| `GET /configuration/modules` | Modules, their pins, the names of both, and the settings of modules that have them |
+| `GET /configuration/modules` | Modules, their pins, the names of both, the settings of modules that have them, and the learned IR codes |
 | `POST /configuration/update-module?address=` | Naming a module and its pins and changing its settings, all or nothing; what is left out stays as it is |
 | `GET /files/Filter.ini` | The filters on the controller |
-| `GET /files/IrCodes.ini` | The numbers and names of the learned IR codes |
 | `POST /configuration/filter` | Creating a filter; answers with the id it got |
 | `POST /configuration/update-filter?id=` | Changing a filter's wires, settings or name, all or nothing; not its type |
 | `POST /configuration/remove-filter?id=` | Removing a filter |
 | `POST /configuration/detect-modules` | Detect modules |
 | `POST /configuration/forget-module?address=` | Forget module (also removes the filters wired to it) |
-| `POST /configuration/learn-ir-code?address=` | Learning the IR code that this module receives; sent every second until the answer is `Learned IR code <n>`. With `&number=`, it replaces that code |
-| `POST /configuration/rename-ir-code?number=` | Naming a learned IR code |
-| `POST /configuration/forget-ir-code?number=` | Forgetting a learned IR code; refused while a filter is wired to it on any module |
+| `POST /configuration/learn-ir-code?address=` | Learning an IR code; sent every second until the answer is `Learned output <n>`. With `&output=`, it replaces the code of that output |
+| `POST /configuration/forget-ir-code?address=&output=` | Forgetting an IR code; refused while a filter is wired to it |
 | `POST /configuration/forget-everything` | Device panel, danger zone |
 | `GET /diagnostics`, `GET /files`, `GET /files/<name>` | Device panel |
 | `POST /reset` | Device panel, danger zone; also clears the password |
@@ -94,10 +92,9 @@ A module with a temperature sensor has a temperature offset in the inspector, wh
 measures. Everything wired to the sensor gets the corrected temperature. It is stored in `Modules.ini` too
 (`Settings=TemperatureOffset:-1.5`).
 
-A push button module with an IR receiver can learn the keys of a remote control. Select the module, choose **Learn an IR
-code**, point the remote at the module and press the key. The code becomes an output pin, after the six buttons, of every
-module with an IR receiver, so learn a key once and wire it on each module to what it has to do there. The controller keeps
-up to 20 codes, with their names, in `IrCodes.ini`.
+A push button module with an IR receiver can learn up to 20 IR codes. Select the module, choose **Learn an IR code**, point
+the remote at the module and briefly press the key. The code becomes an output pin after the six buttons, to name and wire
+like a button. Each module has its own codes: to use a key on two modules, learn it on both.
 
 A pin is on for as long as the key is held, but some remotes only send their code once, so do not count on holding a key to
 dim. When a key only works every other time, the remote alternates between two codes: learn the key a second time and wire
@@ -107,8 +104,8 @@ could switch twice. Forgetting a code keeps the others on their pins.
 The members of a group are picked in the inspector after selecting the group; the canvas shows how many there are, not
 wires to them.
 
-Module operations (detect, forget) and everything about IR codes (learning, naming, forgetting) act on the controller right
-away and reload the configuration.
+Module operations (detect, forget, learning and forgetting IR codes) act on the controller right away and reload the
+configuration.
 
 The canvas enforces what the firmware enforces: wires run from an output to an input of the same value type, between a
 filter and a module; an input takes several wires, and the highest value counts; a filter holds at most 16 wires and needs

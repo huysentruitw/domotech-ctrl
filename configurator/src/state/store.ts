@@ -76,10 +76,10 @@ export interface ApplyProgress {
   current?: string;
 }
 
-/** The module that waits for an IR code, and the number when the code replaces another */
+/** The module that waits for an IR code, and the output when the code replaces another */
 export interface IrCodeLearning {
   address: number;
-  number?: number;
+  output?: number;
 }
 
 interface State {
@@ -147,10 +147,9 @@ interface Actions {
 
   detectModules(): Promise<void>;
   forgetModule(address: number): Promise<void>;
-  learnIrCode(address: number, number?: number): Promise<void>;
+  learnIrCode(address: number, output?: number): Promise<void>;
   cancelLearning(): void;
-  renameIrCode(number: number, name: string): Promise<void>;
-  forgetIrCode(number: number): Promise<void>;
+  forgetIrCode(address: number, output: number): Promise<void>;
   forgetEverything(): Promise<void>;
   factoryReset(): Promise<void>;
 
@@ -674,20 +673,20 @@ export const useStore = create<Store>()((set, get) => {
       });
     },
 
-    async learnIrCode(address, number) {
+    async learnIrCode(address, output) {
       if (get().busy || get().learning) return;
 
       const device = client();
-      const learning: IrCodeLearning = { address, number };
+      const learning: IrCodeLearning = { address, output };
       const deadline = Date.now() + LEARN_TIMEOUT_MS;
       set({ learning });
       try {
         while (get().learning === learning) {
-          const learned = await device.learnIrCode(address, number);
+          const learned = await device.learnIrCode(address, output);
           if (learned !== null) {
             if (device.host !== get().host) return;
             await get().load({ keepDraft: true });
-            get().toast('success', `Learned IR code ${learned}: wire it like a button, on any module with an IR receiver`);
+            get().toast('success', `Learned the IR code as pin O${learned}: wire it like a button`);
             break;
           }
 
@@ -708,16 +707,10 @@ export const useStore = create<Store>()((set, get) => {
       set({ learning: null });
     },
 
-    async renameIrCode(number, name) {
-      await operate('Renaming the IR code', async () => {
-        await client().renameIrCode(number, name);
-      }, { keepDraft: true });
-    },
-
-    async forgetIrCode(number) {
+    async forgetIrCode(address, output) {
       await operate('Forgetting the IR code', async () => {
-        await client().forgetIrCode(number);
-        return `Forgot IR code ${number}`;
+        await client().forgetIrCode(address, output);
+        return 'Forgot the IR code';
       }, { keepDraft: true });
     },
 

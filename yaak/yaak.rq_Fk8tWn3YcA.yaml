@@ -17,6 +17,10 @@ sortPriority: 4700.0
 url: ${[ api_uri ]}/configuration/forget-ir-code
 urlParameters:
 - enabled: true
-  name: number
-  value: '1'
+  name: address
+  value: '9'
+  id: gR6xLd5PfU
+- enabled: true
+  name: output
+  value: '6'
   id: hZ9qTb4JwM

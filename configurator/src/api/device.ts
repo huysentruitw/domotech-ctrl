@@ -1,16 +1,13 @@
 import { writeIni } from './ini';
 import {
   filterToIni,
-  hasIrCodeOutputs,
   moduleUpdateToIni,
   parseDetectedModules,
   parseDeviceInfo,
   parseFiltersFile,
   parseKnownFilters,
-  parseIrCodesFile,
-  parseLearnedIrCode,
+  parseLearnedOutput,
   parseModuleDescriptors,
-  withIrCodes,
   type DeviceInfo,
   type FilterConfig,
   type FilterDefinition,
@@ -39,8 +36,7 @@ export class DeviceClient {
   }
 
   async getModules(): Promise<ModuleInfo[]> {
-    const modules = parseModuleDescriptors(await this.call('/configuration/modules'));
-    return modules.some(hasIrCodeOutputs) ? withIrCodes(modules, parseIrCodesFile(await this.getFile('IrCodes.ini'))) : modules;
+    return parseModuleDescriptors(await this.call('/configuration/modules'));
   }
 
   async getFilters(): Promise<FilterConfig[]> {
@@ -61,18 +57,14 @@ export class DeviceClient {
     await this.call(`/configuration/forget-module?address=${address}`, { method: 'POST' });
   }
 
-  /** To call every second or so, until it returns the number of the learned code. With a number, it replaces that code */
-  async learnIrCode(address: number, number?: number): Promise<number | null> {
-    const query = `address=${address}${number === undefined ? '' : `&number=${number}`}`;
-    return parseLearnedIrCode(await this.call(`/configuration/learn-ir-code?${query}`, { method: 'POST' }));
+  /** To call every second or so, until it returns the output of the learned IR code. With an output, it replaces the code of that output */
+  async learnIrCode(address: number, output?: number): Promise<number | null> {
+    const query = `address=${address}${output === undefined ? '' : `&output=${output}`}`;
+    return parseLearnedOutput(await this.call(`/configuration/learn-ir-code?${query}`, { method: 'POST' }));
   }
 
-  async renameIrCode(number: number, name: string): Promise<void> {
-    await this.call(`/configuration/rename-ir-code?number=${number}`, { method: 'POST', body: writeIni([{ name: 'IrCode', entries: [['Name', name]] }]) });
-  }
-
-  async forgetIrCode(number: number): Promise<void> {
-    await this.call(`/configuration/forget-ir-code?number=${number}`, { method: 'POST' });
+  async forgetIrCode(address: number, output: number): Promise<void> {
+    await this.call(`/configuration/forget-ir-code?address=${address}&output=${output}`, { method: 'POST' });
   }
 
   async forgetEverything(): Promise<void> {

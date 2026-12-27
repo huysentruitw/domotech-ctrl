@@ -13,7 +13,6 @@
 
 #define MODULES_FILE_NAME "Modules.ini"
 #define FILTERS_FILE_NAME "Filter.ini"
-#define IR_CODES_FILE_NAME "IrCodes.ini"
 
 Manager::Manager(IStorage& storage, IBridge& bridge) noexcept
     : m_syncRoot(true)
@@ -21,8 +20,6 @@ Manager::Manager(IStorage& storage, IBridge& bridge) noexcept
     , m_bridge(bridge)
     , m_busDriver()
     , m_bus(m_busDriver)
-    , m_irCodes(storage, IR_CODES_FILE_NAME)
-    , m_irCodeLearner(m_irCodes)
     , m_modules(storage, MODULES_FILE_NAME)
     , m_filters(storage, FILTERS_FILE_NAME)
     , m_filterStates(storage)
@@ -35,11 +32,10 @@ void Manager::Start() noexcept
 
     m_busDriver.Init();
 
-    m_irCodes.LoadFromFile();
     m_modules.LoadFromFile(
         [&](ModuleType type, uint8_t address, uint16_t initialData)
         {
-            return ModuleFactory::CreateModule(m_bus, m_irCodes, type, address, initialData);
+            return ModuleFactory::CreateModule(m_bus, type, address, initialData);
         });
 
     m_filters.LoadFromFile(
@@ -93,10 +89,6 @@ DetectModulesResult Manager::DetectModules() noexcept
 
     ModuleScanner scanner(m_bus);
     auto detectedModules = scanner.DetectModules(
-        [&](ModuleType type, uint8_t address, uint16_t initialData)
-        {
-            return ModuleFactory::CreateModule(m_bus, m_irCodes, type, address, initialData);
-        },
         [&](uint8_t address) { return m_modules.TryGetModuleByAddress(address) != nullptr; });
 
     const auto numberOfDetectedModules = detectedModules.size();
@@ -160,7 +152,7 @@ bool Manager::ForgetModule(uint8_t address) noexcept
     return m_modules.Remove(address);
 }
 
-IrCodeResult Manager::LearnIrCode(uint8_t address, std::optional<uint8_t> number) noexcept
+IrCodeResult Manager::LearnIrCode(uint8_t address, std::optional<uint8_t> output) noexcept
 {
     LockGuard guard(m_syncRoot);
 
@@ -168,42 +160,35 @@ IrCodeResult Manager::LearnIrCode(uint8_t address, std::optional<uint8_t> number
     if (!module)
         return { .Status = IrCodeStatus::UnknownModule };
 
-    return m_irCodeLearner.Learn(module, number);
+    const auto result = m_irCodeLearner.Learn(module, output);
+    if (result.Status == IrCodeStatus::NoError && !m_modules.SaveToFile())
+        return { .Status = IrCodeStatus::FailedToStoreModules };
+
+    return result;
 }
 
-IrCodeStatus Manager::RenameIrCode(uint8_t number, std::string_view name) noexcept
+IrCodeStatus Manager::ForgetIrCode(uint8_t address, uint8_t output) noexcept
 {
     LockGuard guard(m_syncRoot);
 
-    if (!m_irCodes.Contains(number))
+    const auto module = m_modules.TryGetModuleByAddress(address);
+    if (!module)
+        return IrCodeStatus::UnknownModule;
+
+    auto* irModule = PushButtonIrModule::TryCast(module.get());
+    if (!irModule)
+        return IrCodeStatus::NoIrReceiver;
+
+    if (!irModule->HasIrCode(output))
         return IrCodeStatus::UnknownCode;
 
-    if (!IsValidPinName(name))
-        return IrCodeStatus::InvalidName;
-
-    return m_irCodes.Rename(number, name) ? IrCodeStatus::NoError : IrCodeStatus::FailedToStoreCodes;
-}
-
-IrCodeStatus Manager::ForgetIrCode(uint8_t number) noexcept
-{
-    LockGuard guard(m_syncRoot);
-
-    if (!m_irCodes.Contains(number))
-        return IrCodeStatus::UnknownCode;
-
-    if (IsIrCodeConnected(number))
+    const auto pin = irModule->GetPin(PinDirection::Output, output).lock();
+    if (pin->IsConnected())
         return IrCodeStatus::StillConnected;
 
-    return m_irCodes.Remove(number) ? IrCodeStatus::NoError : IrCodeStatus::FailedToStoreCodes;
-}
-
-bool Manager::IsIrCodeConnected(uint8_t number) const noexcept
-{
-    return std::any_of(m_modules.begin(), m_modules.end(), [&](const auto& module)
-    {
-        const auto* irModule = PushButtonIrModule::TryCast(module.get());
-        return irModule && irModule->GetPin(PinDirection::Output, PushButtonIrModule::GetIrCodeOutput(number)).lock()->IsConnected();
-    });
+    pin->SetName({});
+    irModule->SetIrCode(output, std::nullopt);
+    return m_modules.SaveToFile() ? IrCodeStatus::NoError : IrCodeStatus::FailedToStoreModules;
 }
 
 void Manager::ForgetEverything() noexcept
@@ -218,7 +203,6 @@ void Manager::ForgetEverything() noexcept
 
     m_filters.Clear();
     m_modules.Clear();
-    m_irCodes.Clear();
 }
 
 CreateFilterResult Manager::CreateFilter(std::string_view name, std::string_view typeName, std::string_view connections, std::string_view settings, std::string_view members) noexcept

@@ -212,7 +212,7 @@ Modules are the physical devices found on the RS-485 bus:
 - **Dimmer**: Dimmable light outputs
 - **Input**: Digital inputs
 - **Push Button**: Momentary push buttons
-- **Push Button with IR**: Six push buttons combined with an infrared receiver, which can learn the keys of a remote control. A learned IR code works like an extra push button on every module of this type, up to 20 codes in total
+- **Push Button with IR**: Six push buttons combined with an infrared receiver, which can learn up to 20 IR codes of a remote control. Learned codes work like extra push buttons
 - **Push Button with LED**: Push buttons with controllable LEDs
 - **Push Button with Temperature**: Push buttons combined with a temperature sensor, with a setting to correct what the sensor measures by up to 5 °C
 - **Relais**: Relay outputs with feedback

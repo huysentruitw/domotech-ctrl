@@ -1,8 +1,9 @@
 #pragma once
 
-#include "../IIrCodeMatcher.h"
+#include "../IrCode.h"
 #include "../Module.h"
 
+#include <array>
 #include <memory>
 #include <optional>
 
@@ -11,18 +12,25 @@ class PushButtonIrModule final : public Module
 {
 public:
     static constexpr uint8_t NumberOfButtons = 6;
+    static constexpr uint8_t MaxIrCodes = 20; // Do not lower it, filters can be connected to the outputs
 
-    PushButtonIrModule(const Bus& bus, const IIrCodeMatcher& irCodes, const uint8_t address) noexcept;
+    PushButtonIrModule(const Bus& bus, const uint8_t address) noexcept;
 
-    static std::unique_ptr<PushButtonIrModule> CreateFromInitialData(const Bus& bus, const IIrCodeMatcher& irCodes, const uint8_t address, const uint16_t initialData) noexcept;
+    static std::unique_ptr<PushButtonIrModule> CreateFromInitialData(const Bus& bus, const uint8_t address, const uint16_t initialData) noexcept;
     uint16_t GenerateInitialData() const noexcept override;
 
     // Null when the module is of another type
     static PushButtonIrModule* TryCast(Module* module) noexcept;
 
-    static constexpr uint8_t GetIrCodeOutput(uint8_t number) noexcept { return NumberOfButtons + number - 1; }
-
     ProcessResponse Process() noexcept override;
+
+    void WriteStoredData(IniWriter& iniWriter) const noexcept override;
+    void LoadStoredData(std::string_view key, std::string_view value) noexcept override;
+
+    // IR codes are identified by their output
+    bool HasIrCode(uint8_t output) const noexcept;
+    std::optional<uint8_t> FindIrCode(const IrCode& received) const noexcept;
+    void SetIrCode(uint8_t output, const std::optional<IrCode>& code) noexcept;
 
     // The next code that arrives is captured instead of setting an output
     void StartLearning() noexcept;
@@ -33,7 +41,7 @@ protected:
     void OnStoppedAnswering() noexcept override;
 
 private:
-    const IIrCodeMatcher& m_irCodes;
+    std::array<std::optional<IrCode>, MaxIrCodes> m_irCodes;
 
     bool m_hasPressedButtons = false;
     bool m_isIrCodeHeld = false;

@@ -13,12 +13,10 @@ import {
   parseKnownFilters,
   moduleUpdateToIni,
   irCodeNumber,
-  parseIrCodesFile,
-  parseLearnedIrCode,
+  parseLearnedOutput,
   parseModuleDescriptors,
   parseSettings,
   validatePassword,
-  withIrCodes,
 } from './model';
 
 // Captured from the controller
@@ -170,34 +168,30 @@ describe('module and pin names', () => {
 
 describe('IR codes', () => {
   const descriptor = (type: string, outputs: number) =>
-    `[Module]\nId=A22\nType=${type}\nAddress=22\nName=\n${Array.from({ length: outputs }, (_, i) => `Output.${i}=${i === 0 ? 'Door' : ''},DigitalValue\n`).join('')}`;
+    `[Module]\nId=A22\nType=${type}\nAddress=22\nName=\n${Array.from({ length: outputs }, (_, i) => `Output.${i}=,DigitalValue\n`).join('')}IrCode.6=F8111\nIrCode.8=F8333\n`;
+  const parse = (type: string, outputs: number) => {
+    const [module] = parseModuleDescriptors(descriptor(type, outputs));
+    return { outputs: module.outputs.map((pin) => pin.index), hasIrCodes: module.hasIrCodes };
+  };
 
-  it('reads the file, which is empty when there are none', () => {
-    expect(parseIrCodesFile('[IrCode]\nNumber=1\nName=Mute\nCode=F8111\n\n[IrCode]\nNumber=3\nCode=F8333\n')).toEqual([{ number: 1, name: 'Mute' }, { number: 3, name: '' }]);
-    expect(parseIrCodesFile('')).toEqual([]);
+  it('leaves out the outputs without a learned code', () => {
+    expect(parse('PushButtonWithIr', 26)).toEqual({ outputs: [0, 1, 2, 3, 4, 5, 6, 8], hasIrCodes: true });
   });
 
-  it('belong to the outputs after the six buttons', () => {
+  it('leaves other modules alone, and firmware that only knows the buttons', () => {
+    expect(parse('PushButton', 8)).toEqual({ outputs: [0, 1, 2, 3, 4, 5, 6, 7], hasIrCodes: undefined });
+    expect(parse('PushButtonWithIr', 6)).toEqual({ outputs: [0, 1, 2, 3, 4, 5], hasIrCodes: undefined });
+  });
+
+  it('numbers the outputs after the six buttons', () => {
     expect(irCodeNumber('PushButtonWithIr', { direction: 'O', index: 5 })).toBeUndefined();
     expect(irCodeNumber('PushButtonWithIr', { direction: 'O', index: 6 })).toBe(1);
     expect(irCodeNumber('PushButton', { direction: 'O', index: 6 })).toBeUndefined();
   });
 
-  it('leaves out the outputs without a learned code, and names the others', () => {
-    const [module] = withIrCodes(parseModuleDescriptors(descriptor('PushButtonWithIr', 26)), [{ number: 1, name: 'Mute' }, { number: 3, name: '' }]);
-    expect(module.outputs.map((pin) => [pin.index, pin.name])).toEqual([[0, 'Door'], [1, ''], [2, ''], [3, ''], [4, ''], [5, ''], [6, 'Mute'], [8, '']]);
-    expect(module.hasIrCodes).toBe(true);
-  });
-
-  it('leaves other modules alone, and firmware that only knows the buttons', () => {
-    for (const modules of [parseModuleDescriptors(descriptor('PushButton', 8)), parseModuleDescriptors(descriptor('PushButtonWithIr', 6))]) {
-      expect(withIrCodes(modules, [{ number: 1, name: 'Mute' }])).toEqual(modules);
-    }
-  });
-
   it('reads the answer to a request to learn one', () => {
-    expect(parseLearnedIrCode('Waiting for an IR code')).toBeNull();
-    expect(parseLearnedIrCode('Learned IR code 12')).toBe(12);
+    expect(parseLearnedOutput('Waiting for an IR code')).toBeNull();
+    expect(parseLearnedOutput('Learned output 12')).toBe(12);
   });
 });
 

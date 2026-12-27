@@ -1,6 +1,5 @@
 #pragma once
 
-#include "IIrCodeMatcher.h"
 #include "Module.h"
 
 #include <cstdint>
@@ -12,5 +11,5 @@ class ModuleFactory final
 public:
     ModuleFactory() = delete; // Prevent instantiation of static class
 
-    static std::unique_ptr<Module> CreateModule(Bus& bus, const IIrCodeMatcher& irCodes, ModuleType type, uint8_t address, uint16_t initialData) noexcept;
+    static std::unique_ptr<Module> CreateModule(Bus& bus, ModuleType type, uint8_t address, uint16_t initialData) noexcept;
 };

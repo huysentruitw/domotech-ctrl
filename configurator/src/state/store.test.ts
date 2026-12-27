@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMockController, type MockController } from '../../mock/controller.mjs';
 import { parseConnections } from '../api/model';
 import type { DeviceRequest } from '../api/transport';
-import { computeChanges, computeModuleChanges, filterNodeId, isIrCodeWired, moduleNodeId } from '../domain/draft';
+import { computeChanges, computeModuleChanges, filterNodeId, moduleNodeId } from '../domain/draft';
 
 const device = vi.hoisted(() => ({ controller: null as MockController | null, requests: [] as string[] }));
 
@@ -722,10 +722,10 @@ describe('groups', () => {
 });
 
 describe('IR codes', () => {
-  const irModule = (address = 22) => state().modules.find((m) => m.address === address)!;
-  const codePins = (address = 22) => irModule(address).outputs.slice(6).map((pin) => [pin.index, pin.name]);
-  const learn = async (number?: number) => {
-    const learning = state().learnIrCode(22, number);
+  const codes = () => device.controller!.modules.find((m) => m.address === 22)!.irCodes ?? {};
+  const codePins = () => state().modules.find((m) => m.address === 22)!.outputs.slice(6).map((pin) => [pin.index, pin.name]);
+  const learn = async (output?: number) => {
+    const learning = state().learnIrCode(22, output);
     await vi.runAllTimersAsync();
     await learning;
   };
@@ -736,58 +736,39 @@ describe('IR codes', () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  it('waits for a code, which becomes a pin of every module with an IR receiver', async () => {
+  it('waits for a code, which becomes a pin to name and wire like a button', async () => {
     state().renameFilter(filterKey('Garden'), 'Tuin');
     expect(codePins()).toEqual([]);
     await learn();
 
     expect(device.requests.filter((r) => r === 'POST /configuration/learn-ir-code?address=22')).toHaveLength(3);
     expect(state().learning).toBeNull();
-    expect(codePins(22)).toEqual([[6, '']]);
-    expect(codePins(23)).toEqual([[6, '']]);
+    expect(codePins()).toEqual([[6, '']]);
     expect(filterKey('Tuin')).toBeDefined(); // Unapplied changes stay
 
-    // Learned on one module, used on the other
-    wire([moduleNodeId(23), 'O6'], [filterNodeId(filterKey('Tuin')), 'I0']);
+    state().renameModulePin(22, { direction: 'O', index: 6 }, 'Mute');
+    wire([moduleNodeId(22), 'O6'], [filterNodeId(filterKey('Tuin')), 'I0']);
     await state().applyChanges();
     expect(state().applyErrors).toEqual({});
-    expect(deviceFilter('Tuin')?.connections).toContain('I0=A23:O6');
-  });
-
-  it('gives a code the same name on every module, right away', async () => {
-    await learn();
-    await state().renameIrCode(1, 'Volume up');
-
-    expect(codePins(22)).toEqual([[6, 'Volume up']]);
-    expect(codePins(23)).toEqual([[6, 'Volume up']]);
-    expect(device.controller!.irCodes.get(1)?.name).toBe('Volume up');
-    expect(state().names).toEqual({});
+    expect(codePins()).toEqual([[6, 'Mute']]);
+    expect(deviceFilter('Tuin')?.connections).toContain('I0=A22:O6');
   });
 
   it('replaces and forgets a code without moving the others', async () => {
     await learn();
     await learn();
-    await state().renameIrCode(1, 'Mute');
-    const before = device.controller!.irCodes.get(1)!.code;
+    const { 6: first, 7: second } = codes();
 
-    await learn(1);
-    expect(device.controller!.irCodes.get(1)!.code).not.toBe(before);
-    expect(codePins()).toEqual([[6, 'Mute'], [7, '']]);
+    await learn(6);
+    expect(codes()[6]).not.toBe(first);
+    expect(codes()[7]).toBe(second);
 
-    await state().forgetIrCode(1);
+    await state().forgetIrCode(22, 6);
     expect(codePins()).toEqual([[7, '']]);
-  });
+    expect(codes()).toEqual({ 7: second });
 
-  it('does not forget a code that another module uses', async () => {
     await learn();
-    wire([moduleNodeId(23), 'O6'], [filterNodeId(filterKey('Garden')), 'I0']);
-    expect(isIrCodeWired(state().draft, state().modules, 1)).toBe(true);
-    expect(isIrCodeWired(state().draft, state().modules, 2)).toBe(false);
-    await state().applyChanges();
-
-    await state().forgetIrCode(1);
-    expect(state().toasts.at(-1)?.message).toBe('This IR code is still connected to a filter');
-    expect(codePins()).toEqual([[6, '']]);
+    expect(codePins()).toEqual([[6, ''], [7, '']]);
   });
 
   it('stops when canceled', async () => {

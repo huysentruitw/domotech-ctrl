@@ -86,6 +86,8 @@ bool ModuleCollection::LoadFromFile(ModuleFactoryFn factory) noexcept
                 pendingPinNames.emplace_back(*pinNameKey, value);
             return;
         }
+        else if (current)
+            current->LoadStoredData(key, value);
 
         if (!current && type && address && initialData)
         {
@@ -189,6 +191,7 @@ bool ModuleCollection::SaveToFile() const noexcept
             iniWriter.WriteKeyValue("Name", module->GetName());
         if (const auto settings = module->FormatSettings(); !settings.empty())
             iniWriter.WriteKeyValue("Settings", settings);
+        module->WriteStoredData(iniWriter);
 
         char key[16];
         for (const auto direction : { PinDirection::Input, PinDirection::Output })

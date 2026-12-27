@@ -1,6 +1,5 @@
 import {
   formatConnections,
-  irCodeNumber,
   isValidSetting,
   parseConnections,
   parsePinKey,
@@ -64,7 +63,7 @@ export function createBackup(modules: ModuleInfo[], filters: FilterConfig[], lay
       address: module.address,
       type: module.type,
       name: module.name,
-      pinNames: Object.fromEntries([...module.inputs, ...module.outputs].filter((pin) => pin.name !== '' && irCodeNumber(module.type, pin) === undefined).map((pin) => [pinKey(pin), pin.name])),
+      pinNames: Object.fromEntries([...module.inputs, ...module.outputs].filter((pin) => pin.name !== '').map((pin) => [pinKey(pin), pin.name])),
       ...(module.settings && { settings: { ...module.settings } }),
       position: layout[moduleLayoutKey(module.address)],
     })),
@@ -213,14 +212,12 @@ function restoreNames(backup: Backup, modules: ModuleInfo[]): { names: NameDraft
 
     for (const [key, name] of Object.entries(saved.pinNames)) {
       const pin = parsePinKey(key);
-      if (pin && irCodeNumber(module.type, pin) !== undefined) continue;
       const problem = validatePinName(name);
       if (!pin || !findPin(module, pin)) warnings.push(`Module A${module.address} has no pin ${key}, so "${name}" is not restored`);
       else if (problem) warnings.push(`Pin ${key} of module A${module.address} keeps its name: "${name}" is not allowed (${problem})`);
     }
 
     for (const pin of [...module.inputs, ...module.outputs]) {
-      if (irCodeNumber(module.type, pin) !== undefined) continue;
       const name = saved.pinNames[pinKey(pin)] ?? '';
       if (validatePinName(name) === null) names = setPinName(names, modules, module.address, pin, name);
     }

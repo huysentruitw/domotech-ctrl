@@ -38,6 +38,10 @@ public:
 
     void WriteDescriptor(IniWriter& iniWriter) const noexcept;
 
+    // For modules with more to remember than names and settings. It is part of the modules file and of the descriptor
+    virtual void WriteStoredData(IniWriter& iniWriter) const noexcept {}
+    virtual void LoadStoredData(std::string_view key, std::string_view value) noexcept {}
+
 protected:
     ScanResponse Exchange(const uint16_t data, const bool forceDataExchange) const noexcept;
 

@@ -13,12 +13,11 @@ enum class IrCodeStatus
     TooManyCodes = 5,
     AlreadyLearned = 6,
     StillConnected = 7,
-    InvalidName = 8,
-    FailedToStoreCodes = 9,
+    FailedToStoreModules = 8,
 };
 
 struct IrCodeResult
 {
     IrCodeStatus Status;
-    uint8_t Number = 0; // Of the code, when it is learned
+    uint8_t Output = 0; // Of the code, when it is learned
 };

@@ -1,11 +1,20 @@
 #include "IrCodeLearner.h"
 
-IrCodeLearner::IrCodeLearner(IrCodeCollection& codes) noexcept
-    : m_codes(codes)
+namespace
 {
+    std::optional<uint8_t> FindFreeOutput(const PushButtonIrModule& module) noexcept
+    {
+        for (uint8_t output = PushButtonIrModule::NumberOfButtons; output < module.GetPinCount(PinDirection::Output); output++)
+        {
+            if (!module.HasIrCode(output))
+                return output;
+        }
+
+        return std::nullopt;
+    }
 }
 
-IrCodeResult IrCodeLearner::Learn(const std::shared_ptr<Module>& module, std::optional<uint8_t> number) noexcept
+IrCodeResult IrCodeLearner::Learn(const std::shared_ptr<Module>& module, std::optional<uint8_t> output) noexcept
 {
     if (m_learningModule.lock() != module)
         Stop();
@@ -15,7 +24,7 @@ IrCodeResult IrCodeLearner::Learn(const std::shared_ptr<Module>& module, std::op
         return { .Status = IrCodeStatus::NoIrReceiver };
 
     m_learningModule = module;
-    const auto result = TryLearn(*irModule, number);
+    const auto result = TryLearn(*irModule, output);
     if (result.Status == IrCodeStatus::WaitingForCode)
         m_timeLeftIn100Ms = LearningTimeIn100Ms;
     else
@@ -24,13 +33,13 @@ IrCodeResult IrCodeLearner::Learn(const std::shared_ptr<Module>& module, std::op
     return result;
 }
 
-IrCodeResult IrCodeLearner::TryLearn(PushButtonIrModule& module, std::optional<uint8_t> number) noexcept
+IrCodeResult IrCodeLearner::TryLearn(PushButtonIrModule& module, std::optional<uint8_t> output) noexcept
 {
-    if (number && !m_codes.Contains(*number))
+    if (output && !module.HasIrCode(*output))
         return { .Status = IrCodeStatus::UnknownCode };
 
-    const auto learnedNumber = number ? number : m_codes.FindFreeNumber();
-    if (!learnedNumber)
+    const auto learnedOutput = output ? output : FindFreeOutput(module);
+    if (!learnedOutput)
         return { .Status = IrCodeStatus::TooManyCodes };
 
     const auto& code = module.GetCapturedCode();
@@ -40,13 +49,11 @@ IrCodeResult IrCodeLearner::TryLearn(PushButtonIrModule& module, std::optional<u
         return { .Status = IrCodeStatus::WaitingForCode };
     }
 
-    if (const auto existing = m_codes.FindMatch(*code); existing && existing != learnedNumber)
-        return { .Status = IrCodeStatus::AlreadyLearned, .Number = *existing };
+    if (const auto existing = module.FindIrCode(*code); existing && existing != learnedOutput)
+        return { .Status = IrCodeStatus::AlreadyLearned, .Output = *existing };
 
-    if (!m_codes.Set(*learnedNumber, *code))
-        return { .Status = IrCodeStatus::FailedToStoreCodes };
-
-    return { .Status = IrCodeStatus::NoError, .Number = *learnedNumber };
+    module.SetIrCode(*learnedOutput, code);
+    return { .Status = IrCodeStatus::NoError, .Output = *learnedOutput };
 }
 
 void IrCodeLearner::Every100Ms() noexcept

@@ -4,7 +4,8 @@
 #include <IStorage.h>
 #include <Lock.h>
 #include <Module.h>
-#include <ModuleFactoryFn.h>
+
+#include <FunctionRef.h>
 
 #include "PinNames.h"
 #include "UpdateModuleStatus.h"
@@ -15,6 +16,8 @@
 #include <string_view>
 #include <vector>
 
+using ModuleFactoryFn = FunctionRef<std::unique_ptr<Module>(ModuleType /*type*/, uint8_t /*address*/, uint16_t /*initialData*/)>;
+
 class ModuleCollection final
 {
 public:
@@ -24,6 +27,7 @@ public:
     bool Add(std::vector<std::unique_ptr<Module>> modules) noexcept;
     bool Remove(uint8_t address) noexcept;
     void Clear() noexcept;
+    bool SaveToFile() const noexcept;
 
     size_t Count() const noexcept;
     std::shared_ptr<Module> TryGetModuleByAddress(uint8_t address) const noexcept;
@@ -42,6 +46,4 @@ private:
     IStorage& m_storage;
     std::string m_fileName;
     std::vector<std::shared_ptr<Module>> m_modules;
-
-    bool SaveToFile() const noexcept;
 };

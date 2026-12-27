@@ -88,7 +88,7 @@ describe('apply', () => {
     expect(deviceFilter('Lamp bureau')?.connections).toBe('O0=A5:I0,I1=A5:O0,I0=A3:O4');
     expect(deviceFilter('Garden')).toBeUndefined();
 
-    // Removals go first, so they free pins for the rest
+    // Removals go first
     const posts = device.requests.filter((r) => r.startsWith('POST'));
     expect(posts[0]).toBe('POST /configuration/remove-filter?id=1a2b3c03');
     expect(posts).toContain('POST /configuration/update-filter?id=1a2b3c01');
@@ -101,26 +101,6 @@ describe('apply', () => {
     expect(deviceFilter('Spots living')).toBeUndefined();
     expect(deviceFilter('Spots keuken')).toMatchObject({ id: '1a2b3c02', type: 'Dimmer' });
     expect(pendingChanges()).toEqual([]);
-  });
-
-  it('retries changes that depend on each other', async () => {
-    // Older firmware takes one wire per input: it only accepts Lamp bureau's update once Garden's has freed the pin, but
-    // Lamp bureau comes first in the draft
-    const handle = device.controller!.handle;
-    device.controller!.handle = (method, path, ...rest) =>
-      path.endsWith('update-filter?id=1a2b3c01') && deviceFilter('Garden')!.connections.includes('O0=A5:I1')
-        ? [400, 'Pin connection failed at mapping 3']
-        : handle(method, path, ...rest);
-
-    wire([filterNodeId(filterKey('Lamp bureau')), 'O1'], [moduleNodeId(5), 'I1']);
-    state().removeMapping(filterKey('Garden'), parseConnections('O0=A5:I1')![0]);
-
-    await state().applyChanges();
-
-    expect(state().applyErrors).toEqual({});
-    expect(deviceFilter('Lamp bureau')?.connections).toContain('O1=A5:I1');
-    expect(deviceFilter('Garden')?.connections).not.toContain('A5:I1');
-    expect(device.requests.filter((r) => r.endsWith('update-filter?id=1a2b3c01'))).toHaveLength(2);
   });
 
   it('keeps what failed, with the reason, and applies the rest', async () => {

@@ -437,7 +437,7 @@ export function computeModuleChanges(modules: ModuleInfo[], names: NameDraft, se
     }
 
     const name = names[moduleNameKey(module.address)];
-    const rename = name !== undefined && name !== (module.name ?? '') ? { from: module.name ?? '', to: name } : undefined;
+    const rename = name !== undefined && name !== module.name ? { from: module.name, to: name } : undefined;
 
     const settings = (module.settingDefs ?? []).flatMap(({ name, unit }) => {
       const to = changedSettings[moduleSettingKey(module.address, name)];

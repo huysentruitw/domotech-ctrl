@@ -111,7 +111,7 @@ function usePinName({ address, moduleType, pin }: PinProps): NameProps {
 function useModuleName(module: ModuleInfo): NameProps {
   const renameModule = useStore((s) => s.renameModule);
   return {
-    name: module.name ?? '',
+    name: module.name,
     defaultLabel: moduleTypeLabel(module.type),
     edited: useNameEdited(moduleNameKey(module.address)),
     rename: (name) => renameModule(module.address, name),
@@ -127,19 +127,14 @@ export function PinNameField(props: PinProps) {
 }
 
 export function EditableModuleName({ module }: { module: ModuleInfo }) {
-  const props = useModuleName(module);
-  if (module.name === undefined) return <span className="node-title">{props.defaultLabel}</span>;
-  return <EditableName {...props} className="node-title" what="module" />;
+  return <EditableName {...useModuleName(module)} className="node-title" what="module" />;
 }
 
 export function ModuleNameField({ module }: { module: ModuleInfo }) {
-  const props = useModuleName(module);
   return (
     <label className="field">
       <span className="field-label">Name</span>
-      {module.name === undefined
-        ? <span className="field-hint">Update the firmware of the controller to name its modules.</span>
-        : <NameField {...props} />}
+      <NameField {...useModuleName(module)} />
     </label>
   );
 }

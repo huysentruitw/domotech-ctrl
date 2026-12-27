@@ -514,10 +514,10 @@ export const useStore = create<Store>()((set, get) => {
         return;
       }
 
-      // Removals free pins for updates and creations. Groups go last, as they need the ids of the filters in them
+      // Removals go first, so a filter that gets another type never runs next to its replacement. Groups go last, as they need the ids of the filters in them
       const order: Record<Change['kind'], number> = { module: 0, remove: 1, update: 2, create: 3 };
       const rank = (change: Change) => ((change.kind === 'update' || change.kind === 'create') && change.filter.members?.length ? 4 : order[change.kind]);
-      let pending: Change[] = [...computeModuleChanges(modules, names, moduleSettings), ...computeChanges(deviceFilters, draft)].sort((a, b) => rank(a) - rank(b));
+      const pending: Change[] = [...computeModuleChanges(modules, names, moduleSettings), ...computeChanges(deviceFilters, draft)].sort((a, b) => rank(a) - rank(b));
       if (pending.length === 0) return;
 
       const device = client();
@@ -567,25 +567,15 @@ export const useStore = create<Store>()((set, get) => {
 
       set({ busy: 'Applying changes', applyProgress: { done: 0, total }, applyErrors: {} });
 
-      // Retry failures while others succeed: one change can depend on another
       let done = 0;
-      for (let pass = 0; pass < 3 && pending.length > 0; pass++) {
-        const failed: Change[] = [];
-        for (const change of pending) {
-          set({ applyProgress: { done, total, current: describe(change) } });
-          try {
-            await run(change);
-            delete errors[changeKey(change)];
-            done++;
-          } catch (error) {
-            errors[changeKey(change)] = messageOf(error);
-            failed.push(change);
-          }
+      for (const change of pending) {
+        set({ applyProgress: { done, total, current: describe(change) } });
+        try {
+          await run(change);
+          done++;
+        } catch (error) {
+          errors[changeKey(change)] = messageOf(error);
         }
-
-        const progressed = failed.length < pending.length;
-        pending = failed;
-        if (!progressed) break;
       }
 
       set({ busy: null, applyProgress: undefined });
@@ -593,8 +583,8 @@ export const useStore = create<Store>()((set, get) => {
       set({ applyErrors: errors });
       persistLayout();
 
-      if (pending.length === 0) get().toast('success', `Applied ${total} change${total === 1 ? '' : 's'}`);
-      else get().toast('error', `${pending.length} of ${total} change${total === 1 ? '' : 's'} failed; see the changes list`);
+      if (done === total) get().toast('success', `Applied ${total} change${total === 1 ? '' : 's'}`);
+      else get().toast('error', `${total - done} of ${total} change${total === 1 ? '' : 's'} failed; see the changes list`);
     },
 
     exportBackup() {

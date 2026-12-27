@@ -78,18 +78,17 @@ which the configurator reports as an error.
 Edits to filters (adding, wiring, renaming, retyping, removing), the settings of modules and the names of modules and their
 pins stay local until you **Apply** (<kbd>Ctrl</kbd>+<kbd>S</kbd>). The changes bar lists what will happen; wires that are not on the controller
 yet are dashed, renamed modules and pins are marked. Applying updates the modules first, then removes filters, updates, and
-creates, with groups last because they need the ids of the filters in them, and retries changes that depended on another one
-(a wire moving between filters). What the controller refuses
-stays in the draft, with its reason.
+creates, with groups last because they need the ids of the filters in them. What the controller refuses stays in the draft,
+with its reason.
 
 Modules and their pins are named by double-clicking them on the canvas (for a module, its title), or in the inspector after
 selecting the module. The controller stores the names in `Modules.ini` (`Name=Fuse box`, `Input.0=Living`). An unnamed module
-shows its type, an unnamed pin a default label such as "Channel 1". Older firmware cannot name modules, only pins. Names are
-at most 32 characters, without commas or line breaks.
+shows its type, an unnamed pin a default label such as "Channel 1". Names are at most 32 characters, without commas or
+line breaks.
 
 A module with a temperature sensor has a temperature offset in the inspector, which the controller adds to what the sensor
 measures. Everything wired to the sensor gets the corrected temperature. It is stored in `Modules.ini` too
-(`Settings=TemperatureOffset:-1.5`). The field is missing when the firmware is too old to have it.
+(`Settings=TemperatureOffset:-1.5`).
 
 The members of a group are picked in the inspector after selecting the group; the canvas shows how many there are, not
 wires to them.

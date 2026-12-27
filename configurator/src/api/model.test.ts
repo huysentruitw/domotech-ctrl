@@ -146,11 +146,11 @@ describe('module and pin names', () => {
     expect(dimmer.inputs.map((p) => p.name)).toEqual(['Living', '']);
   });
 
-  it('tells an unnamed module from firmware that cannot name modules', () => {
+  it('reads the names of modules', () => {
     const modules = parseModuleDescriptors(
-      '[Module]\nId=A4\nType=Dimmer\nAddress=4\nName=Fuse box\n\n[Module]\nId=A5\nType=Dimmer\nAddress=5\nName=\n\n[Module]\nId=A6\nType=Dimmer\nAddress=6\n',
+      '[Module]\nId=A4\nType=Dimmer\nAddress=4\nName=Fuse box\n\n[Module]\nId=A5\nType=Dimmer\nAddress=5\nName=\n',
     );
-    expect(modules.map((m) => m.name)).toEqual(['Fuse box', '', undefined]);
+    expect(modules.map((m) => m.name)).toEqual(['Fuse box', '']);
   });
 
   it('writes the update-module body, with an empty value to clear', () => {
@@ -173,7 +173,7 @@ describe('module settings', () => {
     expect(module.settings).toEqual({ TemperatureOffset: -1.5 });
   });
 
-  it('has none with older firmware', () => {
+  it('has none when the type of module has none', () => {
     const [module] = parseModuleDescriptors(descriptor);
     expect([module.settingDefs, module.settings]).toEqual([undefined, undefined]);
   });

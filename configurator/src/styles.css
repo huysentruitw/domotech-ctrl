@@ -787,6 +787,32 @@ h1, h2 { margin: 0; }
 .toast.error > svg:first-child { color: var(--danger); }
 .toast.info > svg:first-child { color: var(--accent); }
 
+/* ---------------------------------------------------------------- button labels */
+
+.labels-dialog { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; background: var(--bg); }
+.labels-header { display: flex; align-items: center; gap: 12px; padding: 14px 18px; background: var(--surface); border-bottom: 1px solid var(--border); }
+.labels-header > div { flex: 1; min-width: 0; }
+.labels-header h1 { font-size: 16px; }
+.labels-header .toggle { white-space: nowrap; }
+.labels-body { flex: 1; overflow: auto; padding: 24px; }
+.label-sheet { display: block; margin: 0 auto 24px; background: white; color: black; box-shadow: var(--shadow); }
+.label-sheet text { fill: black; }
+.label-lines { fill: none; stroke: black; stroke-width: 0.13; }
+.label-caption { font: italic 3.5px 'Times New Roman', Times, 'Liberation Serif', serif; }
+.label-caption.name { font-weight: bold; }
+.label-note { font: 2.6px Arial, Helvetica, 'Liberation Sans', sans-serif; }
+
+@page { size: A4 portrait; margin: 0; }
+
+@media print {
+  html, body { height: auto; overflow: visible; background: white; }
+  body:has(> .labels-dialog) > #root, .labels-header { display: none; }
+  .labels-dialog { position: static; display: block; background: white; }
+  .labels-body { overflow: visible; padding: 0; }
+  .label-sheet { margin: 0; box-shadow: none; break-inside: avoid; }
+  .label-sheet:not(:last-child) { break-after: page; }
+}
+
 /* ---------------------------------------------------------------- motion */
 
 .spin { animation: spin 0.9s linear infinite; }

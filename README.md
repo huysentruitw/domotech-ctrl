@@ -223,8 +223,8 @@ Modules are the physical devices found on the RS-485 bus:
 Filters connect module pins together and expose them to Home Assistant:
 
 - **Switch**: On/off control with separate toggle, on and off inputs, exposed as a switch
-- **Light**: On/off control with separate toggle, on and off inputs and an optional timer for the on input, exposed as a light
-- **Dimmer**: Brightness control with separate toggle, on and off inputs and an optional timer and level for the on input, exposed as a dimmable light
+- **Light**: On/off control with separate toggle, on and off inputs and an optional timer and weekly schedule for the on input, exposed as a light
+- **Dimmer**: Brightness control with separate toggle, on and off inputs and an optional timer, level and weekly schedule for the on input, exposed as a dimmable light
 - **Shutter**: Open/close/stop motor control with feedback, a limited run time and a pause before reversing, exposed as a cover; with its open and close times set, also with a position
 - **Climate**: Room thermostat that drives a valve, with day and night temperatures, a weekly schedule and separate day, night, off and auto inputs, exposed as a climate device; closes the valve when the module that measures the temperature stops answering
 - **DigitalPassthrough**: Forwards a digital input to a digital output, exposed as a binary sensor
@@ -234,7 +234,9 @@ Filters connect module pins together and expose them to Home Assistant:
 
 A climate filter in the mode **auto** goes to day or night by its weekly schedule, for example to warm up the bathroom before you wake on weekdays. The time in the schedule is when heating starts, not when the room is warm. Day, night and off leave auto until it is chosen again, with the auto input or in Home Assistant. A target temperature set during auto lasts until the next time in the schedule. The controller follows the schedule by itself, but gets the time from the internet: after a power cut, it stays at the last preset until it knows the time. The time zone is that of Belgium (`POSIX_TIMEZONE` in `src/main.cpp`).
 
-The schedule is stored with the filter as days, time and preset, where day 1 is Monday: `Schedule=12345 05:45 Day,12345 08:00 Night,67 08:00 Day`.
+A light or dimmer can have an **on input schedule**, which tells when its on input works. So a motion sensor can switch on the light in the storage room during the day only, and the one upstairs at night only: `Schedule=1234567 22:00 Enabled,1234567 06:30 Disabled`. While the on input is disabled, the toggle and off inputs and Home Assistant still work. A light that is on when the input gets disabled finishes its timer, and new motion does not extend it. The schedule applies to everything that is wired to the on input, so wire a wall button to the toggle input. The on input always works without a schedule, and after a power cut until the controller knows the time.
+
+A schedule is stored with the filter as days, time and value, where day 1 is Monday: `Schedule=12345 05:45 Day,12345 08:00 Night,67 08:00 Day`. Each value lasts until the next time in the schedule, also past midnight and into the next week.
 
 An input takes several wires, and the highest value counts: an on/off input is on while any of them is on, a dimmer channel follows the brightest, and a thermostat the warmest sensor. So to control a light with several buttons, wire each button to the same toggle input. A filter holds at most 16 wires in total.
 

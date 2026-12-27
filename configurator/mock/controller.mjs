@@ -1,10 +1,11 @@
 const FILTER_TYPES = {
   Switch: { inputs: [['Toggle', 'DigitalValue'], ['Feedback', 'DigitalValue'], ['On', 'DigitalValue'], ['Off', 'DigitalValue']], outputs: [['Control', 'DigitalValue'], ['Feedback', 'DigitalValue']] },
-  Light: { inputs: [['Toggle', 'DigitalValue'], ['Feedback', 'DigitalValue'], ['On', 'DigitalValue'], ['Off', 'DigitalValue']], outputs: [['Control', 'DigitalValue'], ['Feedback', 'DigitalValue']], settings: [['OnDuration', 'Seconds', 0, 0, 86400, 1]] },
+  Light: { inputs: [['Toggle', 'DigitalValue'], ['Feedback', 'DigitalValue'], ['On', 'DigitalValue'], ['Off', 'DigitalValue']], outputs: [['Control', 'DigitalValue'], ['Feedback', 'DigitalValue']], settings: [['OnDuration', 'Seconds', 0, 0, 86400, 1]], schedule: ['Enabled', 'Disabled'] },
   Dimmer: {
     inputs: [['Toggle', 'DigitalValue'], ['On', 'DigitalValue'], ['Off', 'DigitalValue']],
     outputs: [['Control', 'DimmerControlValue'], ['Feedback', 'DigitalValue']],
     settings: [['OnDuration', 'Seconds', 0, 0, 86400, 1], ['OnLevel', 'Percent', 0, 0, 100, 1]],
+    schedule: ['Enabled', 'Disabled'],
   },
   Shutter: {
     inputs: [['Open', 'DigitalValue'], ['Close', 'DigitalValue'], ['Stop', 'DigitalValue'], ['OpenFeedback', 'DigitalValue'], ['CloseFeedback', 'DigitalValue']],
@@ -18,7 +19,7 @@ const FILTER_TYPES = {
       ['DayTemperature', 'Celsius', 21, 5, 30, 0.5],
       ['NightTemperature', 'Celsius', 17, 5, 30, 0.5],
     ],
-    schedule: 'Weekly',
+    schedule: ['Day', 'Night'],
   },
   DigitalPassthrough: { inputs: [['Input', 'DigitalValue']], outputs: [['Output', 'DigitalValue']] },
   HeatingSource: {
@@ -153,14 +154,15 @@ export function createMockController({ restartMs = 2000 } = {}) {
 
   function validateSchedule(typeName, schedule) {
     if (schedule === '') return null;
-    if (!FILTER_TYPES[typeName].schedule) return 'This type of filter cannot have a schedule';
+    const values = FILTER_TYPES[typeName].schedule;
+    if (!values) return 'This type of filter cannot have a schedule';
 
     const taken = new Set();
     const entries = schedule.split(',');
     const isValid = (entry) => {
-      const match = /^([1-7]{1,7}) ((?:[01]\d|2[0-3]):[0-5]\d) (?:Day|Night)$/.exec(entry);
+      const match = /^([1-7]{1,7}) ((?:[01]\d|2[0-3]):[0-5]\d) (\w+)$/.exec(entry);
       const moments = [...(match?.[1] ?? '')].map((day) => `${day} ${match[2]}`);
-      return moments.length > 0 && moments.every((moment) => !taken.has(moment) && taken.add(moment));
+      return moments.length > 0 && values.includes(match[3]) && moments.every((moment) => !taken.has(moment) && taken.add(moment));
     };
     return entries.length <= 32 && entries.every(isValid) ? null : 'Invalid schedule';
   }
@@ -234,7 +236,7 @@ export function createMockController({ restartMs = 2000 } = {}) {
         describePins(lines, inputs, outputs, (pin) => pin[0]);
         describeSettings(lines, settings);
         if (members) lines.push(`Members=${members.join(',')}`);
-        if (schedule) lines.push(`Schedule=${schedule}`);
+        if (schedule) lines.push(`Schedule=${schedule.join(',')}`);
         return lines.join('\n') + '\n';
       })
       .join('\n');

@@ -29,6 +29,9 @@ Installed controllers keep their files across updates, so:
 
 A filter can have at most 16 connections.
 
+A filter follows a weekly schedule after `DefineScheduleValues` in its constructor. Like settings, the values are stored as
+text and are in the descriptor, the mock, and `scheduleLabel` and `scheduleHint` in `labels.ts`.
+
 ## Adding a type
 
 Everything above, and:

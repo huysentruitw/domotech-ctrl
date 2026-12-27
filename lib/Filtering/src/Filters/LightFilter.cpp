@@ -1,5 +1,7 @@
 #include "LightFilter.h"
 
+#include "OnInputSchedule.h"
+
 #include <PinFactory.h>
 
 namespace
@@ -13,9 +15,10 @@ namespace
     constexpr size_t OnDurationSetting = 0;
 }
 
-LightFilter::LightFilter(std::string_view id, IFilterStateStore* stateStore) noexcept
+LightFilter::LightFilter(std::string_view id, IFilterStateStore* stateStore, const ILocalClock* clock) noexcept
     : Filter(FilterType::Light, id)
     , m_stateStore(stateStore)
+    , m_clock(clock)
 {
     m_inputPins = {
         PinFactory::CreateInputPin<DigitalValue>("Toggle", this),
@@ -30,6 +33,7 @@ LightFilter::LightFilter(std::string_view id, IFilterStateStore* stateStore) noe
     };
 
     DefineSettings(Settings);
+    DefineScheduleValues(OnInputSchedule::Values);
     LoadState();
 }
 
@@ -55,7 +59,7 @@ void LightFilter::Every100Ms() noexcept
 void LightFilter::CountDownOnTimer() noexcept
 {
     // The time starts when the on input is released, so a sensor that stays high during motion keeps it on
-    if (m_onTimeLeftIn100Ms == 0 || OnInputPin()->GetStateAs<DigitalValue>())
+    if (m_onTimeLeftIn100Ms == 0 || IsOnInputActive())
         return;
 
     if (--m_onTimeLeftIn100Ms == 0)
@@ -83,7 +87,7 @@ void LightFilter::OnPinStateChanged(const Pin& pin) noexcept
     }
     else if (pin == OnInputPin())
     {
-        if (pin.GetStateAs<DigitalValue>() == DigitalValue(true))
+        if (IsOnInputActive())
             OnPulseOnOnInput();
     }
     else if (pin == OffInputPin())
@@ -91,6 +95,11 @@ void LightFilter::OnPinStateChanged(const Pin& pin) noexcept
         if (pin.GetStateAs<DigitalValue>() == DigitalValue(true))
             SetState(DigitalValue(false));
     }
+}
+
+bool LightFilter::IsOnInputActive() const noexcept
+{
+    return OnInputPin()->GetStateAs<DigitalValue>() && OnInputSchedule::IsEnabled(GetSchedule(), m_clock);
 }
 
 void LightFilter::OnPulseOnOnInput() noexcept

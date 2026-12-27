@@ -15,6 +15,7 @@ import {
   pruneModuleSettings,
   pruneNames,
   pruneSchedules,
+  scheduleSources,
   resolveConnection,
   setMember,
   setModuleName,
@@ -537,7 +538,7 @@ describe('groups', () => {
 });
 
 describe('schedules', () => {
-  const types: FilterTypeDef[] = [...TYPES, { type: 'Climate', inputs: [], outputs: [], settings: [], hasSchedule: true }];
+  const types: FilterTypeDef[] = [...TYPES, { type: 'Climate', inputs: [], outputs: [], settings: [], scheduleValues: ['Day', 'Night'] }];
   const onDevice: FilterConfig[] = [
     { ...device('a', 'Bathroom', 'Climate', 'O0=A5:I1'), schedule: parseSchedule('12345 05:45 Day,12345 08:00 Night')! },
     device('b', 'Living', 'Climate', 'O0=A5:I2'),
@@ -562,7 +563,20 @@ describe('schedules', () => {
   it('is dropped when the controller does not support it', () => {
     const draft = draftFromDevice(onDevice);
     expect(pruneSchedules(draft, types)).toEqual(draft);
-    expect(pruneSchedules(draft, types.map((t) => ({ ...t, hasSchedule: undefined })))[0].schedule).toBeUndefined();
+    expect(pruneSchedules(draft, types.map((t) => ({ ...t, scheduleValues: undefined })))[0].schedule).toBeUndefined();
+  });
+
+  it('can be copied from filters with the same values', () => {
+    const lightTypes = ['Light', 'Dimmer'].map((type) => ({ type, inputs: [], outputs: [], settings: [], scheduleValues: ['Enabled', 'Disabled'] }));
+    const [bathroom, living, hall, stairs] = draftFromDevice([
+      ...onDevice,
+      device('c', 'Hall', 'Light', 'O0=A5:I3'),
+      { ...device('d', 'Stairs', 'Dimmer', 'O0=A4:I3'), schedule: parseSchedule('1234567 22:00 Enabled')! },
+    ]);
+    const sources = (filter: DraftFilter) => scheduleSources([bathroom, living, hall, stairs], filter, [types[2], ...lightTypes]).map((f) => f.name);
+    expect(sources(living)).toEqual(['Bathroom']);
+    expect(sources(bathroom)).toEqual([]);
+    expect(sources(hall)).toEqual(['Stairs']);
   });
 
   it('reports its problems', () => {

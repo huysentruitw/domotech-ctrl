@@ -311,25 +311,25 @@ describe('members of a group', () => {
 
 describe('schedule of a filter', () => {
   it('reads which types can have one', () => {
-    const [climate, light] = parseKnownFilters('[Filter]\nType=Climate\nSchedule=Weekly\n\n[Filter]\nType=Light\n');
-    expect(climate.hasSchedule).toBe(true);
-    expect(light.hasSchedule).toBeUndefined();
+    const [climate, other] = parseKnownFilters('[Filter]\nType=Climate\nSchedule=Day,Night\n\n[Filter]\nType=Switch\n');
+    expect(climate.scheduleValues).toEqual(['Day', 'Night']);
+    expect(other.scheduleValues).toBeUndefined();
   });
 
   it('reads and writes it', () => {
     const read = (schedule: string) => parseFiltersFile(`[Filter]\nId=1\nName=Bathroom\nType=Climate\nConnections=O0=A5:I1\n${schedule}`)[0];
     const bathroom = read('Schedule=12345 05:45 Day,67 08:00 Night\n');
-    expect(bathroom.schedule).toEqual([{ days: [1, 2, 3, 4, 5], time: '05:45', preset: 'Day' }, { days: [6, 7], time: '08:00', preset: 'Night' }]);
+    expect(bathroom.schedule).toEqual([{ days: [1, 2, 3, 4, 5], time: '05:45', value: 'Day' }, { days: [6, 7], time: '08:00', value: 'Night' }]);
     expect(writeIni([filterToIni(bathroom)])).toContain('Schedule=12345 05:45 Day,67 08:00 Night\n');
     expect(writeIni([filterToIni({ ...bathroom, schedule: [] })])).toContain('Schedule=\n');
 
     expect(read('').schedule).toBeUndefined();
     expect(writeIni([filterToIni(read(''))])).not.toContain('Schedule');
-    expect(read('Schedule=12345 05:45 Warm\n').schedule).toBeUndefined();
+    expect(read('Schedule=12345 25:45 Day\n').schedule).toBeUndefined();
   });
 
   it('refuses what the firmware refuses', () => {
-    for (const text of ['05:45 Day', '8 05:45 Day', '11 05:45 Day', '1 24:00 Day', '1 5:45 Day', '1 05:45 day', '1 05:45 Day,']) {
+    for (const text of ['05:45 Day', '8 05:45 Day', '11 05:45 Day', '1 24:00 Day', '1 5:45 Day', '1 05:45', '1 05:45 ', '1 05:45 Day,']) {
       expect(parseSchedule(text), text).toBeNull();
     }
   });

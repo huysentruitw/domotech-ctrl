@@ -14,17 +14,6 @@
 #define MODULES_FILE_NAME "Modules.ini"
 #define FILTERS_FILE_NAME "Filter.ini"
 
-namespace
-{
-    CreateFilterStatus TrySetSchedule(Filter& filter, std::string_view schedule) noexcept
-    {
-        if (filter.TrySetSchedule(schedule))
-            return CreateFilterStatus::NoError;
-
-        return filter.HasSchedule() ? CreateFilterStatus::InvalidSchedule : CreateFilterStatus::ScheduleNotSupported;
-    }
-}
-
 Manager::Manager(IStorage& storage, IBridge& bridge, const ILocalClock& clock) noexcept
     : m_syncRoot(true)
     , m_storage(storage)
@@ -54,10 +43,10 @@ void Manager::Start() noexcept
         [&](std::string_view id, std::string_view name, std::string_view typeName, std::string_view connections, std::string_view settings)
         {
             CreateFilterResult result{};
-            auto filter = CreateAndConnectFilter(id, name, typeName, connections, settings, result);
+            auto filter = CreateAndConnectFilter(id, name, typeName, connections, settings, {}, result);
 
             if (result.Status == CreateFilterStatus::InvalidSettings)
-                filter = CreateAndConnectFilter(id, name, typeName, connections, {}, result);
+                filter = CreateAndConnectFilter(id, name, typeName, connections, {}, {}, result);
 
             return filter;
         });
@@ -222,14 +211,11 @@ CreateFilterResult Manager::CreateFilter(std::string_view name, std::string_view
     LockGuard guard(m_syncRoot);
 
     CreateFilterResult result{};
-    auto filter = CreateAndConnectFilter(m_filters.GenerateUnusedId(), name, typeName, connections, settings, result);
+    auto filter = CreateAndConnectFilter(m_filters.GenerateUnusedId(), name, typeName, connections, settings, schedule, result);
     if (result.Status != CreateFilterStatus::NoError)
         return result;
 
     if (const auto status = TrySetMembers(*filter, members); status != CreateFilterStatus::NoError)
-        return CreateFilterResult { .Status = status };
-
-    if (const auto status = TrySetSchedule(*filter, schedule); status != CreateFilterStatus::NoError)
         return CreateFilterResult { .Status = status };
 
     auto storedFilter = m_filters.AddFilter(std::move(filter), connections);
@@ -301,12 +287,13 @@ UpdateFilterResult Manager::UpdateFilter(std::string_view id, std::string_view n
 
     const std::string replacementName(name.empty() ? existing->GetName() : name);
     const std::string replacementSettings(settings ? *settings : existing->FormatSettings());
+    const std::string replacementSchedule(schedule ? *schedule : existing->GetSchedule().Format());
 
     // Frees the module pins, so the replacement can take over (some of) the same connections
     const auto previousConnections = DisconnectAllPins(*existing);
 
     UpdateFilterResult result { .Status = UpdateFilterStatus::NoError };
-    auto replacement = CreateAndConnectFilter(existing->GetId(), replacementName, existingTypeName, connections, replacementSettings, result.Replacement);
+    auto replacement = CreateAndConnectFilter(existing->GetId(), replacementName, existingTypeName, connections, replacementSettings, replacementSchedule, result.Replacement);
     if (!replacement)
     {
         Reconnect(previousConnections);
@@ -320,9 +307,6 @@ UpdateFilterResult Manager::UpdateFilter(std::string_view id, std::string_view n
         status = TrySetMembers(*replacement, *members);
     else
         replacement->TrySetMembers(existing->FormatMembers());
-
-    if (status == CreateFilterStatus::NoError)
-        status = TrySetSchedule(*replacement, schedule ? *schedule : existing->FormatSchedule());
 
     if (status != CreateFilterStatus::NoError)
     {
@@ -394,7 +378,7 @@ void Manager::LinkGroups() noexcept
     }
 }
 
-std::unique_ptr<Filter> Manager::CreateAndConnectFilter(std::string_view id, std::string_view name, std::string_view typeName, std::string_view connections, std::string_view settings, CreateFilterResult& result) noexcept
+std::unique_ptr<Filter> Manager::CreateAndConnectFilter(std::string_view id, std::string_view name, std::string_view typeName, std::string_view connections, std::string_view settings, std::string_view schedule, CreateFilterResult& result) noexcept
 {
     std::vector<std::pair<std::weak_ptr<Pin>, std::weak_ptr<Pin>>> pinConnections;
     auto fail = [&](CreateFilterStatus status, std::optional<size_t> failedAtMappingIndex = std::nullopt) -> std::unique_ptr<Filter>
@@ -417,6 +401,10 @@ std::unique_ptr<Filter> Manager::CreateAndConnectFilter(std::string_view id, std
 
     if (!filter->TryApplySettings(settings))
         return fail(CreateFilterStatus::InvalidSettings);
+
+    // Before connecting: an input that is already on counts as a pulse
+    if (!filter->TrySetSchedule(schedule))
+        return fail(filter->GetSchedule().GetValues().empty() ? CreateFilterStatus::ScheduleNotSupported : CreateFilterStatus::InvalidSchedule);
 
     const auto mappings = TryParseConnections<MaxConnectionsPerFilter>(connections);
     if (!mappings)

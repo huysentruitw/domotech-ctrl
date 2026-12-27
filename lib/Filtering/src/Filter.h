@@ -4,9 +4,11 @@
 #include <Node.h>
 
 #include "FilterType.h"
+#include "WeeklySchedule.h"
 
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 class Filter : public Node
@@ -33,17 +35,18 @@ public:
     bool RemoveMember(std::string_view id) noexcept;
     std::string FormatMembers() const noexcept;
 
-    // Whether this type of filter can follow a weekly schedule. The text is described at the schedule it uses.
-    virtual bool HasSchedule() const noexcept { return false; }
-    virtual bool TrySetSchedule(std::string_view schedule) noexcept { return schedule.empty(); }
-    virtual std::string FormatSchedule() const noexcept { return {}; }
+    // Has no values when this type of filter cannot follow a schedule
+    const WeeklySchedule& GetSchedule() const noexcept { return m_schedule; }
+    bool TrySetSchedule(std::string_view schedule) noexcept { return m_schedule.TrySet(schedule); }
 
 protected:
     void DefineMemberTypes(std::span<const FilterType> types) noexcept;
+    void DefineScheduleValues(std::span<const std::string_view> values) noexcept;
 
 private:
     const FilterType m_type;
     std::string m_name;
     std::span<const FilterType> m_memberTypes;
     std::vector<std::string> m_members;
+    WeeklySchedule m_schedule;
 };

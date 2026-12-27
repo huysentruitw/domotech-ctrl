@@ -114,6 +114,9 @@ A climate filter has a weekly schedule in the inspector: from a time on the chos
 be copied from another climate filter. The schedule only counts while the filter is on auto. It is stored in `Filter.ini`
 (`Schedule=12345 05:45 Day,67 08:00 Day`, where day 1 is Monday). The inspector does not show a schedule when the firmware is too old for it.
 
+A light or dimmer has an on input schedule in the same way, with the values `Enabled` and `Disabled`: when its on input
+works, for example for a motion sensor. `GET /known-filters` lists the values of each type of filter (`Schedule=Enabled,Disabled`).
+
 Module operations (detect, forget, learning and forgetting IR codes) act on the controller right away and reload the
 configuration.
 

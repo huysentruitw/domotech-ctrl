@@ -33,8 +33,8 @@ export interface FilterTypeDef {
   settings: SettingDef[];
   /** The types of filters it can have as members; undefined when it cannot have any */
   memberTypes?: string[];
-  /** Undefined when it cannot follow a schedule */
-  hasSchedule?: true;
+  /** What it can be set to at the times of its schedule; undefined when it cannot follow one */
+  scheduleValues?: string[];
 }
 
 export interface ModuleInfo {
@@ -59,13 +59,14 @@ export interface Mapping {
   remote: PinRef;
 }
 
-/** From this time on these days, the room is at this preset */
+/** From this time on these days, the filter is at this value, like the preset of a room */
 export interface ScheduleEntry {
   /** 1 is Monday, 7 is Sunday */
   days: number[];
   /** "05:45" */
   time: string;
-  preset: 'Day' | 'Night';
+  /** One of the schedule values of the filter type */
+  value: string;
 }
 
 export interface FilterDefinition {
@@ -158,9 +159,9 @@ export function parseConnections(text: string): Mapping[] | null {
   return mappings;
 }
 
-const formatScheduleEntry = ({ days, time, preset }: ScheduleEntry): string => `${[...days].sort().join('')} ${time} ${preset}`;
+const formatScheduleEntry = ({ days, time, value }: ScheduleEntry): string => `${[...days].sort().join('')} ${time} ${value}`;
 
-/** "12345 05:45 Day,67 08:00 Day", the format of ClimateSchedule in the firmware */
+/** "12345 05:45 Day,67 08:00 Day", the format of WeeklySchedule in the firmware */
 export const formatSchedule = (schedule: ScheduleEntry[]): string => schedule.map(formatScheduleEntry).join(',');
 
 export function parseSchedule(text: string): ScheduleEntry[] | null {
@@ -168,9 +169,9 @@ export function parseSchedule(text: string): ScheduleEntry[] | null {
 
   const schedule: ScheduleEntry[] = [];
   for (const part of text.split(',')) {
-    const match = /^([1-7]{1,7}) ((?:[01]\d|2[0-3]):[0-5]\d) (Day|Night)$/.exec(part);
+    const match = /^([1-7]{1,7}) ((?:[01]\d|2[0-3]):[0-5]\d) ([A-Za-z]+)$/.exec(part);
     if (!match || new Set(match[1]).size !== match[1].length) return null;
-    schedule.push({ days: [...match[1]].map(Number), time: match[2], preset: match[3] as ScheduleEntry['preset'] });
+    schedule.push({ days: [...match[1]].map(Number), time: match[2], value: match[3] });
   }
   return schedule;
 }
@@ -222,12 +223,13 @@ export function parseKnownFilters(text: string): FilterTypeDef[] {
       if (!type) return [];
 
       const memberTypes = getValue(section, 'Members');
+      const scheduleValues = getValue(section, 'Schedule');
       return [{
         type,
         ...parsePins(section),
         settings: parseSettingDefs(section),
         ...(memberTypes !== undefined && { memberTypes: parseList(memberTypes) }),
-        ...(getValue(section, 'Schedule') !== undefined && { hasSchedule: true as const }),
+        ...(scheduleValues !== undefined && { scheduleValues: parseList(scheduleValues) }),
       }];
     });
 }

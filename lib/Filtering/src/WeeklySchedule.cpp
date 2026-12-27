@@ -1,7 +1,8 @@
-#include "ClimateSchedule.h"
+#include "WeeklySchedule.h"
 
 #include <algorithm>
 #include <cstdio>
+#include <utility>
 
 namespace
 {
@@ -44,20 +45,16 @@ namespace
         const int minutes = (text[3] - '0') * 10 + (text[4] - '0');
         return hours < 24 && minutes < 60 ? std::optional<uint16_t>(hours * 60 + minutes) : std::nullopt;
     }
-
-    std::optional<ClimatePreset> TryParsePreset(std::string_view text) noexcept
-    {
-        if (text == "Day")
-            return ClimatePreset::Day;
-        if (text == "Night")
-            return ClimatePreset::Night;
-        return std::nullopt;
-    }
 }
 
-std::optional<ClimateSchedule> ClimateSchedule::TryParse(std::string_view text) noexcept
+WeeklySchedule::WeeklySchedule(std::span<const std::string_view> values) noexcept
+    : m_values(values)
 {
-    ClimateSchedule schedule;
+}
+
+bool WeeklySchedule::TrySet(std::string_view text) noexcept
+{
+    std::vector<Entry> entries;
     bool hasMore = !text.empty();
 
     while (hasMore)
@@ -68,21 +65,22 @@ std::optional<ClimateSchedule> ClimateSchedule::TryParse(std::string_view text) 
         if (hasMore)
             text.remove_prefix(comma + 1);
 
-        if (!entry || schedule.m_entries.size() == MaxEntries)
-            return std::nullopt;
+        if (!entry || entries.size() == MaxEntries)
+            return false;
 
-        const bool overlaps = std::any_of(schedule.m_entries.begin(), schedule.m_entries.end(),
+        const bool overlaps = std::any_of(entries.begin(), entries.end(),
             [&](const Entry& other) { return other.MinuteOfDay == entry->MinuteOfDay && (other.Days & entry->Days); });
         if (overlaps)
-            return std::nullopt;
+            return false;
 
-        schedule.m_entries.push_back(*entry);
+        entries.push_back(*entry);
     }
 
-    return schedule;
+    m_entries = std::move(entries);
+    return true;
 }
 
-std::optional<ClimateSchedule::Entry> ClimateSchedule::TryParseEntry(std::string_view text) noexcept
+std::optional<WeeklySchedule::Entry> WeeklySchedule::TryParseEntry(std::string_view text) const noexcept
 {
     const size_t firstSpace = text.find(' ');
     const size_t lastSpace = text.rfind(' ');
@@ -91,14 +89,20 @@ std::optional<ClimateSchedule::Entry> ClimateSchedule::TryParseEntry(std::string
 
     const auto days = TryParseDays(text.substr(0, firstSpace));
     const auto minuteOfDay = TryParseTime(text.substr(firstSpace + 1, lastSpace - firstSpace - 1));
-    const auto preset = TryParsePreset(text.substr(lastSpace + 1));
-    if (!days || !minuteOfDay || !preset)
+    const auto value = TryParseValue(text.substr(lastSpace + 1));
+    if (!days || !minuteOfDay || !value)
         return std::nullopt;
 
-    return Entry { .Days = *days, .MinuteOfDay = *minuteOfDay, .Preset = *preset };
+    return Entry { .Days = *days, .MinuteOfDay = *minuteOfDay, .Value = *value };
 }
 
-std::string ClimateSchedule::Format() const noexcept
+std::optional<uint8_t> WeeklySchedule::TryParseValue(std::string_view text) const noexcept
+{
+    const auto value = std::find(m_values.begin(), m_values.end(), text);
+    return value != m_values.end() ? std::optional<uint8_t>(value - m_values.begin()) : std::nullopt;
+}
+
+std::string WeeklySchedule::Format() const noexcept
 {
     std::string text;
     for (const auto& entry : m_entries)
@@ -114,13 +118,13 @@ std::string ClimateSchedule::Format() const noexcept
 
         char time[16];
         snprintf(time, sizeof(time), " %02u:%02u ", entry.MinuteOfDay / 60u, entry.MinuteOfDay % 60u);
-        text.append(time).append(entry.Preset == ClimatePreset::Day ? "Day" : "Night");
+        text.append(time).append(m_values[entry.Value]);
     }
 
     return text;
 }
 
-std::optional<ClimateSchedule::SwitchTime> ClimateSchedule::TryGetLastSwitchTime(const struct tm& now) const noexcept
+std::optional<WeeklySchedule::SwitchTime> WeeklySchedule::TryGetLastSwitchTime(const struct tm& now) const noexcept
 {
     const int minuteOfWeek = GetMinuteOfWeek(now);
     std::optional<SwitchTime> last;
@@ -138,7 +142,7 @@ std::optional<ClimateSchedule::SwitchTime> ClimateSchedule::TryGetLastSwitchTime
             if (last && minutesSince >= minutesSinceLast)
                 continue;
 
-            last = SwitchTime { .MinuteOfWeek = static_cast<uint16_t>(switchMinute), .Preset = entry.Preset };
+            last = SwitchTime { .MinuteOfWeek = static_cast<uint16_t>(switchMinute), .Value = entry.Value };
             minutesSinceLast = minutesSince;
         }
     }

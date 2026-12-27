@@ -22,6 +22,7 @@ struct FilterSection
     std::string_view Connections;
     std::string_view Settings;
     std::string_view Members;
+    std::string_view Schedule;
 };
 
 class IniWriter;

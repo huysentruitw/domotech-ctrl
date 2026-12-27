@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { parseConnections, type FilterConfig, type FilterTypeDef, type Mapping, type ModuleInfo, type PinDef } from '../api/model';
+import { parseConnections, parseSchedule, type FilterConfig, type FilterTypeDef, type Mapping, type ModuleInfo, type PinDef } from '../api/model';
 import {
   applyModuleSettings,
   applyNames,
@@ -14,6 +14,7 @@ import {
   pruneMembers,
   pruneModuleSettings,
   pruneNames,
+  pruneSchedules,
   resolveConnection,
   setMember,
   setModuleName,
@@ -532,5 +533,40 @@ describe('groups', () => {
     expect(toFilterDefinition(group, types[2], (key) => `id of ${key}`).members).toEqual(group.members!.map((key) => `id of ${key}`));
     expect(toFilterDefinition({ ...group, members: undefined }, types[2], (key) => key).members).toEqual([]);
     expect(toFilterDefinition(hall, types[0], (key) => key).members).toBeUndefined();
+  });
+});
+
+describe('schedules', () => {
+  const types: FilterTypeDef[] = [...TYPES, { type: 'Climate', inputs: [], outputs: [], settings: [], hasSchedule: true }];
+  const onDevice: FilterConfig[] = [
+    { ...device('a', 'Bathroom', 'Climate', 'O0=A5:I1'), schedule: parseSchedule('12345 05:45 Day,12345 08:00 Night')! },
+    device('b', 'Living', 'Climate', 'O0=A5:I2'),
+  ];
+  const withSchedule = (text: string) => draftFromDevice(onDevice).map((f, i) => (i === 0 ? { ...f, schedule: parseSchedule(text)! } : f));
+  const details = (draft: DraftFilter[]) => computeChanges(onDevice, draft).map((c) => (c.kind === 'update' ? c.details : c.kind));
+
+  it('is a change when it differs, whatever the order', () => {
+    expect(details(draftFromDevice(onDevice))).toEqual([]);
+    expect(details(withSchedule('12345 08:00 Night,12345 05:45 Day'))).toEqual([]);
+    expect(details(withSchedule('12345 06:00 Day,12345 08:00 Night'))).toEqual([['schedule']]);
+    expect(details(withSchedule(''))).toEqual([['schedule']]);
+  });
+
+  it('is only sent for a type that has one, also when empty', () => {
+    const [bathroom, living] = draftFromDevice(onDevice);
+    expect(toFilterDefinition(bathroom, types[2], (key) => key).schedule).toEqual(onDevice[0].schedule);
+    expect(toFilterDefinition(living, types[2], (key) => key).schedule).toEqual([]);
+    expect(toFilterDefinition(living, types[0], (key) => key).schedule).toBeUndefined();
+  });
+
+  it('is dropped when the controller does not support it', () => {
+    const draft = draftFromDevice(onDevice);
+    expect(pruneSchedules(draft, types)).toEqual(draft);
+    expect(pruneSchedules(draft, types.map((t) => ({ ...t, hasSchedule: undefined })))[0].schedule).toBeUndefined();
+  });
+
+  it('reports its problems', () => {
+    const [bathroom] = withSchedule('1 05:45 Day,1 05:45 Night');
+    expect(validateDraft({ draft: [bathroom], modules: MODULES, filterTypes: types }).get(bathroom.key)).toContain('Monday 05:45 is in the schedule twice');
   });
 });

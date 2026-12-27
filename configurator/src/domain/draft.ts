@@ -6,6 +6,7 @@ import {
   parsePinKey,
   pinKey,
   sameMapping,
+  sameSchedule,
   type FilterConfig,
   type FilterDefinition,
   type FilterTypeDef,
@@ -13,9 +14,11 @@ import {
   type ModuleInfo,
   type PinDef,
   type PinRef,
+  type ScheduleEntry,
   type SettingUnit,
   type Settings,
 } from '../api/model';
+import { validateSchedule } from './schedule';
 
 export interface DraftFilter {
   key: string;
@@ -25,6 +28,7 @@ export interface DraftFilter {
   settings: Settings;
   /** Keys of the filters in a group, as these also exist for filters that are not on the controller yet */
   members?: string[];
+  schedule?: ScheduleEntry[];
   deviceId?: string;
 }
 
@@ -40,6 +44,7 @@ export function draftFromDevice(filters: FilterConfig[]): DraftFilter[] {
     connections: [...filter.connections],
     settings: { ...filter.settings },
     ...(filter.members && { members: filter.members.flatMap((id) => keys.get(id) ?? []) }),
+    ...(filter.schedule && { schedule: filter.schedule }),
     deviceId: filter.id,
   }));
 }
@@ -158,6 +163,13 @@ export function pruneMembers(draft: DraftFilter[], types: FilterTypeDef[]): Draf
   });
 }
 
+/** Takes the schedule from filters whose type cannot follow one, as on older firmware */
+export const pruneSchedules = (draft: DraftFilter[], types: FilterTypeDef[]): DraftFilter[] =>
+  draft.map((filter) => {
+    const type = types.find((t) => t.type === filter.type);
+    return !filter.schedule || !type || type.hasSchedule ? filter : { ...filter, schedule: undefined };
+  });
+
 export const defaultSettings = (type: FilterTypeDef | undefined): Settings =>
   Object.fromEntries((type?.settings ?? []).map((s) => [s.name, s.default]));
 
@@ -233,6 +245,8 @@ export function validateDraft(context: GraphContext): Map<string, string[]> {
       if (type && !def) add(filter.key, `${filter.type} has no setting ${name}`);
       else if (def && !isValidSetting(def, value)) add(filter.key, `${name} must be between ${def.min} and ${def.max}, in steps of ${def.step}`);
     }
+
+    for (const problem of validateSchedule(filter.schedule ?? [])) add(filter.key, problem);
   }
 
   return problems;
@@ -262,6 +276,7 @@ export function describeUpdate(original: FilterConfig, filter: DraftFilter, draf
   compare(connectionSet(original.connections), connectionSet(filter.connections), 'wire');
   compare(new Set(original.members?.filter((id) => device.some((d) => d.id === id))), memberIds(filter, draft), 'member');
   if (!sameSettings(original.settings, filter.settings)) details.push('settings');
+  if (!sameSchedule(original.schedule ?? [], filter.schedule ?? [])) details.push('schedule');
   return details;
 }
 
@@ -300,6 +315,7 @@ export const toFilterDefinition = (filter: DraftFilter, type: FilterTypeDef | un
   connections: filter.connections,
   settings: filter.settings,
   ...(type?.memberTypes && { members: (filter.members ?? []).map(idOfMember) }),
+  ...(type?.hasSchedule && { schedule: filter.schedule ?? [] }),
 });
 
 // Only names that differ from the controller: "4" → "Fuse box" for a module, "4:I0" → "Living" for a pin; "" clears a name

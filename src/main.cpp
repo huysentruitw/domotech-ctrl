@@ -31,8 +31,8 @@
 LittleFsStorage storage;
 Wifi wifi;
 HomeAssistantBridge homeAssistantBridge;
-Manager manager(storage, homeAssistantBridge);
 SystemClock systemClock(POSIX_TIMEZONE);
+Manager manager(storage, homeAssistantBridge, systemClock);
 Sha256PasswordHasher passwordHasher;
 KeyVaultPasswordHashStore passwordHashStore;
 ApiPassword apiPassword(passwordHasher, passwordHashStore);
@@ -120,6 +120,7 @@ extern "C" void app_main()
 
     // The modules and filters must not wait for Wi-Fi: after a power cut the router may take minutes, or stay away
     homeAssistantBridge.Init(secrets.HaMqttUri, secrets.HaMqttUser, secrets.HaMqttPass, FIRMWARE_VERSION, manager);
+    systemClock.SetTimeZone();
     manager.Start();
 
     xTaskCreate(
@@ -138,7 +139,7 @@ extern "C" void app_main()
 
     ESP_LOGI("MAIN", "Wi-Fi connected");
 
-    systemClock.Init();
+    systemClock.StartSynchronization();
     homeAssistantBridge.Connect();
     HealthTask::Start(manager, systemClock, wifi, homeAssistantBridge);
 

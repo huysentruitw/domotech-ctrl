@@ -55,7 +55,7 @@ and in the configurator.
 | `POST /configuration/update-module?address=` | Naming a module and its pins and changing its settings, all or nothing; what is left out stays as it is |
 | `GET /files/Filter.ini` | The filters on the controller |
 | `POST /configuration/filter` | Creating a filter; answers with the id it got |
-| `POST /configuration/update-filter?id=` | Changing a filter's wires, settings or name, all or nothing; not its type |
+| `POST /configuration/update-filter?id=` | Changing a filter's wires, settings, members, schedule or name, all or nothing; not its type |
 | `POST /configuration/remove-filter?id=` | Removing a filter |
 | `POST /configuration/detect-modules` | Detect modules |
 | `POST /configuration/forget-module?address=` | Forget module (also removes the filters wired to it) |
@@ -110,6 +110,10 @@ could switch twice. Forgetting a code keeps the others on their pins.
 The members of a group are picked in the inspector after selecting the group; the canvas shows how many there are, not
 wires to them.
 
+A climate filter has a weekly schedule in the inspector: from a time on the chosen days, the room is at day or night. It can
+be copied from another climate filter. The schedule only counts while the filter is on auto. It is stored in `Filter.ini`
+(`Schedule=12345 05:45 Day,67 08:00 Day`, where day 1 is Monday). The inspector does not show a schedule when the firmware is too old for it.
+
 Module operations (detect, forget, learning and forgetting IR codes) act on the controller right away and reload the
 configuration.
 
@@ -121,7 +125,7 @@ them.
 ## Backups
 
 The device panel saves a backup: one JSON file with the names of the modules and their pins and the settings of the modules (per
-address, with the module type), the filters (name, type, connections, settings, members of a group; not their ids) and the node positions. It holds what the controller
+address, with the module type), the filters (name, type, connections, settings, members of a group, schedule; not their ids) and the node positions. It holds what the controller
 has, not the unapplied changes.
 
 Restoring a backup does not touch the controller: it replaces the draft, the names and the module settings with the backup's, as unapplied

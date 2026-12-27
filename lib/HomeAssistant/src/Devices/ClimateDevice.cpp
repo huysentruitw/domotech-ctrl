@@ -9,6 +9,18 @@
 
 namespace
 {
+    constexpr const char* GetModePayload(ClimateMode mode) noexcept
+    {
+        switch (mode)
+        {
+            case ClimateMode::Off: return "off";
+            case ClimateMode::Heat: return "heat";
+            case ClimateMode::Auto: return "auto";
+        }
+
+        return "None";
+    }
+
     std::string FormatNumber(float value) noexcept
     {
         char text[16];
@@ -31,7 +43,7 @@ std::string ClimateDevice::BuildDiscoveryPayload() const noexcept
 {
     return "{"
         + BuildCommonProperties()
-        + "\"modes\": [\"off\",\"heat\"],"
+        + "\"modes\": [\"off\",\"heat\",\"auto\"],"
         + BuildTopicProperty("mode_state_topic", "mode")
         + BuildTopicProperty("mode_command_topic", "mode/set")
         + "\"preset_modes\": [\"day\",\"night\"],"
@@ -62,7 +74,7 @@ std::vector<StateMessage> ClimateDevice::BuildStateMessages() const noexcept
     const char* preset = off ? "none" : filter->GetPreset() == ClimatePreset::Day ? "day" : "night";
 
     return {
-        { .Topic = BuildTopic("mode"), .Payload = off ? "off" : "heat" },
+        { .Topic = BuildTopic("mode"), .Payload = GetModePayload(filter->GetMode()) },
         { .Topic = BuildTopic("preset"), .Payload = preset },
         { .Topic = BuildTopic("temp"), .Payload = FormatTemperature(filter->GetTargetTemperature()) },
         { .Topic = BuildTopic("action"), .Payload = action },
@@ -95,6 +107,8 @@ void ClimateDevice::ProcessCommand(std::string_view subtopic, std::string_view c
             filter->SetMode(ClimateMode::Heat);
         else if (command == "off")
             filter->SetMode(ClimateMode::Off);
+        else if (command == "auto")
+            filter->SetMode(ClimateMode::Auto);
     }
     else if (subtopic == "preset/set")
     {

@@ -10,6 +10,7 @@ import { useFilterStatus, useModule, useProblems } from './hooks';
 import { filterTypeHint, filterTypeLabel, formatDuration, isInHomeAssistant, moduleLabel, modulePinLabel, moduleTypeLabel, settingHint, settingLabel, unitLabel, valueTypeClass } from './labels';
 import { ModuleNameField, PinNameField } from './ModuleNames';
 import { filterIcon, moduleIcon } from './nodes';
+import { ScheduleField } from './ScheduleField';
 
 function NameField({ filter }: { filter: DraftFilter }) {
   const renameFilter = useStore((s) => s.renameFilter);
@@ -191,6 +192,8 @@ function FilterInspector({ filter }: { filter: DraftFilter }) {
       <SettingsField owner={filter.key} defs={filterType?.settings ?? []} values={filter.settings} onChange={(name, value) => setFilterSetting(filter.key, name, value)} />
 
       {filterType?.memberTypes && <MembersField group={filter} type={filterType} />}
+
+      {filterType?.hasSchedule && <ScheduleField filter={filter} />}
 
       {groupNames.length > 0 && (
         <div className="field">

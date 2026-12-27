@@ -6,6 +6,7 @@
 
 #include "../../Mocks/MockBus.h"
 #include "../../Mocks/MockFilterStateStore.h"
+#include "../../Mocks/MockLocalClock.h"
 
 #include <algorithm>
 #include <memory>
@@ -14,11 +15,14 @@ namespace
 {
     struct Room
     {
-        std::shared_ptr<ClimateFilter> filter = std::make_shared<ClimateFilter>("room");
+        MockLocalClock clock;
+        MockFilterStateStore store;
+        std::shared_ptr<ClimateFilter> filter = std::make_shared<ClimateFilter>("room", &store, &clock);
         std::shared_ptr<Pin> sensor = PinFactory::CreateOutputPin<TemperatureValue>();
         std::shared_ptr<Pin> day = PinFactory::CreateOutputPin<DigitalValue>();
         std::shared_ptr<Pin> night = PinFactory::CreateOutputPin<DigitalValue>();
         std::shared_ptr<Pin> off = PinFactory::CreateOutputPin<DigitalValue>();
+        std::shared_ptr<Pin> automatic = PinFactory::CreateOutputPin<DigitalValue>();
         std::shared_ptr<Pin> valve = PinFactory::CreateInputPin<DigitalValue>();
 
         Room()
@@ -26,6 +30,7 @@ namespace
             Pin::Connect(filter->GetPin(PinDirection::Input, 1), day);
             Pin::Connect(filter->GetPin(PinDirection::Input, 2), night);
             Pin::Connect(filter->GetPin(PinDirection::Input, 3), off);
+            Pin::Connect(filter->GetPin(PinDirection::Input, 4), automatic);
             Pin::Connect(valve, filter->GetPin(PinDirection::Output, 0));
         }
 
@@ -362,6 +367,161 @@ void ClimateFilter_State_IsSavedOnANewModeOrPreset()
     TEST_ASSERT_EQUAL(3, store.Saves);
 }
 
+// Weekdays warm from 05:45 to 08:00
+static constexpr char BathroomSchedule[] = "12345 05:45 Day,12345 08:00 Night";
+
+void ClimateFilter_Auto_FollowsTheSchedule()
+{
+    // Arrange: Tuesday, before the alarm clock
+    Room room;
+    room.ConnectSensor(18.0f);
+    TEST_ASSERT_TRUE(room.filter->TrySetSchedule(BathroomSchedule));
+    room.clock.Set(1, 5, 44);
+
+    // Act & Assert
+    room.Press(room.automatic);
+    TEST_ASSERT_EQUAL(ClimateMode::Auto, room.filter->GetMode());
+    TEST_ASSERT_EQUAL(ClimatePreset::Night, room.filter->GetPreset());
+    TEST_ASSERT_FALSE(room.ValveOpen());
+
+    room.clock.Set(1, 5, 45);
+    room.WaitForSwitchInterval();
+    TEST_ASSERT_EQUAL(ClimatePreset::Day, room.filter->GetPreset());
+    TEST_ASSERT_TRUE(room.ValveOpen());
+
+    room.clock.Set(1, 8, 0);
+    room.WaitForSwitchInterval();
+    TEST_ASSERT_EQUAL(ClimateMode::Auto, room.filter->GetMode());
+    TEST_ASSERT_EQUAL_FLOAT(17.0f, room.filter->GetTargetTemperature());
+    TEST_ASSERT_FALSE(room.ValveOpen());
+}
+
+void ClimateFilter_NotInAuto_IgnoresTheSchedule()
+{
+    // Arrange
+    Room room;
+    room.filter->TrySetSchedule(BathroomSchedule);
+    room.clock.Set(1, 12, 0);
+
+    // Act
+    room.Wait(1);
+
+    // Assert
+    TEST_ASSERT_EQUAL(ClimateMode::Heat, room.filter->GetMode());
+    TEST_ASSERT_EQUAL(ClimatePreset::Day, room.filter->GetPreset());
+}
+
+void ClimateFilter_Auto_ButtonsLeaveItUntilItIsChosenAgain()
+{
+    // Arrange
+    Room room;
+    room.filter->TrySetSchedule(BathroomSchedule);
+    room.clock.Set(1, 12, 0);
+    room.Press(room.automatic);
+
+    // Act & Assert
+    room.Press(room.day);
+    room.clock.Set(2, 8, 0);
+    room.Wait(1);
+    TEST_ASSERT_EQUAL(ClimateMode::Heat, room.filter->GetMode());
+    TEST_ASSERT_EQUAL(ClimatePreset::Day, room.filter->GetPreset());
+
+    room.Press(room.automatic);
+    TEST_ASSERT_EQUAL(ClimatePreset::Night, room.filter->GetPreset());
+
+    room.Press(room.off);
+    room.clock.Set(3, 5, 45);
+    room.Wait(1);
+    TEST_ASSERT_EQUAL(ClimateMode::Off, room.filter->GetMode());
+}
+
+void ClimateFilter_Auto_TargetOverride_LastsUntilTheNextSwitchTime()
+{
+    // Arrange: the second switch time selects the preset that is already active
+    Room room;
+    room.filter->TrySetSchedule("1 06:00 Day,1 09:00 Day");
+    room.clock.Set(0, 7, 0);
+    room.Press(room.automatic);
+
+    // Act & Assert
+    room.filter->SetTargetTemperature(23.0f);
+    room.clock.Set(0, 8, 59);
+    room.Wait(1);
+    TEST_ASSERT_EQUAL_FLOAT(23.0f, room.filter->GetTargetTemperature());
+
+    room.clock.Set(0, 9, 0);
+    room.Wait(1);
+    TEST_ASSERT_EQUAL_FLOAT(21.0f, room.filter->GetTargetTemperature());
+}
+
+void ClimateFilter_Auto_TimeNotKnown_KeepsThePresetUntilItIs()
+{
+    // Arrange
+    Room room;
+    room.filter->TrySetSchedule(BathroomSchedule);
+    room.Press(room.automatic);
+    room.filter->SetTargetTemperature(23.0f);
+
+    // Act & Assert
+    room.Wait(1);
+    TEST_ASSERT_EQUAL(ClimatePreset::Day, room.filter->GetPreset());
+
+    room.clock.Set(1, 12, 0);
+    room.Wait(1);
+    TEST_ASSERT_EQUAL(ClimatePreset::Night, room.filter->GetPreset());
+    TEST_ASSERT_EQUAL_FLOAT(23.0f, room.filter->GetTargetTemperature());
+}
+
+void ClimateFilter_Auto_WithoutSchedule_KeepsThePreset()
+{
+    // Arrange
+    Room room;
+    room.clock.Set(1, 12, 0);
+    room.Press(room.night);
+
+    // Act
+    room.Press(room.automatic);
+    room.Wait(1);
+
+    // Assert
+    TEST_ASSERT_EQUAL(ClimateMode::Auto, room.filter->GetMode());
+    TEST_ASSERT_EQUAL(ClimatePreset::Night, room.filter->GetPreset());
+}
+
+void ClimateFilter_Auto_IsSavedAndRestored()
+{
+    // Arrange
+    Room room;
+    room.filter->TrySetSchedule(BathroomSchedule);
+    room.clock.Set(1, 6, 0);
+
+    // Act & Assert: saves when auto is chosen and at a switch time, not in between
+    room.Press(room.automatic);
+    room.Wait(100);
+    TEST_ASSERT_EQUAL(1, room.store.Saves);
+    TEST_ASSERT_EQUAL_STRING("[State]\nMode=Auto\nPreset=Day\n", room.store.States["room"].c_str());
+
+    room.clock.Set(1, 8, 0);
+    room.Wait(100);
+    TEST_ASSERT_EQUAL(2, room.store.Saves);
+
+    // Act & Assert: without the time, a restart keeps the last preset
+    ClimateFilter restarted("room", &room.store);
+    TEST_ASSERT_EQUAL(ClimateMode::Auto, restarted.GetMode());
+    TEST_ASSERT_EQUAL(ClimatePreset::Night, restarted.GetPreset());
+}
+
+void ClimateFilter_InvalidSchedule_KeepsTheOldOne()
+{
+    // Arrange
+    Room room;
+    room.filter->TrySetSchedule(BathroomSchedule);
+
+    // Act & Assert
+    TEST_ASSERT_FALSE(room.filter->TrySetSchedule("12345 05:45 Warm"));
+    TEST_ASSERT_EQUAL_STRING(BathroomSchedule, room.filter->FormatSchedule().c_str());
+}
+
 // Commands of a relay module, for the relay with this index
 static uint16_t RelayOn(int index) { return 0x01 | (index << 4); }
 static uint16_t RelayOff(int index) { return 0x02 | (index << 4); }
@@ -432,6 +592,14 @@ int main()
     RUN_TEST(ClimateFilter_State_IsLoadedWhenCreated);
     RUN_TEST(ClimateFilter_State_IgnoresWhatItDoesNotKnow);
     RUN_TEST(ClimateFilter_State_IsSavedOnANewModeOrPreset);
+    RUN_TEST(ClimateFilter_Auto_FollowsTheSchedule);
+    RUN_TEST(ClimateFilter_NotInAuto_IgnoresTheSchedule);
+    RUN_TEST(ClimateFilter_Auto_ButtonsLeaveItUntilItIsChosenAgain);
+    RUN_TEST(ClimateFilter_Auto_TargetOverride_LastsUntilTheNextSwitchTime);
+    RUN_TEST(ClimateFilter_Auto_TimeNotKnown_KeepsThePresetUntilItIs);
+    RUN_TEST(ClimateFilter_Auto_WithoutSchedule_KeepsThePreset);
+    RUN_TEST(ClimateFilter_Auto_IsSavedAndRestored);
+    RUN_TEST(ClimateFilter_InvalidSchedule_KeepsTheOldOne);
     RUN_TEST(ClimateFilter_Restart_WarmRoom_ClosesTheValveOnce);
     RUN_TEST(ClimateFilter_Restart_ColdRoom_OpensTheValveWithTheFirstTemperature);
 

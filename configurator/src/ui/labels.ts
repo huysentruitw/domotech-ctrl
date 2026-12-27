@@ -84,7 +84,7 @@ export function filterTypeHint(type: string): string {
     case 'Light': return 'An on/off light in Home Assistant, toggled by a button';
     case 'Dimmer': return 'A dimmable light in Home Assistant';
     case 'Shutter': return 'A cover in Home Assistant, with open, close and stop';
-    case 'Climate': return 'A room thermostat with day and night presets, driving a valve';
+    case 'Climate': return 'A room thermostat with day and night presets and a weekly schedule, driving a valve';
     case 'HeatingSource': return 'Runs the boiler and circulation pump while any valve is open';
     case 'DigitalPassthrough': return 'Copies an input straight to an output';
     case 'TemperatureSensor': return 'A temperature sensor in Home Assistant, with history graphs';

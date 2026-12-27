@@ -4,6 +4,7 @@
 #include <Filters/LightFilter.h>
 #include <Manager.h>
 
+#include "../../Mocks/MockLocalClock.h"
 #include "../../Mocks/MockStorage.h"
 
 #include <memory>
@@ -44,6 +45,7 @@ namespace
         "[Filter]\nId=0000000a\nName=Wouter\nType=Switch\nConnections=I0=A3:O0,O0=A5:I0,I1=A5:O0\n\n"
         "[Filter]\nId=0000000b\nName=Lamp bureau\nType=Light\nConnections=I0=A3:O1,O0=A5:I1,I1=A5:O1\n";
 
+    MockLocalClock localClock;
     std::unique_ptr<MockStorage> storage;
     std::unique_ptr<RecordingBridge> bridge;
     std::unique_ptr<Manager> manager;
@@ -63,11 +65,12 @@ namespace
 
 void setUp(void)
 {
+    localClock.MinuteOfWeek.reset();
     storage = std::make_unique<MockStorage>();
     storage->AddTestFile("Modules.ini", Modules);
     storage->AddTestFile("Filter.ini", Filters);
     bridge = std::make_unique<RecordingBridge>();
-    manager = std::make_unique<Manager>(*storage, *bridge);
+    manager = std::make_unique<Manager>(*storage, *bridge, localClock);
     manager->Start();
 }
 
@@ -397,7 +400,7 @@ void UpdateModule_ShowsInTheDescriptorAndSurvivesARestart()
     TEST_ASSERT_TRUE(DescribeAllModules(*manager).find("Address=5\nName=\nInput.0=Lamp bureau,DigitalValue\n") != std::string::npos);
     TEST_ASSERT_TRUE(ReadFile("Modules.ini").find("InitialData=0008\nInput.0=Lamp bureau\nOutput.0=Lamp bureau state\n") != std::string::npos);
 
-    Manager restarted(*storage, *bridge);
+    Manager restarted(*storage, *bridge, localClock);
     restarted.Start();
     TEST_ASSERT_TRUE(DescribeAllModules(restarted).find("Output.0=Lamp bureau state,DigitalValue\n") != std::string::npos);
 }
@@ -411,7 +414,7 @@ void UpdateModule_ModuleName_ShowsInTheDescriptorAndSurvivesARestart()
     TEST_ASSERT_EQUAL(UpdateModuleStatus::NoError, status);
     TEST_ASSERT_TRUE(Contains(DescribeAllModules(*manager), "Id=A5\nType=Teleruptor\nAddress=5\nName=Fuse box\nInput.0="));
 
-    Manager restarted(*storage, *bridge);
+    Manager restarted(*storage, *bridge, localClock);
     restarted.Start();
     TEST_ASSERT_TRUE(Contains(DescribeAllModules(restarted), "Address=5\nName=Fuse box\n"));
 }
@@ -420,7 +423,7 @@ void UpdateModule_Settings_ShowInTheDescriptorAndSurviveARestart()
 {
     // Arrange
     storage->WriteFile("Modules.ini", "[Module]\nType=PushButtonWithTemperature\nAddress=7\nInitialData=0000\n");
-    Manager updated(*storage, *bridge);
+    Manager updated(*storage, *bridge, localClock);
     updated.Start();
     TEST_ASSERT_TRUE(Contains(DescribeAllModules(updated), "Setting.TemperatureOffset=Celsius,0,-5,5,0.5\nSettings=TemperatureOffset:0\n"));
 
@@ -431,7 +434,7 @@ void UpdateModule_Settings_ShowInTheDescriptorAndSurviveARestart()
     TEST_ASSERT_EQUAL(UpdateModuleStatus::NoError, status);
     TEST_ASSERT_TRUE(Contains(DescribeAllModules(updated), "Settings=TemperatureOffset:-1.5\n"));
 
-    Manager restarted(*storage, *bridge);
+    Manager restarted(*storage, *bridge, localClock);
     restarted.Start();
     TEST_ASSERT_TRUE(Contains(DescribeAllModules(restarted), "Settings=TemperatureOffset:-1.5\n"));
 }
@@ -512,7 +515,7 @@ void Start_InvalidSettingsInTheFile_FallsBackToTheDefaults()
     storage->WriteFile("Filter.ini", "[Filter]\nId=0000000c\nName=Heating\nType=HeatingSource\nConnections=I0=A5:O2,O0=A5:I2\nSettings=StartDelay:soon\n");
 
     // Act
-    Manager restarted(*storage, *bridge);
+    Manager restarted(*storage, *bridge, localClock);
     restarted.Start();
 
     // Assert
@@ -539,7 +542,7 @@ void Start_RestoresTheClimateState()
     manager.reset();
 
     // Act
-    Manager restarted(*storage, *bridge);
+    Manager restarted(*storage, *bridge, localClock);
     restarted.Start();
 
     // Assert
@@ -561,7 +564,7 @@ void SettingThatNoLongerExists_IsDroppedWithTheNextUpdate()
     storage->WriteFile("Filter.ini", withoutSettings + "Settings=OnDuration:5\n");
 
     // Act & Assert: it still loads
-    Manager restarted(*storage, *bridge);
+    Manager restarted(*storage, *bridge, localClock);
     restarted.Start();
     TEST_ASSERT_NOT_NULL(RegisteredFilter(SwitchId).get());
 
@@ -593,7 +596,7 @@ void RunningTimer_SurvivesAnUpdateAndARestart()
 
     // Act & Assert: so does the filter after a restart, until the time is over
     manager.reset();
-    Manager restarted(*storage, *bridge);
+    Manager restarted(*storage, *bridge, localClock);
     restarted.Start();
     restarted.Every100Ms();
     TEST_ASSERT_TRUE(isOn(hall.Id));
@@ -615,7 +618,7 @@ void Start_ClimateFilterBeforeOthers_RestoresItsState()
         std::string("[Filter]\nId=0000000c\nName=Room\nType=Climate\nConnections=") + RoomConnections + "\n\n" + Filters);
 
     // Act
-    Manager restarted(*storage, *bridge);
+    Manager restarted(*storage, *bridge, localClock);
     restarted.Start();
 
     // Assert
@@ -635,6 +638,71 @@ void UpdateFilter_KeepsTheClimateState()
     // Assert
     TEST_ASSERT_EQUAL(UpdateFilterStatus::NoError, result.Status);
     TEST_ASSERT_EQUAL(ClimatePreset::Night, RegisteredClimate(room.Id)->GetPreset());
+}
+
+constexpr char RoomSchedule[] = "12345 05:45 Day,12345 08:00 Night";
+
+void CreateFilter_ClimateWithSchedule_FollowsItAfterARestart()
+{
+    // Arrange
+    const auto room = manager->CreateFilter("Room", "Climate", RoomConnections, {}, {}, RoomSchedule);
+    TEST_ASSERT_EQUAL(CreateFilterStatus::NoError, room.Status);
+    TEST_ASSERT_TRUE(Contains(ReadFile("Filter.ini"), std::string("Schedule=") + RoomSchedule + "\n"));
+    RegisteredClimate(room.Id)->SetMode(ClimateMode::Auto);
+    manager.reset();
+
+    // Act
+    Manager restarted(*storage, *bridge, localClock);
+    restarted.Start();
+    localClock.Set(0, 12, 0);
+    restarted.Every100Ms();
+
+    // Assert
+    TEST_ASSERT_EQUAL(ClimateMode::Auto, RegisteredClimate(room.Id)->GetMode());
+    TEST_ASSERT_EQUAL(ClimatePreset::Night, RegisteredClimate(room.Id)->GetPreset());
+}
+
+void CreateFilter_InvalidSchedule_Fails()
+{
+    TEST_ASSERT_EQUAL(CreateFilterStatus::InvalidSchedule, manager->CreateFilter("Room", "Climate", RoomConnections, {}, {}, "1 25:00 Day").Status);
+    TEST_ASSERT_EQUAL(CreateFilterStatus::ScheduleNotSupported, manager->CreateFilter("Hall", "Light", "O0=A5:I2", {}, {}, RoomSchedule).Status);
+    TEST_ASSERT_EQUAL_STRING(Filters, ReadFile("Filter.ini").c_str());
+}
+
+void UpdateFilter_Schedule_IsKeptReplacedOrCleared()
+{
+    // Arrange
+    const auto room = manager->CreateFilter("Room", "Climate", RoomConnections, {}, {}, RoomSchedule);
+    const auto update = [&](std::optional<std::string_view> schedule)
+    {
+        return manager->UpdateFilter(room.Id, "", "", RoomConnections, std::nullopt, std::nullopt, schedule).Status;
+    };
+
+    // Act & Assert
+    TEST_ASSERT_EQUAL(UpdateFilterStatus::NoError, update(std::nullopt));
+    TEST_ASSERT_EQUAL_STRING(RoomSchedule, RegisteredClimate(room.Id)->FormatSchedule().c_str());
+    TEST_ASSERT_TRUE(Contains(ReadFile("Filter.ini"), std::string("Schedule=") + RoomSchedule + "\n"));
+
+    TEST_ASSERT_EQUAL(UpdateFilterStatus::InvalidReplacement, update("1 25:00 Day"));
+    TEST_ASSERT_EQUAL_STRING(RoomSchedule, RegisteredClimate(room.Id)->FormatSchedule().c_str());
+
+    TEST_ASSERT_EQUAL(UpdateFilterStatus::NoError, update("67 08:00 Day"));
+    TEST_ASSERT_TRUE(Contains(ReadFile("Filter.ini"), "Schedule=67 08:00 Day\n"));
+
+    TEST_ASSERT_EQUAL(UpdateFilterStatus::NoError, update(""));
+    TEST_ASSERT_FALSE(Contains(ReadFile("Filter.ini"), "Schedule="));
+}
+
+void RemoveFilter_AnotherFilter_KeepsTheScheduleInTheFile()
+{
+    // Arrange
+    manager->CreateFilter("Room", "Climate", RoomConnections, {}, {}, RoomSchedule);
+
+    // Act
+    manager->RemoveFilter(LampId);
+
+    // Assert
+    TEST_ASSERT_TRUE(Contains(ReadFile("Filter.ini"), std::string("Schedule=") + RoomSchedule + "\n"));
 }
 
 void RemoveFilter_RemovesTheClimateState()
@@ -673,7 +741,7 @@ void CreateFilter_SeveralButtonsOnOneInput_EachButtonToggles()
 
     // Act: load the stored filter again
     RecordingBridge otherBridge;
-    Manager restarted(*storage, otherBridge);
+    Manager restarted(*storage, otherBridge, localClock);
     restarted.Start();
 
     // Assert
@@ -733,7 +801,7 @@ void Start_DimmerThatWasOn_IsOnAgain()
     storage->WriteFile("State_0000000d.ini", "[State]\nLevel=60\nOnTimer=Stopped\nCurrent=60\n");
 
     // Act
-    Manager restarted(*storage, *bridge);
+    Manager restarted(*storage, *bridge, localClock);
     restarted.Start();
 
     // Assert
@@ -846,7 +914,7 @@ void Start_GroupBeforeItsMembers_LinksThem()
         "[Filter]\nId=0000000c\nName=Hall\nType=Light\nConnections=O0=A5:I2\n");
 
     // Act
-    manager = std::make_unique<Manager>(*storage, *bridge);
+    manager = std::make_unique<Manager>(*storage, *bridge, localClock);
     manager->Start();
 
     // Assert
@@ -862,7 +930,7 @@ void Start_GroupWithUnknownMember_LinksTheOthers()
         "[Filter]\nId=0000000e\nName=Downstairs\nType=Group\nConnections=I0=A3:O7,O0=A5:I7\nMembers=ffffffff,0000000c\n");
 
     // Act
-    manager = std::make_unique<Manager>(*storage, *bridge);
+    manager = std::make_unique<Manager>(*storage, *bridge, localClock);
     manager->Start();
 
     // Assert
@@ -1000,7 +1068,7 @@ void ForgetModule_RemovesItsFiltersFromTheGroups()
     // Arrange
     manager.reset();
     storage->WriteFile("Modules.ini", std::string(Modules) + "\n[Module]\nType=Teleruptor\nAddress=6\nInitialData=0008\n");
-    manager = std::make_unique<Manager>(*storage, *bridge);
+    manager = std::make_unique<Manager>(*storage, *bridge, localClock);
     manager->Start();
     const auto hall = CreateLight("Hall", "O0=A6:I0");
     const auto stairs = CreateLight("Stairs", "O0=A5:I3");
@@ -1024,7 +1092,7 @@ namespace
         manager.reset();
         storage->WriteFile("Modules.ini", std::string(Modules) + "\n[Module]\nType=PushButtonWithIr\nAddress=9\nInitialData=0000\n" + std::string(irCodes));
         storage->WriteFile("Filter.ini", "[Filter]\nId=0000000a\nName=Lamp\nType=Switch\nConnections=I0=A9:O7,O0=A5:I0\n");
-        manager = std::make_unique<Manager>(*storage, *bridge);
+        manager = std::make_unique<Manager>(*storage, *bridge, localClock);
         manager->Start();
     }
 }
@@ -1107,6 +1175,10 @@ int main(int argc, char** argv)
     RUN_TEST(RunningTimer_SurvivesAnUpdateAndARestart);
     RUN_TEST(Start_ClimateFilterBeforeOthers_RestoresItsState);
     RUN_TEST(UpdateFilter_KeepsTheClimateState);
+    RUN_TEST(CreateFilter_ClimateWithSchedule_FollowsItAfterARestart);
+    RUN_TEST(CreateFilter_InvalidSchedule_Fails);
+    RUN_TEST(UpdateFilter_Schedule_IsKeptReplacedOrCleared);
+    RUN_TEST(RemoveFilter_AnotherFilter_KeepsTheScheduleInTheFile);
     RUN_TEST(RemoveFilter_RemovesTheClimateState);
     RUN_TEST(ForgetModule_RemovesTheClimateState);
 

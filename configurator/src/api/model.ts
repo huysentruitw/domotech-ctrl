@@ -33,6 +33,8 @@ export interface FilterTypeDef {
   settings: SettingDef[];
   /** The types of filters it can have as members; undefined when it cannot have any */
   memberTypes?: string[];
+  /** Undefined when it cannot follow a schedule */
+  hasSchedule?: true;
 }
 
 export interface ModuleInfo {
@@ -57,6 +59,15 @@ export interface Mapping {
   remote: PinRef;
 }
 
+/** From this time on these days, the room is at this preset */
+export interface ScheduleEntry {
+  /** 1 is Monday, 7 is Sunday */
+  days: number[];
+  /** "05:45" */
+  time: string;
+  preset: 'Day' | 'Night';
+}
+
 export interface FilterDefinition {
   name: string;
   type: string;
@@ -64,6 +75,8 @@ export interface FilterDefinition {
   settings: Settings;
   /** Ids of the filters in a group; undefined for filters without members */
   members?: string[];
+  /** Undefined for filters without a schedule */
+  schedule?: ScheduleEntry[];
 }
 
 export interface FilterConfig extends FilterDefinition {
@@ -145,6 +158,27 @@ export function parseConnections(text: string): Mapping[] | null {
   return mappings;
 }
 
+const formatScheduleEntry = ({ days, time, preset }: ScheduleEntry): string => `${[...days].sort().join('')} ${time} ${preset}`;
+
+/** "12345 05:45 Day,67 08:00 Day", the format of ClimateSchedule in the firmware */
+export const formatSchedule = (schedule: ScheduleEntry[]): string => schedule.map(formatScheduleEntry).join(',');
+
+export function parseSchedule(text: string): ScheduleEntry[] | null {
+  if (text.trim() === '') return [];
+
+  const schedule: ScheduleEntry[] = [];
+  for (const part of text.split(',')) {
+    const match = /^([1-7]{1,7}) ((?:[01]\d|2[0-3]):[0-5]\d) (Day|Night)$/.exec(part);
+    if (!match || new Set(match[1]).size !== match[1].length) return null;
+    schedule.push({ days: [...match[1]].map(Number), time: match[2], preset: match[3] as ScheduleEntry['preset'] });
+  }
+  return schedule;
+}
+
+/** The order of the entries has no meaning */
+export const sameSchedule = (a: ScheduleEntry[], b: ScheduleEntry[]): boolean =>
+  a.map(formatScheduleEntry).sort().join() === b.map(formatScheduleEntry).sort().join();
+
 function parsePins(section: IniSection): { inputs: PinDef[]; outputs: PinDef[] } {
   const inputs: PinDef[] = [];
   const outputs: PinDef[] = [];
@@ -188,7 +222,13 @@ export function parseKnownFilters(text: string): FilterTypeDef[] {
       if (!type) return [];
 
       const memberTypes = getValue(section, 'Members');
-      return [{ type, ...parsePins(section), settings: parseSettingDefs(section), ...(memberTypes !== undefined && { memberTypes: parseList(memberTypes) }) }];
+      return [{
+        type,
+        ...parsePins(section),
+        settings: parseSettingDefs(section),
+        ...(memberTypes !== undefined && { memberTypes: parseList(memberTypes) }),
+        ...(getValue(section, 'Schedule') !== undefined && { hasSchedule: true as const }),
+      }];
     });
 }
 
@@ -264,7 +304,16 @@ export function parseFiltersFile(text: string): FilterConfig[] {
       if (!id || !type || !connections || connections.length === 0) return [];
 
       const members = getValue(section, 'Members');
-      return [{ id, name, type, connections, settings: parseSettings(getValue(section, 'Settings') ?? ''), ...(members !== undefined && { members: parseList(members) }) }];
+      const schedule = parseSchedule(getValue(section, 'Schedule') ?? '') ?? []; // The firmware ignores an invalid one too
+      return [{
+        id,
+        name,
+        type,
+        connections,
+        settings: parseSettings(getValue(section, 'Settings') ?? ''),
+        ...(members !== undefined && { members: parseList(members) }),
+        ...(schedule.length > 0 && { schedule }),
+      }];
     });
 }
 
@@ -276,6 +325,7 @@ export function filterToIni(filter: FilterDefinition): IniSection {
   ];
   if (Object.keys(filter.settings).length > 0) entries.push(['Settings', formatSettings(filter.settings)]);
   if (filter.members) entries.push(['Members', filter.members.join(',')]); // Also when empty: without it, a group keeps its members
+  if (filter.schedule) entries.push(['Schedule', formatSchedule(filter.schedule)]); // The same goes for a schedule
   return { name: 'Filter', entries };
 }
 

@@ -18,6 +18,8 @@ enum class CreateFilterStatus
     InvalidSettings = 5,
     MembersNotSupported = 6,
     InvalidMember = 7,
+    ScheduleNotSupported = 8,
+    InvalidSchedule = 9,
 
     PinDirectionsMismatch = 10,
     UnknownRemoteModule = 11,
@@ -45,6 +47,8 @@ constexpr std::string_view DescribeCreateFilterStatus(CreateFilterStatus status)
         case CreateFilterStatus::InvalidSettings: return "Invalid settings";
         case CreateFilterStatus::MembersNotSupported: return "This type of filter cannot have members";
         case CreateFilterStatus::InvalidMember: return "A member does not exist or cannot be in a group";
+        case CreateFilterStatus::ScheduleNotSupported: return "This type of filter cannot have a schedule";
+        case CreateFilterStatus::InvalidSchedule: return "Invalid schedule";
         case CreateFilterStatus::PinDirectionsMismatch: return "Pin directions mismatch";
         case CreateFilterStatus::UnknownRemoteModule: return "Unknown remote module";
         case CreateFilterStatus::LocalPinIndexOutOfRange: return "Local pin index out of range";

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace
 {
@@ -17,11 +18,24 @@ namespace
     constexpr size_t NightTemperatureSetting = 1;
 
     constexpr float Epsilon = 0.01f;
+
+    constexpr std::string_view GetModeName(ClimateMode mode) noexcept
+    {
+        switch (mode)
+        {
+            case ClimateMode::Off: return "Off";
+            case ClimateMode::Heat: return "Heat";
+            case ClimateMode::Auto: return "Auto";
+        }
+
+        return "Unknown";
+    }
 }
 
-ClimateFilter::ClimateFilter(std::string_view id, IFilterStateStore* stateStore) noexcept
+ClimateFilter::ClimateFilter(std::string_view id, IFilterStateStore* stateStore, const ILocalClock* clock) noexcept
     : Filter(FilterType::Climate, id)
     , m_stateStore(stateStore)
+    , m_clock(clock)
     , m_stateChangedPin(PinFactory::CreateOutputPin<DigitalValue>("StateChanged"))
 {
     m_inputPins = {
@@ -29,6 +43,7 @@ ClimateFilter::ClimateFilter(std::string_view id, IFilterStateStore* stateStore)
         PinFactory::CreateInputPin<DigitalValue>("Day", this),
         PinFactory::CreateInputPin<DigitalValue>("Night", this),
         PinFactory::CreateInputPin<DigitalValue>("Off", this),
+        PinFactory::CreateInputPin<DigitalValue>("Auto", this),
     };
 
     m_outputPins = {
@@ -43,6 +58,12 @@ void ClimateFilter::Every100Ms() noexcept
 {
     if (m_timeSinceSwitchIn100Ms < MinimumSwitchIntervalIn100Ms)
         m_timeSinceSwitchIn100Ms++;
+
+    if (FollowSchedule())
+    {
+        SaveState();
+        NotifyStateChanged();
+    }
 
     Regulate();
 }
@@ -84,8 +105,12 @@ void ClimateFilter::SetMode(ClimateMode mode) noexcept
 
     m_mode = mode;
     m_overrideTemperature.reset();
+    m_lastSwitchMinute.reset();
 
-    if (changed)
+    // Before regulating, or the valve could first switch for the preset that is about to change
+    const bool followed = FollowSchedule();
+
+    if (changed || followed)
         SaveState();
 
     OnCommand();
@@ -112,6 +137,21 @@ void ClimateFilter::SetTargetTemperature(float temperature) noexcept
 
     m_overrideTemperature = std::round(std::clamp(temperature, MinTemperature, MaxTemperature) * 2.0f) / 2.0f;
     OnCommand();
+}
+
+bool ClimateFilter::TrySetSchedule(std::string_view schedule) noexcept
+{
+    auto parsed = ClimateSchedule::TryParse(schedule);
+    if (!parsed)
+        return false;
+
+    m_schedule = std::move(*parsed);
+    return true;
+}
+
+std::string ClimateFilter::FormatSchedule() const noexcept
+{
+    return m_schedule.Format();
 }
 
 std::weak_ptr<Pin> ClimateFilter::GetStateChangedPin() const noexcept
@@ -142,6 +182,31 @@ void ClimateFilter::OnPinStateChanged(const Pin& pin) noexcept
         SetPreset(ClimatePreset::Night);
     else if (pin == OffInputPin())
         SetMode(ClimateMode::Off);
+    else if (pin == AutoInputPin())
+        SetMode(ClimateMode::Auto);
+}
+
+// Returns whether the preset or the target temperature changed. Without a schedule or the time, both stay as they are.
+bool ClimateFilter::FollowSchedule() noexcept
+{
+    if (m_mode != ClimateMode::Auto || !m_clock)
+        return false;
+
+    const auto now = m_clock->TryGetMinuteOfWeek();
+    const auto last = now ? m_schedule.TryGetLastSwitchTime(*now) : std::nullopt;
+    if (!last || m_lastSwitchMinute == last->MinuteOfWeek)
+        return false;
+
+    // An override lasts until the next switch time, and learning the time is not one
+    const bool endsOverride = m_lastSwitchMinute && m_overrideTemperature;
+    const bool changed = endsOverride || m_preset != last->Preset;
+
+    if (endsOverride)
+        m_overrideTemperature.reset();
+
+    m_lastSwitchMinute = last->MinuteOfWeek;
+    m_preset = last->Preset;
+    return changed;
 }
 
 void ClimateFilter::Regulate() noexcept
@@ -194,6 +259,8 @@ void ClimateFilter::LoadState() noexcept
                 m_mode = ClimateMode::Off;
             else if (key == "Mode" && value == "Heat")
                 m_mode = ClimateMode::Heat;
+            else if (key == "Mode" && value == "Auto")
+                m_mode = ClimateMode::Auto;
             else if (key == "Preset" && value == "Day")
                 m_preset = ClimatePreset::Day;
             else if (key == "Preset" && value == "Night")
@@ -209,7 +276,7 @@ void ClimateFilter::SaveState() const noexcept
     m_stateStore->SaveState(GetId(),
         [&](IniWriter& iniWriter)
         {
-            iniWriter.WriteKeyValue("Mode", m_mode == ClimateMode::Off ? "Off" : "Heat");
+            iniWriter.WriteKeyValue("Mode", GetModeName(m_mode));
             iniWriter.WriteKeyValue("Preset", m_preset == ClimatePreset::Night ? "Night" : "Day");
         });
 }

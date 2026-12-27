@@ -7,7 +7,7 @@ import { parseIrSignal } from '../domain/irSignal';
 import { orderModulePins } from '../domain/layout';
 import { useStore } from '../state/store';
 import { useFilterStatus, useModule, useProblems } from './hooks';
-import { filterTypeHint, filterTypeLabel, formatDuration, isInHomeAssistant, moduleLabel, modulePinLabel, settingHint, settingLabel, unitLabel, valueTypeClass } from './labels';
+import { filterTypeHint, filterTypeLabel, formatDuration, isInHomeAssistant, moduleLabel, modulePinLabel, moduleTypeLabel, settingHint, settingLabel, unitLabel, valueTypeClass } from './labels';
 import { ModuleNameField, PinNameField } from './ModuleNames';
 import { filterIcon, moduleIcon } from './nodes';
 
@@ -296,7 +296,7 @@ function ModuleInspector({ address }: { address: number }) {
         <span className="node-icon"><Icon size={16} /></span>
         <div>
           <div className="inspector-title">{moduleLabel(module)}</div>
-          <div className="inspector-subtitle">{module.type} at bus address {module.address}</div>
+          <div className="inspector-subtitle">{moduleTypeLabel(module.type)} at bus address {module.address}</div>
         </div>
       </div>
 

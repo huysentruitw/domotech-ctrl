@@ -1016,39 +1016,77 @@ void ForgetModule_RemovesItsFiltersFromTheGroups()
     AssertGroupWorks(group, stairs);
 }
 
-void Start_FilterOnARemoteKey_IsConnected()
+namespace
 {
-    manager.reset();
-    storage->WriteFile("Modules.ini", std::string(Modules) + "\n[Module]\nType=PushButtonWithIr\nAddress=9\nInitialData=0000\nRemoteKey.6=\nRemoteKey.7=F8111\nOutput.7=Volume up\n");
-    storage->WriteFile("Filter.ini", "[Filter]\nId=0000000a\nName=Lamp\nType=Switch\nConnections=I0=A9:O7,O0=A5:I0\n");
-    manager = std::make_unique<Manager>(*storage, *bridge);
-    manager->Start();
+    constexpr char TwoIrModules[] = "\n[Module]\nType=PushButtonWithIr\nAddress=9\nInitialData=0000\n\n[Module]\nType=PushButtonWithIr\nAddress=10\nInitialData=0000\n";
 
-    std::string descriptors;
-    manager->DescribeModules([&](std::string_view chunk) { descriptors.append(chunk); return true; });
-    TEST_ASSERT_TRUE(Contains(descriptors, "Output.7=Volume up,DigitalValue\nRemoteKeys=7\n"));
-    TEST_ASSERT_EQUAL(RemoteKeyStatus::StillConnected, manager->ForgetRemoteKey(9, 7));
+    // Code 2 of the module at address 10 switches a lamp
+    void StartWithIrCodes(std::string_view irCodes)
+    {
+        manager.reset();
+        storage->WriteFile("Modules.ini", std::string(Modules) + TwoIrModules);
+        storage->WriteFile("Filter.ini", "[Filter]\nId=0000000a\nName=Lamp\nType=Switch\nConnections=I0=A10:O7,O0=A5:I0\n");
+        storage->WriteFile("IrCodes.ini", irCodes);
+        manager = std::make_unique<Manager>(*storage, *bridge);
+        manager->Start();
+    }
+}
+
+void ForgetIrCode_WiredToAnyModule_IsRefused()
+{
+    constexpr char IrCodes[] = "[IrCode]\nNumber=1\nCode=F8111\n\n[IrCode]\nNumber=2\nName=Mute\nCode=F8333\n";
+    StartWithIrCodes(IrCodes);
+
+    TEST_ASSERT_EQUAL(IrCodeStatus::StillConnected, manager->ForgetIrCode(2));
+    TEST_ASSERT_EQUAL(IrCodeStatus::UnknownCode, manager->ForgetIrCode(3));
 
     manager->RemoveFilter("0000000a");
     storage->FailWrites = true;
-    TEST_ASSERT_EQUAL(RemoteKeyStatus::FailedToStoreModules, manager->ForgetRemoteKey(9, 7));
-    TEST_ASSERT_TRUE(Contains(ReadFile("Modules.ini"), "RemoteKey.7=F8111\n"));
+    TEST_ASSERT_EQUAL(IrCodeStatus::FailedToStoreCodes, manager->ForgetIrCode(2));
+    TEST_ASSERT_EQUAL_STRING(IrCodes, ReadFile("IrCodes.ini").c_str());
 
     storage->FailWrites = false;
-    TEST_ASSERT_EQUAL(RemoteKeyStatus::NoError, manager->ForgetRemoteKey(9, 7));
-    TEST_ASSERT_FALSE(Contains(ReadFile("Modules.ini"), "RemoteKey"));
+    TEST_ASSERT_EQUAL(IrCodeStatus::NoError, manager->ForgetIrCode(2));
+    TEST_ASSERT_EQUAL_STRING("[IrCode]\nNumber=1\nCode=F8111\n", ReadFile("IrCodes.ini").c_str());
 }
 
-void LearnRemoteKey_WaitsForAKey()
+void Start_IrCodesAreLost_KeepsTheFilters()
 {
-    manager.reset();
-    storage->WriteFile("Modules.ini", "[Module]\nType=PushButtonWithIr\nAddress=9\nInitialData=0000\n");
-    manager = std::make_unique<Manager>(*storage, *bridge);
-    manager->Start();
+    StartWithIrCodes("");
 
-    TEST_ASSERT_EQUAL(RemoteKeyStatus::WaitingForKey, manager->LearnRemoteKey(9).Status);
-    TEST_ASSERT_EQUAL(RemoteKeyStatus::UnknownModule, manager->LearnRemoteKey(10).Status);
-    TEST_ASSERT_EQUAL(RemoteKeyStatus::UnknownModule, manager->ForgetRemoteKey(10, 6));
+    TEST_ASSERT_EQUAL_STRING("0000000a", bridge->Registered.back().c_str());
+}
+
+void RenameIrCode_StoresTheName()
+{
+    StartWithIrCodes("[IrCode]\nNumber=1\nCode=F8111\n");
+
+    TEST_ASSERT_EQUAL(IrCodeStatus::NoError, manager->RenameIrCode(1, "Mute"));
+    TEST_ASSERT_EQUAL(IrCodeStatus::InvalidName, manager->RenameIrCode(1, "a,b"));
+    TEST_ASSERT_EQUAL(IrCodeStatus::UnknownCode, manager->RenameIrCode(2, "Mute"));
+    TEST_ASSERT_EQUAL_STRING("[IrCode]\nNumber=1\nName=Mute\nCode=F8111\n", ReadFile("IrCodes.ini").c_str());
+
+    storage->FailWrites = true;
+    TEST_ASSERT_EQUAL(IrCodeStatus::FailedToStoreCodes, manager->RenameIrCode(1, "Other"));
+}
+
+void LearnIrCode_WaitsForACode()
+{
+    StartWithIrCodes("");
+
+    TEST_ASSERT_EQUAL(IrCodeStatus::WaitingForCode, manager->LearnIrCode(9).Status);
+    TEST_ASSERT_EQUAL(IrCodeStatus::NoIrReceiver, manager->LearnIrCode(5).Status);
+    TEST_ASSERT_EQUAL(IrCodeStatus::UnknownModule, manager->LearnIrCode(99).Status);
+}
+
+void ForgetEverything_AlsoForgetsTheIrCodes()
+{
+    StartWithIrCodes("[IrCode]\nNumber=1\nCode=F8111\n");
+
+    manager->ForgetEverything();
+
+    TEST_ASSERT_EQUAL(IrCodeStatus::UnknownCode, manager->RenameIrCode(1, "Mute"));
+    TEST_ASSERT_EQUAL_STRING("", ReadFile("IrCodes.ini").c_str());
 }
 
 int main(int argc, char** argv)
@@ -1121,8 +1159,11 @@ int main(int argc, char** argv)
     RUN_TEST(UpdateFilter_SeveralButtons_Fails_KeepsEveryButtonConnected);
     RUN_TEST(UpdateFilter_OneButtonLess_FreesOnlyThatButton);
 
-    RUN_TEST(Start_FilterOnARemoteKey_IsConnected);
-    RUN_TEST(LearnRemoteKey_WaitsForAKey);
+    RUN_TEST(ForgetIrCode_WiredToAnyModule_IsRefused);
+    RUN_TEST(Start_IrCodesAreLost_KeepsTheFilters);
+    RUN_TEST(RenameIrCode_StoresTheName);
+    RUN_TEST(LearnIrCode_WaitsForACode);
+    RUN_TEST(ForgetEverything_AlsoForgetsTheIrCodes);
 
     return UNITY_END();
 }

@@ -7,6 +7,7 @@
 #include <Modules/PushButtonModule.h>
 #include <Modules/TeleruptorModule.h>
 #include "../../Mocks/MockBus.h"
+#include "../../Mocks/MockIrCodeMatcher.h"
 
 void setUp(void)
 {
@@ -22,7 +23,8 @@ void ModuleScanner_DetectModules_NoModulesFound()
 {
     // Arrange
     MockBus bus;
-    ModuleScanner scanner(bus);
+    const MockIrCodeMatcher irCodes;
+    ModuleScanner scanner(bus, irCodes);
     
     // Act
     auto modules = scanner.DetectModules();
@@ -40,7 +42,8 @@ void ModuleScanner_DetectModules_OneModuleFound()
 {
     // Arrange
     MockBus bus;
-    ModuleScanner scanner(bus);
+    const MockIrCodeMatcher irCodes;
+    ModuleScanner scanner(bus, irCodes);
     
     // Setup mock response for one module at address 42
     ScanResponse response =
@@ -82,7 +85,8 @@ void ModuleScanner_DetectModules_MultipleModulesFound()
 {
     // Arrange
     MockBus bus;
-    ModuleScanner scanner(bus);
+    const MockIrCodeMatcher irCodes;
+    ModuleScanner scanner(bus, irCodes);
     
     // Setup mock responses for modules
     ScanResponse pushButtonResponse =
@@ -142,7 +146,8 @@ void ModuleScanner_DetectModules_UnknownModuleTypeSkipped()
 {
     // Arrange
     MockBus bus;
-    ModuleScanner scanner(bus);
+    const MockIrCodeMatcher irCodes;
+    ModuleScanner scanner(bus, irCodes);
     
     // Setup mock response for an unknown module type
     ScanResponse unknownResponse =
@@ -185,7 +190,8 @@ void ModuleScanner_DetectModules_SkipsKnownAddresses()
 {
     // Arrange
     MockBus bus;
-    ModuleScanner scanner(bus);
+    const MockIrCodeMatcher irCodes;
+    ModuleScanner scanner(bus, irCodes);
     bus.QueueResponse(
     {
         .Success = true,

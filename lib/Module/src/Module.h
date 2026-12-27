@@ -38,11 +38,6 @@ public:
 
     void WriteDescriptor(IniWriter& iniWriter) const noexcept;
 
-    // For modules with something of their own to keep in the modules file, next to what every module has there.
-    // TryLoadStoredData returns whether the key is one of them, and is called before the pins get their names.
-    virtual void WriteStoredData(IniWriter& iniWriter) const noexcept {}
-    virtual bool TryLoadStoredData(std::string_view key, std::string_view value) noexcept { return false; }
-
 protected:
     ScanResponse Exchange(const uint16_t data, const bool forceDataExchange) const noexcept;
 
@@ -55,9 +50,6 @@ protected:
 
     // Called when the module stops answering; for modules with values that must not be trusted from then on
     virtual void OnStoppedAnswering() noexcept {}
-
-    // For modules with something to add to their descriptor
-    virtual void WriteTypeDescriptor(IniWriter& iniWriter) const noexcept {}
 
 private:
     const Bus& m_bus;

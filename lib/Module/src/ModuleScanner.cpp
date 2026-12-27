@@ -7,8 +7,9 @@
     #include "freertos/FreeRTOS.h"
 #endif
 
-ModuleScanner::ModuleScanner(Bus& bus) noexcept
+ModuleScanner::ModuleScanner(Bus& bus, const IIrCodeMatcher& irCodes) noexcept
     : m_bus(bus)
+    , m_irCodes(irCodes)
 {
 }
 
@@ -26,7 +27,7 @@ std::vector<std::unique_ptr<Module>> ModuleScanner::DetectModules(FunctionRef<bo
         if (!response.Success || !response.RespondedWithTypeAndData)
             continue;
 
-        auto module = ModuleFactory::CreateModule(m_bus, static_cast<ModuleType>(response.ModuleType), address, response.Data);
+        auto module = ModuleFactory::CreateModule(m_bus, m_irCodes, static_cast<ModuleType>(response.ModuleType), address, response.Data);
 
         if (module == nullptr)
             continue; // Module type not recognized, skip this address

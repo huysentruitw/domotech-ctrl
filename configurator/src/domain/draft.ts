@@ -2,6 +2,7 @@ import {
   MAX_MAPPINGS_PER_FILTER,
   formatMapping,
   formatSettings,
+  irCodeNumber,
   isValidSetting,
   parsePinKey,
   pinKey,
@@ -60,6 +61,12 @@ export function parseNodeId(id: string): NodeRef | null {
 
 export function findPin(owner: { inputs: PinDef[]; outputs: PinDef[] } | undefined, pin: PinRef): PinDef | undefined {
   return (pin.direction === 'I' ? owner?.inputs : owner?.outputs)?.find((p) => p.index === pin.index);
+}
+
+/** Whether a filter uses the IR code, on any module */
+export function isIrCodeWired(draft: DraftFilter[], modules: ModuleInfo[], number: number): boolean {
+  const types = new Map(modules.map((module) => [module.address, module.type]));
+  return draft.some((filter) => filter.connections.some(({ address, remote }) => irCodeNumber(types.get(address) ?? '', remote) === number));
 }
 
 export interface ConnectionRequest {

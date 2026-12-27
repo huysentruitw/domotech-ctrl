@@ -6,6 +6,7 @@
 #include <ModuleFactory.h>
 #include <Modules/PushButtonIrModule.h>
 #include "../../Mocks/MockBus.h"
+#include "../../Mocks/MockIrCodeMatcher.h"
 
 namespace
 {
@@ -35,17 +36,21 @@ namespace
             TEST_ASSERT_FALSE(IsPressed(module, i));
     }
 
+    constexpr uint8_t VolumeUpNumber = 1;
+    constexpr uint8_t VolumeDownNumber = IIrCodeMatcher::MaxCodes;
     constexpr uint8_t VolumeUpOutput = 6;
-    constexpr uint8_t VolumeDownOutput = 7;
+    constexpr uint8_t VolumeDownOutput = 45;
     constexpr std::string_view VolumeUp = "F811131311131113131113";
     constexpr std::string_view VolumeDown = "F811131311131113131131";
     constexpr std::string_view OtherRemote = "F833111113131113131113";
     constexpr std::string_view LongKey = "F811111111111111113131313131313131313111111131111131313";
 
-    void LearnVolumeKeys(PushButtonIrModule& module)
+    MockIrCodeMatcher VolumeKeys()
     {
-        TEST_ASSERT_TRUE(module.SetRemoteKey(VolumeUpOutput, IrCode::TryParse(VolumeUp)));
-        TEST_ASSERT_TRUE(module.SetRemoteKey(VolumeDownOutput, IrCode::TryParse(VolumeDown)));
+        MockIrCodeMatcher irCodes;
+        irCodes.Add(VolumeUpNumber, VolumeUp);
+        irCodes.Add(VolumeDownNumber, VolumeDown);
+        return irCodes;
     }
 
     // The answers to a poll and to the reads of the whole code
@@ -70,19 +75,20 @@ void tearDown(void)
 {
 }
 
-void PushButtonIrModule_CreatedByFactory_AlwaysHasSixButtons()
+void PushButtonIrModule_CreatedByFactory_AlwaysHasTheSameOutputs()
 {
     MockBus bus;
+    const MockIrCodeMatcher irCodes;
 
     for (const uint16_t initialData : { 0x0000, 0x1000 })
     {
         // Act
-        const auto module = ModuleFactory::CreateModule(bus, ModuleType::PushButtonWithIr, Address, initialData);
+        const auto module = ModuleFactory::CreateModule(bus, irCodes, ModuleType::PushButtonWithIr, Address, initialData);
 
         // Assert
         TEST_ASSERT_NOT_NULL(module.get());
         TEST_ASSERT_TRUE(module->GetType() == ModuleType::PushButtonWithIr);
-        TEST_ASSERT_EQUAL(NumberOfButtons, module->GetPinCount(PinDirection::Output));
+        TEST_ASSERT_EQUAL(NumberOfButtons + IIrCodeMatcher::MaxCodes, module->GetPinCount(PinDirection::Output));
         TEST_ASSERT_EQUAL(0, module->GetPinCount(PinDirection::Input));
         TEST_ASSERT_EQUAL_HEX16(0, module->GenerateInitialData());
         AssertNothingPressed(*module);
@@ -93,7 +99,8 @@ void PushButtonIrModule_Process_NothingPressed_PollsWithTheStatusCommand()
 {
     // Arrange
     MockBus bus;
-    PushButtonIrModule module(bus, Address);
+    const MockIrCodeMatcher irCodes;
+    PushButtonIrModule module(bus, irCodes, Address);
     bus.QueueResponse(NothingChanged);
 
     // Act
@@ -117,7 +124,8 @@ void PushButtonIrModule_Process_ButtonPressed_SetsOnlyItsPin()
     {
         // Arrange
         MockBus bus;
-        PushButtonIrModule module(bus, Address);
+        const MockIrCodeMatcher irCodes;
+        PushButtonIrModule module(bus, irCodes, Address);
         const uint16_t repeated = (masks[pressed] & 0x0F) << 8;
         bus.QueueResponse(Status(masks[pressed] | repeated));
 
@@ -136,7 +144,8 @@ void PushButtonIrModule_Process_ButtonHeldThenReleased()
 {
     // Arrange
     MockBus bus;
-    PushButtonIrModule module(bus, Address);
+    const MockIrCodeMatcher irCodes;
+    PushButtonIrModule module(bus, irCodes, Address);
     bus.QueueResponse(Status(0x0010));
     bus.QueueResponse(Status(0x0010));
     bus.QueueResponse(Status(0x0000));
@@ -156,7 +165,8 @@ void PushButtonIrModule_Process_FailedPoll_KeepsTheButtons()
 {
     // Arrange
     MockBus bus;
-    PushButtonIrModule module(bus, Address);
+    const MockIrCodeMatcher irCodes;
+    PushButtonIrModule module(bus, irCodes, Address);
     bus.QueueResponse(Status(0x0010));
     bus.QueueResponse(NoAnswer);
     module.Process();
@@ -173,7 +183,8 @@ void PushButtonIrModule_Process_IrCodeReceived_ClearsItWithoutPressingAButton()
 {
     // Arrange
     MockBus bus;
-    PushButtonIrModule module(bus, Address);
+    const MockIrCodeMatcher irCodes;
+    PushButtonIrModule module(bus, irCodes, Address);
     bus.QueueResponse(Status(IrCodeReceived));
     bus.QueueResponse(Status(0));
 
@@ -193,7 +204,8 @@ void PushButtonIrModule_Process_ClearingTheIrCodeFails_StillReportsTheButtonAndT
 {
     // Arrange
     MockBus bus;
-    PushButtonIrModule module(bus, Address);
+    const MockIrCodeMatcher irCodes;
+    PushButtonIrModule module(bus, irCodes, Address);
     bus.QueueResponse(Status(IrCodeReceived | 0x0020));
     bus.QueueResponse(NoAnswer);
     bus.QueueResponse(Status(IrCodeReceived));
@@ -209,12 +221,12 @@ void PushButtonIrModule_Process_ClearingTheIrCodeFails_StillReportsTheButtonAndT
     AssertNothingPressed(module);
 }
 
-void PushButtonIrModule_Process_LearnedKey_PressedUntilReleased()
+void PushButtonIrModule_Process_LearnedCode_PressedUntilReleased()
 {
     // Arrange
     MockBus bus;
-    PushButtonIrModule module(bus, Address);
-    LearnVolumeKeys(module);
+    const auto irCodes = VolumeKeys();
+    PushButtonIrModule module(bus, irCodes, Address);
     QueueIrCode(bus, VolumeDown);
 
     // Act & Assert: pressed
@@ -242,12 +254,12 @@ void PushButtonIrModule_Process_LearnedKey_PressedUntilReleased()
     TEST_ASSERT_FALSE(IsPressed(module, VolumeDownOutput));
 }
 
-void PushButtonIrModule_Process_UnknownKey_StopsReadingAndClearsIt()
+void PushButtonIrModule_Process_UnknownCode_StopsReadingAndClearsIt()
 {
     // Arrange
     MockBus bus;
-    PushButtonIrModule module(bus, Address);
-    LearnVolumeKeys(module);
+    const auto irCodes = VolumeKeys();
+    PushButtonIrModule module(bus, irCodes, Address);
     bus.QueueResponse(Status(IrCodeReceived));
     bus.QueueResponse(Status(0x338F));
 
@@ -267,8 +279,8 @@ void PushButtonIrModule_Process_ReadingTheCodeFails_ReadsItAgainAtTheNextPoll()
 {
     // Arrange
     MockBus bus;
-    PushButtonIrModule module(bus, Address);
-    LearnVolumeKeys(module);
+    const auto irCodes = VolumeKeys();
+    PushButtonIrModule module(bus, irCodes, Address);
     bus.QueueResponse(Status(IrCodeReceived));
     bus.QueueResponse(Status(0x118F));
     bus.QueueResponse(NoAnswer);
@@ -283,12 +295,12 @@ void PushButtonIrModule_Process_ReadingTheCodeFails_ReadsItAgainAtTheNextPoll()
     TEST_ASSERT_TRUE(IsPressed(module, VolumeUpOutput));
 }
 
-void PushButtonIrModule_Process_ButtonDuringRemoteKey_BothArePressed()
+void PushButtonIrModule_Process_ButtonDuringIrCode_BothArePressed()
 {
     // Arrange
     MockBus bus;
-    PushButtonIrModule module(bus, Address);
-    LearnVolumeKeys(module);
+    const auto irCodes = VolumeKeys();
+    PushButtonIrModule module(bus, irCodes, Address);
     QueueIrCode(bus, VolumeUp);
     module.Process();
     bus.ClearCalls();
@@ -302,12 +314,12 @@ void PushButtonIrModule_Process_ButtonDuringRemoteKey_BothArePressed()
     TEST_ASSERT_TRUE(IsPressed(module, VolumeUpOutput));
 }
 
-void PushButtonIrModule_StoppedAnswering_ReleasesTheRemoteKey()
+void PushButtonIrModule_StoppedAnswering_ReleasesTheIrCode()
 {
     // Arrange
     MockBus bus;
-    PushButtonIrModule module(bus, Address);
-    LearnVolumeKeys(module);
+    const auto irCodes = VolumeKeys();
+    PushButtonIrModule module(bus, irCodes, Address);
     QueueIrCode(bus, VolumeUp);
     module.Process();
     bus.SucceedsWhenQueueIsEmpty = false;
@@ -323,12 +335,12 @@ void PushButtonIrModule_StoppedAnswering_ReleasesTheRemoteKey()
     TEST_ASSERT_FALSE(IsPressed(module, VolumeUpOutput));
 }
 
-void PushButtonIrModule_Learning_CapturesTheCodeWithoutPressingAKey()
+void PushButtonIrModule_Learning_CapturesTheCodeWithoutSettingAnOutput()
 {
     // Arrange
     MockBus bus;
-    PushButtonIrModule module(bus, Address);
-    LearnVolumeKeys(module);
+    const auto irCodes = VolumeKeys();
+    PushButtonIrModule module(bus, irCodes, Address);
     module.StartLearning();
     QueueIrCode(bus, VolumeUp);
 
@@ -354,8 +366,8 @@ void PushButtonIrModule_Learning_UnknownRemote_ReadsTheWholeCode()
 {
     // Arrange
     MockBus bus;
-    PushButtonIrModule module(bus, Address);
-    LearnVolumeKeys(module);
+    const auto irCodes = VolumeKeys();
+    PushButtonIrModule module(bus, irCodes, Address);
     module.StartLearning();
     QueueIrCode(bus, OtherRemote);
 
@@ -370,7 +382,8 @@ void PushButtonIrModule_Learning_LongCode_KeepsWhatFits()
 {
     // Arrange
     MockBus bus;
-    PushButtonIrModule module(bus, Address);
+    const MockIrCodeMatcher irCodes;
+    PushButtonIrModule module(bus, irCodes, Address);
     module.StartLearning();
     QueueIrCode(bus, LongKey);
 
@@ -383,83 +396,25 @@ void PushButtonIrModule_Learning_LongCode_KeepsWhatFits()
     TEST_ASSERT_EQUAL_STRING(std::string(LongKey.substr(0, IrCode::MaxLengths)).c_str(), module.GetCapturedCode()->Format().c_str());
 }
 
-void PushButtonIrModule_RemoteKeys_KeepTheirOutput()
-{
-    MockBus bus;
-    PushButtonIrModule module(bus, Address);
-    LearnVolumeKeys(module);
-    TEST_ASSERT_EQUAL(8, module.GetPinCount(PinDirection::Output));
-
-    // One in the middle keeps its output
-    module.SetRemoteKey(VolumeUpOutput, std::nullopt);
-    TEST_ASSERT_EQUAL(8, module.GetPinCount(PinDirection::Output));
-    TEST_ASSERT_EQUAL(VolumeDownOutput, *module.FindRemoteKey(*IrCode::TryParse(VolumeDown)));
-
-    // The last one takes the unused ones before it along
-    module.SetRemoteKey(VolumeDownOutput, std::nullopt);
-    TEST_ASSERT_EQUAL(NumberOfButtons, module.GetPinCount(PinDirection::Output));
-}
-
-void PushButtonIrModule_SetRemoteKey_OutputOutOfRange_Fails()
-{
-    MockBus bus;
-    PushButtonIrModule module(bus, Address);
-    const auto code = IrCode::TryParse(VolumeUp);
-
-    TEST_ASSERT_FALSE(module.SetRemoteKey(NumberOfButtons - 1, code));
-    TEST_ASSERT_FALSE(module.SetRemoteKey(NumberOfButtons + PushButtonIrModule::MaxRemoteKeys, code));
-    TEST_ASSERT_EQUAL(NumberOfButtons, module.GetPinCount(PinDirection::Output));
-
-    TEST_ASSERT_TRUE(module.SetRemoteKey(NumberOfButtons + PushButtonIrModule::MaxRemoteKeys - 1, code));
-}
-
-void PushButtonIrModule_StoredData_RoundTrips()
-{
-    MockBus bus;
-    PushButtonIrModule module(bus, Address);
-    TEST_ASSERT_TRUE(module.TryLoadStoredData("RemoteKey.6", "")); // Forgotten
-    TEST_ASSERT_TRUE(module.TryLoadStoredData("RemoteKey.7", "damaged"));
-    TEST_ASSERT_TRUE(module.TryLoadStoredData("RemoteKey.8", "F8111"));
-    TEST_ASSERT_EQUAL(9, module.GetPinCount(PinDirection::Output));
-
-    IniWriter iniWriter;
-    module.WriteStoredData(iniWriter);
-    TEST_ASSERT_EQUAL_STRING("RemoteKey.6=\nRemoteKey.7=\nRemoteKey.8=F8111\n", iniWriter.GetContent().c_str());
-}
-
-void PushButtonIrModule_TryLoadStoredData_OtherKeys_AreIgnored()
-{
-    MockBus bus;
-    PushButtonIrModule module(bus, Address);
-
-    for (const char* key : { "Other", "RemoteKey.", "RemoteKey.x", "RemoteKey.6x", "RemoteKey.5", "RemoteKey.26", "RemoteKey.300" })
-        TEST_ASSERT_FALSE(module.TryLoadStoredData(key, "F8111"));
-    TEST_ASSERT_EQUAL(NumberOfButtons, module.GetPinCount(PinDirection::Output));
-}
-
 int main()
 {
     UNITY_BEGIN();
 
-    RUN_TEST(PushButtonIrModule_CreatedByFactory_AlwaysHasSixButtons);
+    RUN_TEST(PushButtonIrModule_CreatedByFactory_AlwaysHasTheSameOutputs);
     RUN_TEST(PushButtonIrModule_Process_NothingPressed_PollsWithTheStatusCommand);
     RUN_TEST(PushButtonIrModule_Process_ButtonPressed_SetsOnlyItsPin);
     RUN_TEST(PushButtonIrModule_Process_ButtonHeldThenReleased);
     RUN_TEST(PushButtonIrModule_Process_FailedPoll_KeepsTheButtons);
     RUN_TEST(PushButtonIrModule_Process_IrCodeReceived_ClearsItWithoutPressingAButton);
     RUN_TEST(PushButtonIrModule_Process_ClearingTheIrCodeFails_StillReportsTheButtonAndTriesAgain);
-    RUN_TEST(PushButtonIrModule_Process_LearnedKey_PressedUntilReleased);
-    RUN_TEST(PushButtonIrModule_Process_UnknownKey_StopsReadingAndClearsIt);
+    RUN_TEST(PushButtonIrModule_Process_LearnedCode_PressedUntilReleased);
+    RUN_TEST(PushButtonIrModule_Process_UnknownCode_StopsReadingAndClearsIt);
     RUN_TEST(PushButtonIrModule_Process_ReadingTheCodeFails_ReadsItAgainAtTheNextPoll);
-    RUN_TEST(PushButtonIrModule_Process_ButtonDuringRemoteKey_BothArePressed);
-    RUN_TEST(PushButtonIrModule_StoppedAnswering_ReleasesTheRemoteKey);
-    RUN_TEST(PushButtonIrModule_Learning_CapturesTheCodeWithoutPressingAKey);
+    RUN_TEST(PushButtonIrModule_Process_ButtonDuringIrCode_BothArePressed);
+    RUN_TEST(PushButtonIrModule_StoppedAnswering_ReleasesTheIrCode);
+    RUN_TEST(PushButtonIrModule_Learning_CapturesTheCodeWithoutSettingAnOutput);
     RUN_TEST(PushButtonIrModule_Learning_UnknownRemote_ReadsTheWholeCode);
     RUN_TEST(PushButtonIrModule_Learning_LongCode_KeepsWhatFits);
-    RUN_TEST(PushButtonIrModule_RemoteKeys_KeepTheirOutput);
-    RUN_TEST(PushButtonIrModule_SetRemoteKey_OutputOutOfRange_Fails);
-    RUN_TEST(PushButtonIrModule_StoredData_RoundTrips);
-    RUN_TEST(PushButtonIrModule_TryLoadStoredData_OtherKeys_AreIgnored);
 
     return UNITY_END();
 }

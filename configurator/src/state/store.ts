@@ -2,7 +2,7 @@ import type { EdgeChangeset, Node, NodeChangeset } from '@xyflow/react';
 import { create } from 'zustand';
 
 import { DeviceClient } from '../api/device';
-import { FIRST_REMOTE_KEY_OUTPUT, type DeviceInfo, type FilterConfig, type FilterTypeDef, type Mapping, type ModuleInfo, type PinRef } from '../api/model';
+import type { DeviceInfo, FilterConfig, FilterTypeDef, Mapping, ModuleInfo, PinRef } from '../api/model';
 import { createBackup, parseBackup, restoreBackup, serializeBackup } from '../domain/backup';
 import { DeviceError } from '../api/transport';
 import {
@@ -76,10 +76,10 @@ export interface ApplyProgress {
   current?: string;
 }
 
-/** The module that waits for a key of a remote control, and the output when the key replaces another */
-export interface RemoteKeyLearning {
+/** The module that waits for an IR code, and the number when the code replaces another */
+export interface IrCodeLearning {
   address: number;
-  output?: number;
+  number?: number;
 }
 
 interface State {
@@ -105,7 +105,7 @@ interface State {
   busy: string | null;
   applyProgress?: ApplyProgress;
   firmwareUpdate?: 'uploading' | 'restarting';
-  learning: RemoteKeyLearning | null;
+  learning: IrCodeLearning | null;
   applyErrors: Record<string, string>;
 
   toasts: Toast[];
@@ -147,9 +147,10 @@ interface Actions {
 
   detectModules(): Promise<void>;
   forgetModule(address: number): Promise<void>;
-  learnRemoteKey(address: number, output?: number): Promise<void>;
+  learnIrCode(address: number, number?: number): Promise<void>;
   cancelLearning(): void;
-  forgetRemoteKey(address: number, output: number): Promise<void>;
+  renameIrCode(number: number, name: string): Promise<void>;
+  forgetIrCode(number: number): Promise<void>;
   forgetEverything(): Promise<void>;
   factoryReset(): Promise<void>;
 
@@ -673,25 +674,25 @@ export const useStore = create<Store>()((set, get) => {
       });
     },
 
-    async learnRemoteKey(address, output) {
+    async learnIrCode(address, number) {
       if (get().busy || get().learning) return;
 
       const device = client();
-      const learning: RemoteKeyLearning = { address, output };
+      const learning: IrCodeLearning = { address, number };
       const deadline = Date.now() + LEARN_TIMEOUT_MS;
       set({ learning });
       try {
         while (get().learning === learning) {
-          const learned = await device.learnRemoteKey(address, output);
+          const learned = await device.learnIrCode(address, number);
           if (learned !== null) {
             if (device.host !== get().host) return;
             await get().load({ keepDraft: true });
-            get().toast('success', `Learned the key as Remote ${learned - FIRST_REMOTE_KEY_OUTPUT + 1}: wire it like a button`);
+            get().toast('success', `Learned IR code ${learned}: wire it like a button, on any module with an IR receiver`);
             break;
           }
 
           if (Date.now() >= deadline) {
-            get().toast('error', 'The module did not receive a key of a remote control');
+            get().toast('error', 'The module did not receive an IR code');
             break;
           }
           await delay(LEARN_POLL_INTERVAL_MS);
@@ -707,10 +708,16 @@ export const useStore = create<Store>()((set, get) => {
       set({ learning: null });
     },
 
-    async forgetRemoteKey(address, output) {
-      await operate('Forgetting the remote key', async () => {
-        await client().forgetRemoteKey(address, output);
-        return 'Forgot the remote key';
+    async renameIrCode(number, name) {
+      await operate('Renaming the IR code', async () => {
+        await client().renameIrCode(number, name);
+      }, { keepDraft: true });
+    },
+
+    async forgetIrCode(number) {
+      await operate('Forgetting the IR code', async () => {
+        await client().forgetIrCode(number);
+        return `Forgot IR code ${number}`;
       }, { keepDraft: true });
     },
 

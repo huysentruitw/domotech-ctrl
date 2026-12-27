@@ -46,8 +46,15 @@ export interface ModuleInfo {
   /** Undefined when this type of module has no settings */
   settingDefs?: SettingDef[];
   settings?: Settings;
-  /** The outputs that have a key of a remote control; undefined when the module cannot learn any */
-  remoteKeys?: number[];
+  /** Set when it can learn IR codes and has an output for each of them */
+  hasIrCodes?: boolean;
+}
+
+/** A learned IR code, shared by all modules with an IR receiver */
+export interface IrCode {
+  number: number;
+  /** Empty when the code has no name */
+  name: string;
 }
 
 /** "I0=A13:O3": filter pin I0 to output 3 of module 13 */
@@ -97,11 +104,12 @@ export function validatePassword(password: string): string | null {
   return null;
 }
 
-/** NumberOfButtons in the firmware: the outputs after them are for the keys of a remote control */
-export const FIRST_REMOTE_KEY_OUTPUT = 6;
+/** NumberOfButtons in the firmware: IR code 1 has the output after them, on every module with an IR receiver */
+const FIRST_IR_CODE_OUTPUT = 6;
 
-export const isRemoteKeyPin = (moduleType: string, pin: PinRef): boolean =>
-  moduleType === 'PushButtonWithIr' && pin.direction === 'O' && pin.index >= FIRST_REMOTE_KEY_OUTPUT;
+/** The number of the IR code that sets the pin; undefined for any other pin */
+export const irCodeNumber = (moduleType: string, pin: PinRef): number | undefined =>
+  moduleType === 'PushButtonWithIr' && pin.direction === 'O' && pin.index >= FIRST_IR_CODE_OUTPUT ? pin.index - FIRST_IR_CODE_OUTPUT + 1 : undefined;
 
 export const pinKey = (pin: PinRef): string => `${pin.direction}${pin.index}`;
 
@@ -224,7 +232,6 @@ export function parseModuleDescriptors(text: string): ModuleInfo[] {
       const type = getValue(section, 'Type');
       if (!type || !Number.isInteger(address)) return [];
       const settingDefs = parseSettingDefs(section);
-      const remoteKeys = getValue(section, 'RemoteKeys');
       const settings = { ...Object.fromEntries(settingDefs.map((def) => [def.name, def.default])), ...parseSettings(getValue(section, 'Settings') ?? '') };
       return [{
         id: getValue(section, 'Id') ?? `A${address}`,
@@ -233,10 +240,36 @@ export function parseModuleDescriptors(text: string): ModuleInfo[] {
         name: getValue(section, 'Name') ?? '',
         ...parsePins(section),
         ...(settingDefs.length > 0 && { settingDefs, settings }),
-        ...(remoteKeys !== undefined && { remoteKeys: parseList(remoteKeys).map(Number) }),
       }];
     })
     .sort((a, b) => a.address - b.address);
+}
+
+/** IrCodes.ini, empty or missing when there are none */
+export function parseIrCodesFile(text: string): IrCode[] {
+  return parseIni(text)
+    .filter((section) => section.name === 'IrCode')
+    .flatMap((section) => {
+      const number = Number(getValue(section, 'Number'));
+      return Number.isInteger(number) ? [{ number, name: getValue(section, 'Name') ?? '' }] : [];
+    });
+}
+
+export const hasIrCodeOutputs = (module: ModuleInfo): boolean => module.outputs.some((pin) => irCodeNumber(module.type, pin) !== undefined);
+
+/** A module has an output for every IR code that can be learned. This keeps those of the learned ones and names them after their code */
+export function withIrCodes(modules: ModuleInfo[], irCodes: IrCode[]): ModuleInfo[] {
+  const names = new Map(irCodes.map((code) => [code.number, code.name]));
+  return modules.map((module) => {
+    if (!hasIrCodeOutputs(module)) return module;
+    const outputs = module.outputs.flatMap((pin) => {
+      const number = irCodeNumber(module.type, pin);
+      if (number === undefined) return [pin];
+      const name = names.get(number);
+      return name === undefined ? [] : [{ ...pin, name }];
+    });
+    return { ...module, outputs, hasIrCodes: true };
+  });
 }
 
 /** Filter.ini; skips incomplete sections, like the firmware */
@@ -314,9 +347,9 @@ export function parseDeviceInfo(text: string): DeviceInfo {
   return info;
 }
 
-/** The output of the learned key; null while the controller waits for one */
-export function parseLearnedOutput(text: string): number | null {
-  const match = /Learned output (\d+)/i.exec(text);
+/** The number of the learned IR code; null while the controller waits for one */
+export function parseLearnedIrCode(text: string): number | null {
+  const match = /Learned IR code (\d+)/i.exec(text);
   return match ? Number(match[1]) : null;
 }
 

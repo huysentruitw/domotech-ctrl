@@ -8,6 +8,7 @@
 
 #include <string>
 #include "../../Mocks/MockBus.h"
+#include "../../Mocks/MockIrCodeMatcher.h"
 #include "../../Mocks/MockModule.h"
 #include "../../Mocks/MockStorage.h"
 
@@ -237,7 +238,8 @@ void ModuleCollection_Clear_RemovesModulesAndFile()
 // Real modules, so they have pins: an 8-button push button module and a (16-channel) dimmer
 static std::unique_ptr<Module> CreateRealModule(MockBus& bus, ModuleType type, uint8_t address, uint16_t initialData)
 {
-    return ModuleFactory::CreateModule(bus, type, address, initialData);
+    static const MockIrCodeMatcher irCodes;
+    return ModuleFactory::CreateModule(bus, irCodes, type, address, initialData);
 }
 
 static std::string PinName(const ModuleCollection& collection, uint8_t address, PinDirection direction, size_t index)
@@ -498,9 +500,9 @@ void ModuleCollection_DescribeNotAnswering_ListsThemUntilTheyAnswerAgain()
     MockBus answeringBus;
     ModuleCollection collection(storage, "test.ini");
     std::vector<std::unique_ptr<Module>> modules;
-    modules.push_back(ModuleFactory::CreateModule(silentBus, ModuleType::Relais, 11, 4));
+    modules.push_back(CreateRealModule(silentBus, ModuleType::Relais, 11, 4));
     modules.push_back(std::make_unique<MockModule>(answeringBus, ModuleType::PushButton, 12, 0)); // Always answers
-    modules.push_back(ModuleFactory::CreateModule(silentBus, ModuleType::Relais, 13, 4));
+    modules.push_back(CreateRealModule(silentBus, ModuleType::Relais, 13, 4));
     collection.Add(std::move(modules));
 
     // Assert: a module is not reported before it is polled
@@ -529,7 +531,7 @@ void ModuleCollection_DescribeNotAnswering_IgnoresAFewFailedPolls()
     MockBus bus;
     ModuleCollection collection(storage, "test.ini");
     std::vector<std::unique_ptr<Module>> modules;
-    modules.push_back(ModuleFactory::CreateModule(bus, ModuleType::Relais, 11, 4));
+    modules.push_back(CreateRealModule(bus, ModuleType::Relais, 11, 4));
     collection.Add(std::move(modules));
     const auto module = collection.TryGetModuleByAddress(11);
 
@@ -547,31 +549,19 @@ void ModuleCollection_DescribeNotAnswering_IgnoresAFewFailedPolls()
     TEST_ASSERT_EQUAL_STRING("A11", collection.DescribeNotAnswering().c_str());
 }
 
-// A module with data of its own: the learned keys of a remote control
-static void AssertLoadsStoredData(std::string_view stored, std::string_view expectedAfterSaving)
-{
-    MockBus bus;
-    MockStorage storage;
-    storage.AddTestFile("modules.ini", stored);
-    ModuleCollection collection(storage, "modules.ini");
-    collection.LoadFromFile([&](ModuleType type, uint8_t address, uint16_t initialData) { return CreateRealModule(bus, type, address, initialData); });
-
-    TEST_ASSERT_EQUAL(8, collection.TryGetModuleByAddress(9)->GetPinCount(PinDirection::Output));
-    TEST_ASSERT_TRUE(collection.Save());
-    TEST_ASSERT_EQUAL_STRING(std::string(expectedAfterSaving).c_str(), ReadFile(storage, "modules.ini").c_str());
-}
-
-void ModuleCollection_LoadFromFile_LoadsWhatAModuleStored()
-{
-    constexpr char File[] = "[Module]\nType=PushButtonWithIr\nAddress=9\nInitialData=0000\nRemoteKey.6=F8111\nRemoteKey.7=F8333\nOutput.6=Volume up\n";
-    AssertLoadsStoredData(File, File);
-    AssertLoadsStoredData("[Module]\nOutput.6=Volume up\nRemoteKey.6=F8111\nRemoteKey.7=F8333\nType=PushButtonWithIr\nAddress=9\nInitialData=0000\n", File);
-}
-
 void ModuleCollection_LoadFromFile_IgnoresUnknownKeys()
 {
-    constexpr char File[] = "[Module]\nType=PushButton\nAddress=9\nInitialData=8000\n";
-    AssertLoadsStoredData(std::string(File) + "RemoteKey.6=F8111\nFuture=1\n", File);
+    constexpr char File[] = "[Module]\nType=PushButtonWithIr\nAddress=9\nInitialData=0000\nOutput.0=Door\n";
+    MockBus bus;
+    MockStorage storage;
+    storage.AddTestFile("modules.ini", std::string("[Module]\nFuture=1\nType=PushButtonWithIr\nAddress=9\nInitialData=0000\nRemoteKey.6=F8111\nOutput.0=Door\n"));
+    ModuleCollection collection(storage, "modules.ini");
+
+    TEST_ASSERT_TRUE(collection.LoadFromFile([&](ModuleType type, uint8_t address, uint16_t initialData) { return CreateRealModule(bus, type, address, initialData); }));
+
+    TEST_ASSERT_EQUAL(1, collection.Count());
+    TEST_ASSERT_EQUAL(UpdateModuleStatus::NoError, collection.Update(9, std::nullopt, {}));
+    TEST_ASSERT_EQUAL_STRING(File, ReadFile(storage, "modules.ini").c_str());
 }
 
 int main()
@@ -602,8 +592,7 @@ int main()
     RUN_TEST(ModuleCollection_Clear_RemovesModulesAndFile);
     RUN_TEST(ModuleCollection_DescribeNotAnswering_ListsThemUntilTheyAnswerAgain);
     RUN_TEST(ModuleCollection_DescribeNotAnswering_IgnoresAFewFailedPolls);
-        RUN_TEST(ModuleCollection_LoadFromFile_LoadsWhatAModuleStored);
     RUN_TEST(ModuleCollection_LoadFromFile_IgnoresUnknownKeys);
-
+    
     return UNITY_END();
 }

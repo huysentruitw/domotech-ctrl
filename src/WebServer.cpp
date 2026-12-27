@@ -160,28 +160,40 @@ static std::optional<uint8_t> TryGetAddressFromQuery(httpd_req_t *req)
     return (uint8_t)*address;
 }
 
-// Reads the `output` query parameter, the index of an output pin. Returns false when it is not a number that fits.
-static bool TryGetOutputFromQuery(httpd_req_t *req, std::optional<uint8_t>& output)
+// Reads the `number` query parameter of an IR code. Returns false when it is not a number that fits.
+static bool TryGetNumberFromQuery(httpd_req_t *req, std::optional<uint8_t>& number)
 {
     char query[32];
-    char outputText[8];
-    if (httpd_req_get_url_query_str(req, query, sizeof(query)) != ESP_OK)
-        return false;
+    char numberText[8];
+    number = std::nullopt;
 
-    output = std::nullopt;
-    const auto found = httpd_query_key_value(query, "output", outputText, sizeof(outputText));
+    const auto hasQuery = httpd_req_get_url_query_str(req, query, sizeof(query));
+    const auto found = hasQuery == ESP_OK ? httpd_query_key_value(query, "number", numberText, sizeof(numberText)) : hasQuery;
     if (found == ESP_ERR_NOT_FOUND)
         return true;
 
     if (found != ESP_OK)
         return false;
 
-    const auto value = NumberUtilities::ParseInt(outputText);
+    const auto value = NumberUtilities::ParseInt(numberText);
     if (!value || *value < 0 || *value > UINT8_MAX)
         return false;
 
-    output = (uint8_t)*value;
+    number = (uint8_t)*value;
     return true;
+}
+
+// On failure, sends a 400 and returns nullopt
+static std::optional<uint8_t> GetRequiredNumberFromQuery(httpd_req_t *req)
+{
+    std::optional<uint8_t> number;
+    if (!TryGetNumberFromQuery(req, number) || !number)
+    {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Missing or invalid number");
+        return std::nullopt;
+    }
+
+    return number;
 }
 
 // Feeds the request body to the reader in chunks; on failure, sends a 400 and returns false
@@ -230,44 +242,48 @@ esp_err_t configuration_forget_module_handler(httpd_req_t *req)
 }
 
 // Sends the answer to a request that did not succeed
-static esp_err_t SendRemoteKeyError(httpd_req_t *req, const RemoteKeyResult& result)
+static esp_err_t SendIrCodeError(httpd_req_t *req, const IrCodeResult& result)
 {
     switch (result.Status)
     {
-        case RemoteKeyStatus::NoError:
-        case RemoteKeyStatus::WaitingForKey:
+        case IrCodeStatus::NoError:
+        case IrCodeStatus::WaitingForCode:
             break;
 
-        case RemoteKeyStatus::UnknownModule:
+        case IrCodeStatus::UnknownModule:
             httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "Unknown module");
             break;
 
-        case RemoteKeyStatus::NoIrReceiver:
+        case IrCodeStatus::NoIrReceiver:
             httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "This module has no IR receiver");
             break;
 
-        case RemoteKeyStatus::OutputOutOfRange:
-            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "This output is not a remote key");
+        case IrCodeStatus::UnknownCode:
+            httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "Unknown IR code");
             break;
 
-        case RemoteKeyStatus::TooManyKeys:
-            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "This module cannot learn more remote keys");
+        case IrCodeStatus::TooManyCodes:
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "The controller cannot learn more IR codes, forget one first");
             break;
 
-        case RemoteKeyStatus::AlreadyLearned:
+        case IrCodeStatus::AlreadyLearned:
         {
             char message[64];
-            snprintf(message, sizeof(message), "This remote key is already learned as output %u", (unsigned)result.Output);
+            snprintf(message, sizeof(message), "This key is already learned as IR code %u", (unsigned)result.Number);
             httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, message);
             break;
         }
 
-        case RemoteKeyStatus::StillConnected:
-            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "This remote key is still connected to a filter");
+        case IrCodeStatus::StillConnected:
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "This IR code is still connected to a filter");
             break;
 
-        case RemoteKeyStatus::FailedToStoreModules:
-            httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to update the modules file, the module was left unchanged");
+        case IrCodeStatus::InvalidName:
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid name: at most 32 characters, no commas, line breaks or surrounding spaces");
+            break;
+
+        case IrCodeStatus::FailedToStoreCodes:
+            httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to update the IR codes file, nothing was changed");
             break;
     }
 
@@ -275,7 +291,7 @@ static esp_err_t SendRemoteKeyError(httpd_req_t *req, const RemoteKeyResult& res
 }
 
 // To send again every second or so: the module stops learning a few seconds after the last request
-esp_err_t configuration_learn_remote_key_handler(httpd_req_t *req)
+esp_err_t configuration_learn_ir_code_handler(httpd_req_t *req)
 {
     const auto* context = (WebServerContext*)req->user_ctx;
     httpd_resp_set_hdr(req, "Connection", "close");
@@ -284,50 +300,78 @@ esp_err_t configuration_learn_remote_key_handler(httpd_req_t *req)
     if (!address)
         return ESP_FAIL;
 
-    std::optional<uint8_t> output;
-    if (!TryGetOutputFromQuery(req, output))
+    std::optional<uint8_t> number;
+    if (!TryGetNumberFromQuery(req, number))
     {
-        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid output");
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid number");
         return ESP_FAIL;
     }
 
-    const auto result = context->manager->LearnRemoteKey(*address, output);
+    const auto result = context->manager->LearnIrCode(*address, number);
 
     char response[32];
-    if (result.Status == RemoteKeyStatus::WaitingForKey)
-        snprintf(response, sizeof(response), "Waiting for a remote key");
-    else if (result.Status == RemoteKeyStatus::NoError)
-        snprintf(response, sizeof(response), "Learned output %u", (unsigned)result.Output);
+    if (result.Status == IrCodeStatus::WaitingForCode)
+        snprintf(response, sizeof(response), "Waiting for an IR code");
+    else if (result.Status == IrCodeStatus::NoError)
+        snprintf(response, sizeof(response), "Learned IR code %u", (unsigned)result.Number);
     else
-        return SendRemoteKeyError(req, result);
+        return SendIrCodeError(req, result);
 
     httpd_resp_set_type(req, "text/plain");
     httpd_resp_sendstr(req, response);
     return ESP_OK;
 }
 
-esp_err_t configuration_forget_remote_key_handler(httpd_req_t *req)
+esp_err_t configuration_rename_ir_code_handler(httpd_req_t *req)
 {
     const auto* context = (WebServerContext*)req->user_ctx;
     httpd_resp_set_hdr(req, "Connection", "close");
 
-    const auto address = TryGetAddressFromQuery(req);
-    if (!address)
+    const auto number = GetRequiredNumberFromQuery(req);
+    if (!number)
         return ESP_FAIL;
 
-    std::optional<uint8_t> output;
-    if (!TryGetOutputFromQuery(req, output) || !output)
+    std::optional<std::string> name;
+    IniReader reader;
+    reader.OnKeyValue([&](std::string_view section, std::string_view key, std::string_view value)
     {
-        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Missing or invalid output");
+        if (section == "IrCode" && key == "Name")
+            name = value;
+    });
+
+    if (!FeedBody(req, reader))
+        return ESP_FAIL;
+
+    if (!name)
+    {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Expected an [IrCode] section with a Name");
         return ESP_FAIL;
     }
 
-    const auto status = context->manager->ForgetRemoteKey(*address, *output);
-    if (status != RemoteKeyStatus::NoError)
-        return SendRemoteKeyError(req, { .Status = status });
+    const auto status = context->manager->RenameIrCode(*number, *name);
+    if (status != IrCodeStatus::NoError)
+        return SendIrCodeError(req, { .Status = status });
 
     httpd_resp_set_type(req, "text/plain");
-    httpd_resp_sendstr(req, "Remote key forgotten");
+    httpd_resp_sendstr(req, "IR code renamed");
+    return ESP_OK;
+}
+
+esp_err_t configuration_forget_ir_code_handler(httpd_req_t *req)
+{
+    const auto* context = (WebServerContext*)req->user_ctx;
+    httpd_resp_set_hdr(req, "Connection", "close");
+
+    const auto number = GetRequiredNumberFromQuery(req);
+    if (!number)
+        return ESP_FAIL;
+
+    const auto status = context->manager->ForgetIrCode(*number);
+    if (status != IrCodeStatus::NoError)
+        return SendIrCodeError(req, { .Status = status });
+
+    httpd_resp_set_type(req, "text/plain");
+    httpd_resp_sendstr(req, "IR code forgotten");
     return ESP_OK;
 }
 
@@ -965,7 +1009,7 @@ bool WebServer::Start(std::string_view version, IStorage& storage, Manager& mana
     httpd_handle_t server = NULL;
 
     config.stack_size = 8192;
-    config.max_uri_handlers = 18; // Exactly the handlers registered below; raise when adding one
+    config.max_uri_handlers = 19; // Exactly the handlers registered below; raise when adding one
     config.uri_match_fn = httpd_uri_match_wildcard;
 
     const bool started = httpd_start(&server, &config) == ESP_OK;
@@ -1034,23 +1078,32 @@ bool WebServer::Start(std::string_view version, IStorage& storage, Manager& mana
         };
         httpd_register_uri_handler(server, &configuration_forget_module_uri);
 
-        httpd_uri_t configuration_learn_remote_key_uri =
+        httpd_uri_t configuration_learn_ir_code_uri =
         {
-            .uri       = "/configuration/learn-remote-key",
+            .uri       = "/configuration/learn-ir-code",
             .method    = HTTP_POST,
-            .handler   = RequirePassword<configuration_learn_remote_key_handler>,
+            .handler   = RequirePassword<configuration_learn_ir_code_handler>,
             .user_ctx  = &context,
         };
-        httpd_register_uri_handler(server, &configuration_learn_remote_key_uri);
+        httpd_register_uri_handler(server, &configuration_learn_ir_code_uri);
 
-        httpd_uri_t configuration_forget_remote_key_uri =
+        httpd_uri_t configuration_rename_ir_code_uri =
         {
-            .uri       = "/configuration/forget-remote-key",
+            .uri       = "/configuration/rename-ir-code",
             .method    = HTTP_POST,
-            .handler   = RequirePassword<configuration_forget_remote_key_handler>,
+            .handler   = RequirePassword<configuration_rename_ir_code_handler>,
             .user_ctx  = &context,
         };
-        httpd_register_uri_handler(server, &configuration_forget_remote_key_uri);
+        httpd_register_uri_handler(server, &configuration_rename_ir_code_uri);
+
+        httpd_uri_t configuration_forget_ir_code_uri =
+        {
+            .uri       = "/configuration/forget-ir-code",
+            .method    = HTTP_POST,
+            .handler   = RequirePassword<configuration_forget_ir_code_handler>,
+            .user_ctx  = &context,
+        };
+        httpd_register_uri_handler(server, &configuration_forget_ir_code_uri);
 
         httpd_uri_t configuration_remove_filter_uri =
         {

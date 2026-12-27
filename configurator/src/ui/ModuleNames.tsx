@@ -1,7 +1,7 @@
 import { useEffect, useState, type KeyboardEvent } from 'react';
 
-import type { ModuleInfo, PinDef } from '../api/model';
-import { MAX_PIN_NAME_LENGTH, moduleNameKey, pinNameKey } from '../domain/draft';
+import { irCodeNumber, type ModuleInfo, type PinDef } from '../api/model';
+import { MAX_PIN_NAME_LENGTH, moduleNameKey, pinNameKey, validatePinName } from '../domain/draft';
 import { useStore } from '../state/store';
 import { useNameEdited } from './hooks';
 import { modulePinLabel, moduleTypeLabel } from './labels';
@@ -100,11 +100,18 @@ interface PinProps {
 
 function usePinName({ address, moduleType, pin }: PinProps): NameProps {
   const renameModulePin = useStore((s) => s.renameModulePin);
+  const renameIrCode = useStore((s) => s.renameIrCode);
+  const irCode = irCodeNumber(moduleType, pin);
   return {
     name: pin.name,
     defaultLabel: modulePinLabel(moduleType, { ...pin, name: '' }),
     edited: useNameEdited(pinNameKey(address, pin)),
-    rename: (name) => renameModulePin(address, pin, name),
+    rename: (name) => {
+      if (irCode === undefined) return renameModulePin(address, pin, name);
+      if (validatePinName(name) !== null) return false;
+      void renameIrCode(irCode, name);
+      return true;
+    },
   };
 }
 

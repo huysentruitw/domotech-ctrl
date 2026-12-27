@@ -28,7 +28,6 @@ bool ModuleCollection::LoadFromFile(ModuleFactoryFn factory) noexcept
     std::string pendingModuleName;
     std::string pendingSettings;
     std::vector<std::pair<PinNameKey, std::string>> pendingPinNames;
-    std::vector<std::pair<std::string, std::string>> pendingStoredData;
 
     auto applyModuleName = [](Module& module, std::string_view name)
     {
@@ -51,7 +50,6 @@ bool ModuleCollection::LoadFromFile(ModuleFactoryFn factory) noexcept
         pendingModuleName.clear();
         pendingSettings.clear();
         pendingPinNames.clear();
-        pendingStoredData.clear();
     });
 
     std::vector<std::unique_ptr<Module>> modules;
@@ -88,14 +86,6 @@ bool ModuleCollection::LoadFromFile(ModuleFactoryFn factory) noexcept
                 pendingPinNames.emplace_back(*pinNameKey, value);
             return;
         }
-        else
-        {
-            if (current)
-                current->TryLoadStoredData(key, value);
-            else
-                pendingStoredData.emplace_back(key, value);
-            return;
-        }
 
         if (!current && type && address && initialData)
         {
@@ -104,8 +94,6 @@ bool ModuleCollection::LoadFromFile(ModuleFactoryFn factory) noexcept
                 current = module.get();
                 applyModuleName(*current, pendingModuleName);
                 current->TryApplySettings(pendingSettings);
-                for (const auto& [storedKey, storedValue] : pendingStoredData)
-                    current->TryLoadStoredData(storedKey, storedValue);
                 for (const auto& [pinNameKey, name] : pendingPinNames)
                     applyPinName(*current, pinNameKey, name);
                 modules.push_back(std::move(module));
@@ -140,7 +128,7 @@ bool ModuleCollection::Add(std::vector<std::unique_ptr<Module>> modules) noexcep
         std::make_move_iterator(modules.begin()),
         std::make_move_iterator(modules.end()));
 
-    return Save();
+    return SaveToFile();
 }
 
 bool ModuleCollection::Remove(uint8_t address) noexcept
@@ -150,7 +138,7 @@ bool ModuleCollection::Remove(uint8_t address) noexcept
         return false;
 
     m_modules.erase(it);
-    return Save();
+    return SaveToFile();
 }
 
 void ModuleCollection::Clear() noexcept
@@ -187,7 +175,7 @@ std::string ModuleCollection::DescribeNotAnswering() const noexcept
     return ids.empty() ? "none" : ids;
 }
 
-bool ModuleCollection::Save() const noexcept
+bool ModuleCollection::SaveToFile() const noexcept
 {
     IniWriter iniWriter;
 
@@ -201,8 +189,6 @@ bool ModuleCollection::Save() const noexcept
             iniWriter.WriteKeyValue("Name", module->GetName());
         if (const auto settings = module->FormatSettings(); !settings.empty())
             iniWriter.WriteKeyValue("Settings", settings);
-
-        module->WriteStoredData(iniWriter);
 
         char key[16];
         for (const auto direction : { PinDirection::Input, PinDirection::Output })
@@ -263,7 +249,7 @@ UpdateModuleStatus ModuleCollection::Update(uint8_t address, std::optional<std::
         pins[i]->SetName(pinNames[i].Name);
     }
 
-    if (Save())
+    if (SaveToFile())
         return UpdateModuleStatus::NoError;
 
     // In reverse, so a pin named twice in the same update gets its original name back

@@ -13,6 +13,7 @@
 
 #define MODULES_FILE_NAME "Modules.ini"
 #define FILTERS_FILE_NAME "Filter.ini"
+#define IR_CODES_FILE_NAME "IrCodes.ini"
 
 Manager::Manager(IStorage& storage, IBridge& bridge) noexcept
     : m_syncRoot(true)
@@ -20,6 +21,8 @@ Manager::Manager(IStorage& storage, IBridge& bridge) noexcept
     , m_bridge(bridge)
     , m_busDriver()
     , m_bus(m_busDriver)
+    , m_irCodes(storage, IR_CODES_FILE_NAME)
+    , m_irCodeLearner(m_irCodes)
     , m_modules(storage, MODULES_FILE_NAME)
     , m_filters(storage, FILTERS_FILE_NAME)
     , m_filterStates(storage)
@@ -32,10 +35,11 @@ void Manager::Start() noexcept
 
     m_busDriver.Init();
 
+    m_irCodes.LoadFromFile();
     m_modules.LoadFromFile(
         [&](ModuleType type, uint8_t address, uint16_t initialData)
         {
-            return ModuleFactory::CreateModule(m_bus, type, address, initialData);
+            return ModuleFactory::CreateModule(m_bus, m_irCodes, type, address, initialData);
         });
 
     m_filters.LoadFromFile(
@@ -80,14 +84,14 @@ void Manager::Every100Ms() noexcept
     for (const auto& filter : m_filters)
         filter->Every100Ms();
 
-    m_remoteKeyLearner.Every100Ms();
+    m_irCodeLearner.Every100Ms();
 }
 
 DetectModulesResult Manager::DetectModules() noexcept
 {
     LockGuard guard(m_syncRoot); // Prevent ProcessNext to interrupt this scanning process 
 
-    ModuleScanner scanner(m_bus);
+    ModuleScanner scanner(m_bus, m_irCodes);
     auto detectedModules = scanner.DetectModules(
         [&](uint8_t address) { return m_modules.TryGetModuleByAddress(address) != nullptr; });
 
@@ -152,26 +156,50 @@ bool Manager::ForgetModule(uint8_t address) noexcept
     return m_modules.Remove(address);
 }
 
-RemoteKeyResult Manager::LearnRemoteKey(uint8_t address, std::optional<uint8_t> output) noexcept
+IrCodeResult Manager::LearnIrCode(uint8_t address, std::optional<uint8_t> number) noexcept
 {
     LockGuard guard(m_syncRoot);
 
     const auto module = m_modules.TryGetModuleByAddress(address);
     if (!module)
-        return { .Status = RemoteKeyStatus::UnknownModule };
+        return { .Status = IrCodeStatus::UnknownModule };
 
-    return m_remoteKeyLearner.Learn(module, output, [&] { return m_modules.Save(); });
+    return m_irCodeLearner.Learn(module, number);
 }
 
-RemoteKeyStatus Manager::ForgetRemoteKey(uint8_t address, uint8_t output) noexcept
+IrCodeStatus Manager::RenameIrCode(uint8_t number, std::string_view name) noexcept
 {
     LockGuard guard(m_syncRoot);
 
-    const auto module = m_modules.TryGetModuleByAddress(address);
-    if (!module)
-        return RemoteKeyStatus::UnknownModule;
+    if (!m_irCodes.Contains(number))
+        return IrCodeStatus::UnknownCode;
 
-    return m_remoteKeyLearner.Forget(*module, output, [&] { return m_modules.Save(); });
+    if (!IsValidPinName(name))
+        return IrCodeStatus::InvalidName;
+
+    return m_irCodes.Rename(number, name) ? IrCodeStatus::NoError : IrCodeStatus::FailedToStoreCodes;
+}
+
+IrCodeStatus Manager::ForgetIrCode(uint8_t number) noexcept
+{
+    LockGuard guard(m_syncRoot);
+
+    if (!m_irCodes.Contains(number))
+        return IrCodeStatus::UnknownCode;
+
+    if (IsIrCodeConnected(number))
+        return IrCodeStatus::StillConnected;
+
+    return m_irCodes.Remove(number) ? IrCodeStatus::NoError : IrCodeStatus::FailedToStoreCodes;
+}
+
+bool Manager::IsIrCodeConnected(uint8_t number) const noexcept
+{
+    return std::any_of(m_modules.begin(), m_modules.end(), [&](const auto& module)
+    {
+        const auto* irModule = PushButtonIrModule::TryCast(module.get());
+        return irModule && irModule->GetPin(PinDirection::Output, PushButtonIrModule::GetIrCodeOutput(number)).lock()->IsConnected();
+    });
 }
 
 void Manager::ForgetEverything() noexcept
@@ -186,6 +214,7 @@ void Manager::ForgetEverything() noexcept
 
     m_filters.Clear();
     m_modules.Clear();
+    m_irCodes.Clear();
 }
 
 CreateFilterResult Manager::CreateFilter(std::string_view name, std::string_view typeName, std::string_view connections, std::string_view settings, std::string_view members) noexcept

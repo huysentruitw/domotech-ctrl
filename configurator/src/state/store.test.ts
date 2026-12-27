@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMockController, type MockController } from '../../mock/controller.mjs';
 import { parseConnections } from '../api/model';
 import type { DeviceRequest } from '../api/transport';
-import { computeChanges, computeModuleChanges, filterNodeId, moduleNodeId } from '../domain/draft';
+import { computeChanges, computeModuleChanges, filterNodeId, isIrCodeWired, moduleNodeId } from '../domain/draft';
 
 const device = vi.hoisted(() => ({ controller: null as MockController | null, requests: [] as string[] }));
 
@@ -721,10 +721,11 @@ describe('groups', () => {
   });
 });
 
-describe('remote keys', () => {
-  const remote = () => state().modules.find((m) => m.address === 22)!;
-  const learn = async (output?: number) => {
-    const learning = state().learnRemoteKey(22, output);
+describe('IR codes', () => {
+  const irModule = (address = 22) => state().modules.find((m) => m.address === address)!;
+  const codePins = (address = 22) => irModule(address).outputs.slice(6).map((pin) => [pin.index, pin.name]);
+  const learn = async (number?: number) => {
+    const learning = state().learnIrCode(22, number);
     await vi.runAllTimersAsync();
     await learning;
   };
@@ -735,64 +736,89 @@ describe('remote keys', () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  it('waits for a key, which becomes a pin to wire like a button', async () => {
+  it('waits for a code, which becomes a pin of every module with an IR receiver', async () => {
     state().renameFilter(filterKey('Garden'), 'Tuin');
+    expect(codePins()).toEqual([]);
     await learn();
 
-    expect(device.requests.filter((r) => r === 'POST /configuration/learn-remote-key?address=22')).toHaveLength(3);
+    expect(device.requests.filter((r) => r === 'POST /configuration/learn-ir-code?address=22')).toHaveLength(3);
     expect(state().learning).toBeNull();
-    expect(remote().remoteKeys).toEqual([6]);
+    expect(codePins(22)).toEqual([[6, '']]);
+    expect(codePins(23)).toEqual([[6, '']]);
     expect(filterKey('Tuin')).toBeDefined(); // Unapplied changes stay
 
-    wire([moduleNodeId(22), 'O6'], [filterNodeId(filterKey('Tuin')), 'I0']);
+    // Learned on one module, used on the other
+    wire([moduleNodeId(23), 'O6'], [filterNodeId(filterKey('Tuin')), 'I0']);
     await state().applyChanges();
     expect(state().applyErrors).toEqual({});
-    expect(deviceFilter('Tuin')?.connections).toContain('I0=A22:O6');
+    expect(deviceFilter('Tuin')?.connections).toContain('I0=A23:O6');
   });
 
-  it('replaces and forgets a key without moving the others', async () => {
+  it('gives a code the same name on every module, right away', async () => {
+    await learn();
+    await state().renameIrCode(1, 'Volume up');
+
+    expect(codePins(22)).toEqual([[6, 'Volume up']]);
+    expect(codePins(23)).toEqual([[6, 'Volume up']]);
+    expect(device.controller!.irCodes.get(1)?.name).toBe('Volume up');
+    expect(state().names).toEqual({});
+  });
+
+  it('replaces and forgets a code without moving the others', async () => {
     await learn();
     await learn();
-    const [first, second] = device.controller!.modules.find((m) => m.address === 22)!.remoteKeys!;
+    await state().renameIrCode(1, 'Mute');
+    const before = device.controller!.irCodes.get(1)!.code;
 
-    await learn(6);
-    expect(device.controller!.modules.find((m) => m.address === 22)!.remoteKeys![0]).not.toBe(first);
+    await learn(1);
+    expect(device.controller!.irCodes.get(1)!.code).not.toBe(before);
+    expect(codePins()).toEqual([[6, 'Mute'], [7, '']]);
 
-    await state().forgetRemoteKey(22, 6);
-    expect(remote().remoteKeys).toEqual([7]);
-    expect(remote().outputs).toHaveLength(8);
-    expect(device.controller!.modules.find((m) => m.address === 22)!.remoteKeys).toEqual(['', second]);
+    await state().forgetIrCode(1);
+    expect(codePins()).toEqual([[7, '']]);
+  });
+
+  it('does not forget a code that another module uses', async () => {
+    await learn();
+    wire([moduleNodeId(23), 'O6'], [filterNodeId(filterKey('Garden')), 'I0']);
+    expect(isIrCodeWired(state().draft, state().modules, 1)).toBe(true);
+    expect(isIrCodeWired(state().draft, state().modules, 2)).toBe(false);
+    await state().applyChanges();
+
+    await state().forgetIrCode(1);
+    expect(state().toasts.at(-1)?.message).toBe('This IR code is still connected to a filter');
+    expect(codePins()).toEqual([[6, '']]);
   });
 
   it('stops when canceled', async () => {
-    const learning = state().learnRemoteKey(22);
+    const learning = state().learnIrCode(22);
     await vi.advanceTimersByTimeAsync(0);
     state().cancelLearning();
     await vi.runAllTimersAsync();
     await learning;
 
-    expect(device.requests.filter((r) => r.includes('learn-remote-key'))).toHaveLength(1);
-    expect(remote().remoteKeys).toEqual([]);
+    expect(device.requests.filter((r) => r.includes('learn-ir-code'))).toHaveLength(1);
+    expect(codePins()).toEqual([]);
   });
 
-  it('gives up when no key arrives', async () => {
+  it('gives up when no code arrives', async () => {
     const controller = device.controller!;
     device.controller = {
       ...controller,
-      handle: (method, path, ...rest) => (path.includes('learn-remote-key') ? [200, 'Waiting for a remote key'] : controller.handle(method, path, ...rest)),
+      handle: (method, path, ...rest) => (path.includes('learn-ir-code') ? [200, 'Waiting for an IR code'] : controller.handle(method, path, ...rest)),
     } as MockController;
     const startedAt = Date.now();
-    const learning = state().learnRemoteKey(22);
+    const learning = state().learnIrCode(22);
     await vi.advanceTimersByTimeAsync(LEARN_TIMEOUT_MS + 1_000);
     await learning;
 
     expect(state().learning).toBeNull();
     expect(Date.now() - startedAt).toBeLessThanOrEqual(LEARN_TIMEOUT_MS + 1_000);
-    expect(remote().remoteKeys).toEqual([]);
+    expect(codePins()).toEqual([]);
   });
 
   it('shows why the controller refuses', async () => {
-    const learning = state().learnRemoteKey(3);
+    const learning = state().learnIrCode(3);
     await vi.advanceTimersByTimeAsync(0);
     await learning;
     expect(state().toasts.at(-1)?.message).toBe('This module has no IR receiver');

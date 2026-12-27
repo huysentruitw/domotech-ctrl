@@ -92,8 +92,9 @@ modules do not answer) and the HTTP server.
 
 | Where | What |
 |---|---|
-| `Modules.ini` (LittleFS) | Module type, address, initial data, settings, learned remote keys, and the names of the module and its pins |
+| `Modules.ini` (LittleFS) | Module type, address, initial data, settings, and the names of the module and its pins |
 | `Filter.ini` (LittleFS) | Filter id, name, type, connections and settings |
+| `IrCodes.ini` (LittleFS) | Number, name and code of the learned IR codes, shared by all modules with an IR receiver |
 | `State_<filter id>.ini` (LittleFS) | What a filter remembers across a restart |
 | NVS | Wi-Fi and MQTT credentials, hash of the API password |
 
@@ -101,6 +102,8 @@ Installed controllers keep these files across firmware updates, so treat them as
 
 - Connections refer to pins **by index** (`I0=A13:O3` is filter input 0 to output 3 of the module at address 13). Add new
   pins at the end; never reorder or remove existing ones.
+- An IR code has the same output on every module with an IR receiver: the first ones after the buttons, in the order of their
+  numbers. So the number of a code never changes, and `IIrCodeMatcher::MaxCodes` can go up but not down.
 - Filter and module type names, setting names and state keys are stored as text. Do not rename them.
 - `Members` of a group are filter ids. An unknown one is ignored when loading, and removing a filter takes it out of its
   groups.

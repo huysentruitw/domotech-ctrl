@@ -50,9 +50,11 @@ function resolveSettings(definitions = [], text) {
 
 const range = (n, valueType) => Array.from({ length: n }, () => valueType);
 
+const MAX_IR_CODES = 40;
+
 const MODULE_TYPES = {
   PushButton: (data) => ({ inputs: [], outputs: range((data >> 12) & 0xf, 'DigitalValue') }),
-  PushButtonWithIr: (_data, { remoteKeys = [] }) => ({ inputs: [], outputs: range(6 + remoteKeys.length, 'DigitalValue') }), // Always 6 buttons, like the firmware
+  PushButtonWithIr: () => ({ inputs: [], outputs: range(6 + MAX_IR_CODES, 'DigitalValue') }), // 6 buttons, and the IR codes that can be learned
   PushButtonWithTemperature: (data) => ({ inputs: [], outputs: [...range((data >> 12) & 0xf, 'DigitalValue'), 'TemperatureValue'] }),
   Dimmer: () => ({ inputs: range(16, 'DimmerControlValue'), outputs: [] }), // Always 16 channels, like the firmware
   Teleruptor: (data) => ({ inputs: range(data & 0xf, 'DigitalValue'), outputs: range(data & 0xf, 'DigitalValue') }),
@@ -74,11 +76,11 @@ const SAMPLE_MODULES = [
 const UNDETECTED_MODULES = [
   { type: 'Relais', address: 21, data: 0x0004 },
   { type: 'PushButtonWithIr', address: 22, data: 0x0000 },
+  { type: 'PushButtonWithIr', address: 23, data: 0x0000 },
 ];
 
-// A module "receives" a key at this request to learn one
+// A module "receives" an IR code at this request to learn one
 const REQUESTS_TO_LEARN = 3;
-const MAX_REMOTE_KEYS = 20;
 
 export function createMockController({ restartMs = 2000 } = {}) {
   let modules = structuredClone(SAMPLE_MODULES);
@@ -99,6 +101,7 @@ export function createMockController({ restartMs = 2000 } = {}) {
   let password = null;
   let firmwareUpdates = 0;
   let learningRequests = 0;
+  const irCodes = new Map();
   let partition = 'app0';
   let restartingUntil = 0;
 
@@ -121,7 +124,9 @@ export function createMockController({ restartMs = 2000 } = {}) {
 
   const isValidName = (name) => name.length > 0 && name.length <= 64 && !/[\x00-\x1f]/.test(name);
 
-  const pinsOf = (module) => MODULE_TYPES[module.type]?.(module.data, module) ?? { inputs: [], outputs: [] };
+  const isValidPinName = (name) => name.length <= 32 && !name.includes(',') && !/[\x00-\x1f\x7f]/.test(name);
+
+  const pinsOf = (module) => MODULE_TYPES[module.type]?.(module.data) ?? { inputs: [], outputs: [] };
 
   // Unlike for a filter, settings that are left out keep their value
   const moduleSettings = (module, changes = '') => resolveSettings(MODULE_SETTINGS[module.type], [module.settings, changes].filter(Boolean).join(','));
@@ -149,17 +154,15 @@ export function createMockController({ restartMs = 2000 } = {}) {
     return members.every(isValid) ? null : 'A member does not exist or cannot be in a group';
   }
 
-  const isWired = (module, output) =>
-    filters.some((f) => parseMappings(f.connections).some((m) => m.address === module.address && m.remote.join('') === `O${output}`));
+  const isIrCodeWired = (number) =>
+    filters.some((f) =>
+      parseMappings(f.connections).some((m) => modules.find((x) => x.address === m.address)?.type === 'PushButtonWithIr' && m.remote.join('') === `O${5 + number}`),
+    );
 
-  function findRemoteKeys(query) {
-    if (!query.get('address')) return { error: [400, 'Missing address'] };
-    const module = modules.find((m) => m.address === Number(query.get('address')));
-    if (!module) return { error: [404, 'Unknown module'] };
-    if (module.type !== 'PushButtonWithIr') return { error: [400, 'This module has no IR receiver'] };
-    const output = query.get('output') === null ? undefined : Number(query.get('output'));
-    if (output !== undefined && !(output >= 6 && output < 6 + (module.remoteKeys ?? []).length)) return { error: [400, 'This output is not a remote key'] };
-    return { module, output };
+  function findIrCode(query) {
+    const number = Number(query.get('number') ?? NaN);
+    if (!Number.isInteger(number) || number < 0) return { error: [400, 'Missing or invalid number'] };
+    return irCodes.has(number) ? { number } : { error: [404, 'Unknown IR code'] };
   }
 
   function removeFilters(shouldRemove) {
@@ -231,7 +234,6 @@ export function createMockController({ restartMs = 2000 } = {}) {
         describePins(lines, inputs, outputs, (_pin, direction, index) => module.names?.[`${direction}${index}`] ?? '');
         describeSettings(lines, MODULE_SETTINGS[module.type] ?? []);
         if (moduleSettings(module)) lines.push(`Settings=${moduleSettings(module)}`);
-        if (module.type === 'PushButtonWithIr') lines.push(`RemoteKeys=${(module.remoteKeys ?? []).flatMap((code, i) => (code ? [6 + i] : [])).join(',')}`);
         return lines.join('\n') + '\n';
       })
       .join('\n');
@@ -244,9 +246,14 @@ export function createMockController({ restartMs = 2000 } = {}) {
     modules
       .map((m) => {
         const names = Object.entries(m.names ?? {}).map(([pin, name]) => `${pin[0] === 'I' ? 'Input' : 'Output'}.${pin.slice(1)}=${name}\n`);
-        const remoteKeys = (m.remoteKeys ?? []).map((code, i) => `RemoteKey.${6 + i}=${code}\n`);
-        return `[Module]\nType=${m.type}\nAddress=${m.address}\nInitialData=${m.data.toString(16).padStart(4, '0')}\n${m.name ? `Name=${m.name}\n` : ''}${moduleSettings(m) ? `Settings=${moduleSettings(m)}\n` : ''}${remoteKeys.join('')}${names.join('')}`;
+        return `[Module]\nType=${m.type}\nAddress=${m.address}\nInitialData=${m.data.toString(16).padStart(4, '0')}\n${m.name ? `Name=${m.name}\n` : ''}${moduleSettings(m) ? `Settings=${moduleSettings(m)}\n` : ''}${names.join('')}`;
       })
+      .join('\n');
+
+  const irCodesFile = () =>
+    [...irCodes]
+      .sort(([a], [b]) => a - b)
+      .map(([number, { name, code }]) => `[IrCode]\nNumber=${number}\n${name ? `Name=${name}\n` : ''}Code=${code}\n`)
       .join('\n');
 
   function info() {
@@ -272,7 +279,7 @@ export function createMockController({ restartMs = 2000 } = {}) {
     'GET /': () => [200, info()],
     'GET /known-filters': () => [200, knownFilters()],
     'GET /configuration/modules': () => [200, moduleDescriptors()],
-    'GET /files': () => [200, ['Modules.ini', ...(filters.length ? ['Filter.ini'] : [])].join('\n') + '\n'],
+    'GET /files': () => [200, ['Modules.ini', ...(filters.length ? ['Filter.ini'] : []), ...(irCodes.size ? ['IrCodes.ini'] : [])].join('\n') + '\n'],
     'GET /diagnostics': () => [200, `Modules not answering: none\n\nLast restart: power on\n\nInternal RAM free: 251648 bytes\nInternal RAM minimum free: 240296 bytes\nInternal RAM largest free block: 155648 bytes\n\nPSRAM free: 8204312 bytes\nPSRAM minimum free: 8190104 bytes\nPSRAM largest free block: 8126464 bytes\n\nTask             Minimum free stack (bytes)\nhttpd            5452\nmock             9999\n`],
     'POST /configuration/detect-modules': () => {
       const found = UNDETECTED_MODULES.filter((m) => !modules.some((x) => x.address === m.address));
@@ -290,7 +297,6 @@ export function createMockController({ restartMs = 2000 } = {}) {
       if (sections.length !== 1) return [400, 'Expected exactly one [Module] section'];
 
       const { inputs, outputs } = pinsOf(module);
-      const isValidPinName = (name) => name.length <= 32 && !name.includes(',') && !/[\x00-\x1f\x7f]/.test(name);
       let moduleName = module.name;
       let requestedSettings = '';
       const updates = [];
@@ -336,31 +342,48 @@ export function createMockController({ restartMs = 2000 } = {}) {
       removeFilters((f) => (parseMappings(f.connections) ?? []).some((m) => m.address === address));
       return [200, 'Module forgotten'];
     },
-    'POST /configuration/learn-remote-key': (query) => {
-      const { module, output, error } = findRemoteKeys(query);
-      if (error) return error;
-      const keys = (module.remoteKeys ??= []);
-      const free = keys.findIndex((code, i) => !code && !isWired(module, 6 + i));
-      const index = output !== undefined ? output - 6 : free >= 0 ? free : keys.length;
-      if (index >= MAX_REMOTE_KEYS) return [400, 'This module cannot learn more remote keys'];
-      if (++learningRequests < REQUESTS_TO_LEARN) return [200, 'Waiting for a remote key'];
+    'POST /configuration/learn-ir-code': (query) => {
+      if (!query.get('address')) return [400, 'Missing address'];
+      const module = modules.find((m) => m.address === Number(query.get('address')));
+      if (!module) return [404, 'Unknown module'];
+      if (module.type !== 'PushButtonWithIr') return [400, 'This module has no IR receiver'];
+
+      let number = 1;
+      if (query.has('number')) {
+        const found = findIrCode(query);
+        if (found.error) return found.error;
+        number = found.number;
+      } else {
+        while (irCodes.has(number)) number++;
+        if (number > MAX_IR_CODES) return [400, 'The controller cannot learn more IR codes, forget one first'];
+      }
+
+      if (++learningRequests < REQUESTS_TO_LEARN) return [200, 'Waiting for an IR code'];
       learningRequests = 0;
-      keys[index] = `F8${Array.from({ length: 20 }, () => (Math.random() < 0.5 ? '11' : '13')).join('')}`;
-      return [200, `Learned output ${6 + index}`];
+      const code = `F8${Array.from({ length: 20 }, () => (Math.random() < 0.5 ? '11' : '13')).join('')}`;
+      irCodes.set(number, { name: irCodes.get(number)?.name ?? '', code });
+      return [200, `Learned IR code ${number}`];
     },
-    'POST /configuration/forget-remote-key': (query) => {
-      const { module, output, error } = findRemoteKeys(query);
+    'POST /configuration/rename-ir-code': (query, body) => {
+      const { number, error } = findIrCode(query);
       if (error) return error;
-      if (output === undefined) return [400, 'Missing or invalid output'];
-      if (isWired(module, output)) return [400, 'This remote key is still connected to a filter'];
-      module.remoteKeys[output - 6] = '';
-      delete module.names?.[`O${output}`];
-      while (module.remoteKeys.at(-1) === '' && !isWired(module, 5 + module.remoteKeys.length)) module.remoteKeys.pop();
-      return [200, 'Remote key forgotten'];
+      const name = parseIniSections(body).find((s) => s.name === 'IrCode')?.values.Name;
+      if (name === undefined) return [400, 'Expected an [IrCode] section with a Name'];
+      if (!isValidPinName(name)) return [400, 'Invalid name: at most 32 characters, no commas, line breaks or surrounding spaces'];
+      irCodes.set(number, { ...irCodes.get(number), name });
+      return [200, 'IR code renamed'];
+    },
+    'POST /configuration/forget-ir-code': (query) => {
+      const { number, error } = findIrCode(query);
+      if (error) return error;
+      if (isIrCodeWired(number)) return [400, 'This IR code is still connected to a filter'];
+      irCodes.delete(number);
+      return [200, 'IR code forgotten'];
     },
     'POST /configuration/forget-everything': () => {
       modules = [];
       filters = [];
+      irCodes.clear();
       return [200, 'Forgot all modules and filters'];
     },
     'POST /configuration/filter': (_query, body) => {
@@ -428,7 +451,7 @@ export function createMockController({ restartMs = 2000 } = {}) {
 
   const readFile = (pathname) => {
     const name = decodeURIComponent(pathname.slice('/files/'.length));
-    return [200, name === 'Modules.ini' ? modulesFile() : name === 'Filter.ini' ? filterFile() : ''];
+    return [200, name === 'Modules.ini' ? modulesFile() : name === 'Filter.ini' ? filterFile() : name === 'IrCodes.ini' ? irCodesFile() : ''];
   };
 
   return {
@@ -443,5 +466,6 @@ export function createMockController({ restartMs = 2000 } = {}) {
     },
     get filters() { return filters; },
     get modules() { return modules; },
+    irCodes,
   };
 }

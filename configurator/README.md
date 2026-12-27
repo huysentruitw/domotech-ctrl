@@ -51,16 +51,18 @@ and in the configurator.
 | --- | --- |
 | `GET /` | Status in the top bar, refreshed every 30 seconds, including whether a password is set and the firmware version and partition; never needs the password |
 | `GET /known-filters` | The filter palette and filter pins |
-| `GET /configuration/modules` | Modules, their pins, the names of both, the settings of modules that have them, and which outputs have a learned remote key |
+| `GET /configuration/modules` | Modules, their pins, the names of both, and the settings of modules that have them |
 | `POST /configuration/update-module?address=` | Naming a module and its pins and changing its settings, all or nothing; what is left out stays as it is |
 | `GET /files/Filter.ini` | The filters on the controller |
+| `GET /files/IrCodes.ini` | The numbers and names of the learned IR codes |
 | `POST /configuration/filter` | Creating a filter; answers with the id it got |
 | `POST /configuration/update-filter?id=` | Changing a filter's wires, settings or name, all or nothing; not its type |
 | `POST /configuration/remove-filter?id=` | Removing a filter |
 | `POST /configuration/detect-modules` | Detect modules |
 | `POST /configuration/forget-module?address=` | Forget module (also removes the filters wired to it) |
-| `POST /configuration/learn-remote-key?address=` | Learning a key of a remote control; sent every second until the answer is `Learned output <n>`. With `&output=`, the key replaces the one of that output |
-| `POST /configuration/forget-remote-key?address=&output=` | Forgetting a learned key; refused while a filter is wired to it |
+| `POST /configuration/learn-ir-code?address=` | Learning the IR code that this module receives; sent every second until the answer is `Learned IR code <n>`. With `&number=`, it replaces that code |
+| `POST /configuration/rename-ir-code?number=` | Naming a learned IR code |
+| `POST /configuration/forget-ir-code?number=` | Forgetting a learned IR code; refused while a filter is wired to it on any module |
 | `POST /configuration/forget-everything` | Device panel, danger zone |
 | `GET /diagnostics`, `GET /files`, `GET /files/<name>` | Device panel |
 | `POST /reset` | Device panel, danger zone; also clears the password |
@@ -92,16 +94,21 @@ A module with a temperature sensor has a temperature offset in the inspector, wh
 measures. Everything wired to the sensor gets the corrected temperature. It is stored in `Modules.ini` too
 (`Settings=TemperatureOffset:-1.5`).
 
-A push button module with an IR receiver can learn up to 20 keys of a remote control. Select the module, choose **Learn a
-key**, point the remote at the module and press the key. The key becomes an output pin after the six buttons, to name and
-wire like a button. It works for as long as the key is held, but some remotes only send their code once, so do not count on
-holding a key to dim. When a key only works every other time, the remote alternates between two codes: learn the key a second time and
-wire both pins to the same input. Forgetting a key keeps the other keys on their pins.
+A push button module with an IR receiver can learn the keys of a remote control. Select the module, choose **Learn an IR
+code**, point the remote at the module and press the key. The code becomes an output pin, after the six buttons, of every
+module with an IR receiver, so learn a key once and wire it on each module to what it has to do there. The controller keeps
+up to 40 codes, with their names, in `IrCodes.ini`.
+
+A pin is on for as long as the key is held, but some remotes only send their code once, so do not count on holding a key to
+dim. When a key only works every other time, the remote alternates between two codes: learn the key a second time and wire
+both pins to the same input. When two modules in the same room receive the same key, do not wire both to the same light: it
+could switch twice. Forgetting a code keeps the others on their pins.
 
 The members of a group are picked in the inspector after selecting the group; the canvas shows how many there are, not
 wires to them.
 
-Module operations (detect, forget, learning and forgetting remote keys) act on the controller right away and reload the configuration.
+Module operations (detect, forget) and everything about IR codes (learning, naming, forgetting) act on the controller right
+away and reload the configuration.
 
 The canvas enforces what the firmware enforces: wires run from an output to an input of the same value type, between a
 filter and a module; an input takes several wires, and the highest value counts; a filter holds at most 16 wires and needs
@@ -119,7 +126,7 @@ changes to review and Apply. A filter with the same name and type as one on the 
 filter; the other filters on the controller are removed. Modules cannot be created, so detect them first: the restore
 lists modules that are missing or of another type, and wires to a missing module block Apply until they are removed.
 
-Learned remote keys are not in the backup. On a new controller, learn them again in the same order before restoring.
+Learned IR codes are not in the backup. On a new controller, learn them again in the same order before restoring.
 
 The backup is saved like a browser download, so where it lands depends on the webview (normally the downloads folder).
 

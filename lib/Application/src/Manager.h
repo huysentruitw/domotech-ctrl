@@ -6,8 +6,9 @@
 #include "UpdateFilterResult.h"
 #include "FilterCollection.h"
 #include "FilterStateStore.h"
+#include "IrCodeCollection.h"
+#include "IrCodeLearner.h"
 #include "ModuleCollection.h"
-#include "RemoteKeyLearner.h"
 #include "ScanLed.h"
 
 #include <Filter.h>
@@ -41,8 +42,9 @@ public:
     UpdateModuleStatus UpdateModule(uint8_t address, std::optional<std::string_view> name, const std::vector<PinNameUpdate>& pinNames, std::string_view settings = {}) noexcept;
     bool ForgetModule(uint8_t address) noexcept;
 
-    RemoteKeyResult LearnRemoteKey(uint8_t address, std::optional<uint8_t> output = std::nullopt) noexcept;
-    RemoteKeyStatus ForgetRemoteKey(uint8_t address, uint8_t output) noexcept;
+    IrCodeResult LearnIrCode(uint8_t address, std::optional<uint8_t> number = std::nullopt) noexcept;
+    IrCodeStatus RenameIrCode(uint8_t number, std::string_view name) noexcept;
+    IrCodeStatus ForgetIrCode(uint8_t number) noexcept;
 
     void ForgetEverything() noexcept;
 
@@ -58,8 +60,9 @@ private:
     IBridge& m_bridge;
     BusDriver m_busDriver;
     Bus m_bus;
+    IrCodeCollection m_irCodes;
+    IrCodeLearner m_irCodeLearner;
     ModuleCollection m_modules;
-    RemoteKeyLearner m_remoteKeyLearner;
     FilterCollection m_filters;
     FilterStateStore m_filterStates;
 
@@ -69,4 +72,5 @@ private:
     std::unique_ptr<Filter> CreateAndConnectFilter(std::string_view id, std::string_view name, std::string_view typeName, std::string_view connections, std::string_view settings, CreateFilterResult& result) noexcept;
     CreateFilterStatus TrySetMembers(Filter& filter, std::string_view members) const noexcept;
     void LinkGroups() noexcept;
+    bool IsIrCodeConnected(uint8_t number) const noexcept;
 };

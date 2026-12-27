@@ -618,8 +618,9 @@ h1, h2 { margin: 0; }
 .mapping-text { flex: 1; min-width: 0; color: var(--muted); }
 .mapping-text b { color: var(--text); font-weight: 600; }
 .pin-table { margin-top: 6px; }
-.pin-table li { display: flex; align-items: center; gap: 8px; padding: 1px 0; font-size: 12.5px; }
+.pin-table li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; padding: 1px 0; font-size: 12.5px; }
 .pin-table .pin-key { width: 26px; }
+.ir-signal { flex: 1 0 calc(100% - 60px); height: 12px; margin: 3px 0 5px 52px; fill: var(--vt-digital); }
 .type-dot.hollow { background: transparent; box-shadow: inset 0 0 0 2px var(--vt); }
 .pin-name-field {
   flex: 1;

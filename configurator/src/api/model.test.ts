@@ -171,16 +171,16 @@ describe('IR codes', () => {
     `[Module]\nId=A22\nType=${type}\nAddress=22\nName=\n${Array.from({ length: outputs }, (_, i) => `Output.${i}=,DigitalValue\n`).join('')}IrCode.6=F8111\nIrCode.8=F8333\n`;
   const parse = (type: string, outputs: number) => {
     const [module] = parseModuleDescriptors(descriptor(type, outputs));
-    return { outputs: module.outputs.map((pin) => pin.index), hasIrCodes: module.hasIrCodes };
+    return { outputs: module.outputs.map((pin) => pin.index), irCodes: module.irCodes };
   };
 
-  it('leaves out the outputs without a learned code', () => {
-    expect(parse('PushButtonWithIr', 26)).toEqual({ outputs: [0, 1, 2, 3, 4, 5, 6, 8], hasIrCodes: true });
+  it('reads the learned codes and leaves out the outputs without one', () => {
+    expect(parse('PushButtonWithIr', 26)).toEqual({ outputs: [0, 1, 2, 3, 4, 5, 6, 8], irCodes: { 6: 'F8111', 8: 'F8333' } });
   });
 
   it('leaves other modules alone, and firmware that only knows the buttons', () => {
-    expect(parse('PushButton', 8)).toEqual({ outputs: [0, 1, 2, 3, 4, 5, 6, 7], hasIrCodes: undefined });
-    expect(parse('PushButtonWithIr', 6)).toEqual({ outputs: [0, 1, 2, 3, 4, 5], hasIrCodes: undefined });
+    expect(parse('PushButton', 8)).toEqual({ outputs: [0, 1, 2, 3, 4, 5, 6, 7], irCodes: undefined });
+    expect(parse('PushButtonWithIr', 6)).toEqual({ outputs: [0, 1, 2, 3, 4, 5], irCodes: undefined });
   });
 
   it('numbers the outputs after the six buttons', () => {

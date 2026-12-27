@@ -46,8 +46,8 @@ export interface ModuleInfo {
   /** Undefined when this type of module has no settings */
   settingDefs?: SettingDef[];
   settings?: Settings;
-  /** Set when it can learn IR codes. Its outputs are then the buttons and those with a learned code */
-  hasIrCodes?: boolean;
+  /** The learned IR codes by output; undefined when it cannot learn any. An output for an IR code is only listed when it has one */
+  irCodes?: Record<number, string>;
 }
 
 /** "I0=A13:O3": filter pin I0 to output 3 of module 13 */
@@ -217,11 +217,17 @@ export function isValidSetting(def: SettingDef, value: number): boolean {
 }
 
 /** The controller lists an output for every IR code that can be learned, and `IrCode.<output>` for the learned ones */
-function parseModulePins(section: IniSection, type: string): Pick<ModuleInfo, 'inputs' | 'outputs' | 'hasIrCodes'> {
+function parseModulePins(section: IniSection, type: string): Pick<ModuleInfo, 'inputs' | 'outputs' | 'irCodes'> {
   const { inputs, outputs } = parsePins(section);
   const isForIrCode = (pin: PinDef) => irCodeNumber(type, pin) !== undefined;
   if (!outputs.some(isForIrCode)) return { inputs, outputs };
-  return { inputs, outputs: outputs.filter((pin) => !isForIrCode(pin) || getValue(section, `IrCode.${pin.index}`) !== undefined), hasIrCodes: true };
+
+  const irCodes: Record<number, string> = {};
+  for (const { index } of outputs.filter(isForIrCode)) {
+    const code = getValue(section, `IrCode.${index}`);
+    if (code !== undefined) irCodes[index] = code;
+  }
+  return { inputs, outputs: outputs.filter((pin) => !isForIrCode(pin) || pin.index in irCodes), irCodes };
 }
 
 /** GET /configuration/modules */

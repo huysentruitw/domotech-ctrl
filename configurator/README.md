@@ -94,7 +94,8 @@ measures. Everything wired to the sensor gets the corrected temperature. It is s
 
 A push button module with an IR receiver can learn up to 20 IR codes. Select the module, choose **Learn an IR code**, point
 the remote at the module and briefly press the key. The code becomes an output pin after the six buttons, to name and wire
-like a button. Each module has its own codes: to use a key on two modules, learn it on both.
+like a button. Each module has its own codes: to use a key on two modules, learn it on both. Below the name of the pin is a
+drawing of the light pulses of the code.
 
 A pin is on for as long as the key is held, but some remotes only send their code once, so do not count on holding a key to
 dim. When a key only works every other time, the remote alternates between two codes: learn the key a second time and wire
@@ -145,7 +146,7 @@ original configuration software.
 
 ```
 src/api/        INI parsing, the data model, the HTTP client
-src/domain/     draft filters, wiring rules, diffing against the controller, backups, auto layout, button labels (pure, unit tested)
+src/domain/     draft filters, wiring rules, diffing against the controller, backups, auto layout, button labels, IR signals (pure, unit tested)
 src/state/      the zustand store: loading, editing, applying
 src/ui/         React components: canvas, nodes, sidebar, inspector, changes bar, device panel, button labels
 mock/           the fake controller (also used by the store tests)

@@ -1,7 +1,7 @@
-import { Trash2, Unplug, X } from 'lucide-react';
+import { Radio, RotateCw, Trash2, Unplug, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
-import { MAX_MAPPINGS_PER_FILTER, formatMapping, isValidSetting, pinKey, type FilterTypeDef, type Mapping, type SettingDef, type Settings } from '../api/model';
+import { MAX_MAPPINGS_PER_FILTER, formatMapping, irCodeNumber, isValidSetting, pinKey, type FilterTypeDef, type Mapping, type SettingDef, type Settings } from '../api/model';
 import { findPin, parseNodeId, possibleMembers, validateName, type DraftFilter } from '../domain/draft';
 import { orderModulePins } from '../domain/layout';
 import { useStore } from '../state/store';
@@ -225,6 +225,49 @@ function FilterInspector({ filter }: { filter: DraftFilter }) {
   );
 }
 
+function IrCodesField({ address }: { address: number }) {
+  const learning = useStore((s) => s.learning);
+  const learnIrCode = useStore((s) => s.learnIrCode);
+  const cancelLearning = useStore((s) => s.cancelLearning);
+  const busy = useStore((s) => s.busy);
+  const isLearning = learning?.address === address;
+
+  return (
+    <div className="field">
+      <span className="field-label">IR codes</span>
+      <p className="hint" role="status">
+        {isLearning
+          ? `Point the remote at this module and briefly press the key${learning.output === undefined ? '' : ` for O${learning.output}`}.`
+          : 'Learned codes are pins of this module, to name and wire like its buttons.'}
+      </p>
+      {isLearning ? (
+        <button className="button block" onClick={cancelLearning}><X size={15} /> Cancel</button>
+      ) : (
+        <button className="button block" onClick={() => learnIrCode(address)} disabled={!!busy || !!learning}>
+          <Radio size={15} /> Learn an IR code
+        </button>
+      )}
+    </div>
+  );
+}
+
+function IrCodeButtons({ address, output, isWired }: { address: number; output: number; isWired: boolean }) {
+  const learnIrCode = useStore((s) => s.learnIrCode);
+  const forgetIrCode = useStore((s) => s.forgetIrCode);
+  const disabled = useStore((s) => !!s.busy || !!s.learning);
+
+  return (
+    <>
+      <button className="icon-button" onClick={() => learnIrCode(address, output)} disabled={disabled} title="Learn this code again, or another key for it">
+        <RotateCw size={14} />
+      </button>
+      <button className="icon-button" onClick={() => forgetIrCode(address, output)} disabled={disabled || isWired} title={isWired ? 'Unplug its wires first to forget this code' : 'Forget this code'}>
+        <Trash2 size={14} />
+      </button>
+    </>
+  );
+}
+
 function ModuleInspector({ address }: { address: number }) {
   const module = useModule(address);
   const applyError = useStore((s) => s.applyErrors[`module:${address}`]);
@@ -257,6 +300,8 @@ function ModuleInspector({ address }: { address: number }) {
 
       <SettingsField owner={module.id} defs={module.settingDefs ?? []} values={module.settings ?? {}} onChange={(name, value) => setModuleSetting(address, name, value)} />
 
+      {module.hasIrCodes && <IrCodesField address={address} />}
+
       <div className="field">
         <span className="field-label">Pin names <span className="count">{module.inputs.length + module.outputs.length}</span></span>
         <span className="field-hint">Name the pins after what they are wired to; the controller stores the names.</span>
@@ -268,6 +313,7 @@ function ModuleInspector({ address }: { address: number }) {
                 <span className={`type-dot ${valueTypeClass(pin.valueType)}${users.length > 0 ? '' : ' hollow'}`} />
                 <span className="pin-key">{pinKey(pin)}</span>
                 <PinNameField address={address} moduleType={module.type} pin={pin} />
+                {irCodeNumber(module.type, pin) !== undefined && <IrCodeButtons address={address} output={pin.index} isWired={users.length > 0} />}
               </li>
             );
           })}

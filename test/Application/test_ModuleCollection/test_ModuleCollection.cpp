@@ -547,6 +547,30 @@ void ModuleCollection_DescribeNotAnswering_IgnoresAFewFailedPolls()
     TEST_ASSERT_EQUAL_STRING("A11", collection.DescribeNotAnswering().c_str());
 }
 
+static void AssertStoredAs(std::string_view stored, std::string_view expected)
+{
+    MockBus bus;
+    MockStorage storage;
+    storage.AddTestFile("modules.ini", stored);
+    ModuleCollection collection(storage, "modules.ini");
+    collection.LoadFromFile([&](ModuleType type, uint8_t address, uint16_t initialData) { return CreateRealModule(bus, type, address, initialData); });
+
+    TEST_ASSERT_TRUE(collection.SaveToFile());
+    TEST_ASSERT_EQUAL_STRING(std::string(expected).c_str(), ReadFile(storage, "modules.ini").c_str());
+}
+
+void ModuleCollection_LoadFromFile_LoadsWhatAModuleStored()
+{
+    constexpr char File[] = "[Module]\nType=PushButtonWithIr\nAddress=9\nInitialData=0000\nIrCode.6=F8111\nIrCode.8=F8333\nOutput.6=Volume up\n";
+    AssertStoredAs(File, File);
+}
+
+void ModuleCollection_LoadFromFile_IgnoresUnknownKeys()
+{
+    constexpr char File[] = "[Module]\nType=PushButton\nAddress=9\nInitialData=8000\n";
+    AssertStoredAs(std::string(File) + "IrCode.6=F8111\nFuture=1\n", File);
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -575,6 +599,8 @@ int main()
     RUN_TEST(ModuleCollection_Clear_RemovesModulesAndFile);
     RUN_TEST(ModuleCollection_DescribeNotAnswering_ListsThemUntilTheyAnswerAgain);
     RUN_TEST(ModuleCollection_DescribeNotAnswering_IgnoresAFewFailedPolls);
+    RUN_TEST(ModuleCollection_LoadFromFile_LoadsWhatAModuleStored);
+    RUN_TEST(ModuleCollection_LoadFromFile_IgnoresUnknownKeys);
     
     return UNITY_END();
 }

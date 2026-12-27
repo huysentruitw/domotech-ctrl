@@ -6,6 +6,7 @@
 #include "UpdateFilterResult.h"
 #include "FilterCollection.h"
 #include "FilterStateStore.h"
+#include "IrCodeLearner.h"
 #include "ModuleCollection.h"
 #include "ScanLed.h"
 
@@ -39,6 +40,8 @@ public:
     std::string DescribeModulesNotAnswering() noexcept;
     UpdateModuleStatus UpdateModule(uint8_t address, std::optional<std::string_view> name, const std::vector<PinNameUpdate>& pinNames, std::string_view settings = {}) noexcept;
     bool ForgetModule(uint8_t address) noexcept;
+    IrCodeResult LearnIrCode(uint8_t address, std::optional<uint8_t> output = std::nullopt) noexcept;
+    IrCodeStatus ForgetIrCode(uint8_t address, uint8_t output) noexcept;
     void ForgetEverything() noexcept;
 
     CreateFilterResult CreateFilter(std::string_view name, std::string_view typeName, std::string_view connections, std::string_view settings = {}, std::string_view members = {}) noexcept;
@@ -54,6 +57,7 @@ private:
     BusDriver m_busDriver;
     Bus m_bus;
     ModuleCollection m_modules;
+    IrCodeLearner m_irCodeLearner;
     FilterCollection m_filters;
     FilterStateStore m_filterStates;
 

@@ -46,6 +46,8 @@ export interface ModuleInfo {
   /** Undefined when this type of module has no settings */
   settingDefs?: SettingDef[];
   settings?: Settings;
+  /** Set when it can learn IR codes. Its outputs are then the buttons and those with a learned code */
+  hasIrCodes?: boolean;
 }
 
 /** "I0=A13:O3": filter pin I0 to output 3 of module 13 */
@@ -94,6 +96,13 @@ export function validatePassword(password: string): string | null {
   if (password.trim() !== password) return 'No spaces at the start or end';
   return null;
 }
+
+/** NumberOfButtons in the firmware: the outputs after them are for IR codes */
+const FIRST_IR_CODE_OUTPUT = 6;
+
+/** 1 for the first pin after the buttons of a module with an IR receiver; undefined when the pin is not for an IR code */
+export const irCodeNumber = (moduleType: string, pin: PinRef): number | undefined =>
+  moduleType === 'PushButtonWithIr' && pin.direction === 'O' && pin.index >= FIRST_IR_CODE_OUTPUT ? pin.index - FIRST_IR_CODE_OUTPUT + 1 : undefined;
 
 export const pinKey = (pin: PinRef): string => `${pin.direction}${pin.index}`;
 
@@ -207,6 +216,14 @@ export function isValidSetting(def: SettingDef, value: number): boolean {
   return Math.abs(steps - Math.round(steps)) < 0.001;
 }
 
+/** The controller lists an output for every IR code that can be learned, and `IrCode.<output>` for the learned ones */
+function parseModulePins(section: IniSection, type: string): Pick<ModuleInfo, 'inputs' | 'outputs' | 'hasIrCodes'> {
+  const { inputs, outputs } = parsePins(section);
+  const isForIrCode = (pin: PinDef) => irCodeNumber(type, pin) !== undefined;
+  if (!outputs.some(isForIrCode)) return { inputs, outputs };
+  return { inputs, outputs: outputs.filter((pin) => !isForIrCode(pin) || getValue(section, `IrCode.${pin.index}`) !== undefined), hasIrCodes: true };
+}
+
 /** GET /configuration/modules */
 export function parseModuleDescriptors(text: string): ModuleInfo[] {
   return parseIni(text)
@@ -222,7 +239,7 @@ export function parseModuleDescriptors(text: string): ModuleInfo[] {
         type,
         address,
         name: getValue(section, 'Name') ?? '',
-        ...parsePins(section),
+        ...parseModulePins(section, type),
         ...(settingDefs.length > 0 && { settingDefs, settings }),
       }];
     })
@@ -302,6 +319,12 @@ export function parseDeviceInfo(text: string): DeviceInfo {
   }
 
   return info;
+}
+
+/** The output of the learned IR code; null while the controller waits for one */
+export function parseLearnedOutput(text: string): number | null {
+  const match = /Learned output (\d+)/i.exec(text);
+  return match ? Number(match[1]) : null;
 }
 
 export function parseDetectedModules(text: string): number | null {

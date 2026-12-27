@@ -28,7 +28,7 @@ vi.mock('../api/transport', async (importOriginal) => {
   };
 });
 
-const { useStore, RESTART_TIMEOUT_MS } = await import('./store');
+const { useStore, LEARN_TIMEOUT_MS, RESTART_TIMEOUT_MS } = await import('./store');
 const state = () => useStore.getState();
 const filterKey = (name: string) => state().draft.find((f) => f.name === name)!.key;
 const pendingChanges = () => computeChanges(state().deviceFilters, state().draft);
@@ -718,5 +718,90 @@ describe('groups', () => {
     expect(deviceFilter('Downstairs')).toBeUndefined();
     expect(state().applyErrors[group]).toBe('Hall is not on the controller yet');
     expect(state().draft.find((f) => f.key === group)!.members).toHaveLength(2);
+  });
+});
+
+describe('IR codes', () => {
+  const codes = () => device.controller!.modules.find((m) => m.address === 22)!.irCodes ?? {};
+  const codePins = () => state().modules.find((m) => m.address === 22)!.outputs.slice(6).map((pin) => [pin.index, pin.name]);
+  const learn = async (output?: number) => {
+    const learning = state().learnIrCode(22, output);
+    await vi.runAllTimersAsync();
+    await learning;
+  };
+
+  beforeEach(async () => {
+    await state().detectModules();
+    vi.useFakeTimers();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('waits for a code, which becomes a pin to name and wire like a button', async () => {
+    state().renameFilter(filterKey('Garden'), 'Tuin');
+    expect(codePins()).toEqual([]);
+    await learn();
+
+    expect(device.requests.filter((r) => r === 'POST /configuration/learn-ir-code?address=22')).toHaveLength(3);
+    expect(state().learning).toBeNull();
+    expect(codePins()).toEqual([[6, '']]);
+    expect(filterKey('Tuin')).toBeDefined(); // Unapplied changes stay
+
+    state().renameModulePin(22, { direction: 'O', index: 6 }, 'Mute');
+    wire([moduleNodeId(22), 'O6'], [filterNodeId(filterKey('Tuin')), 'I0']);
+    await state().applyChanges();
+    expect(state().applyErrors).toEqual({});
+    expect(codePins()).toEqual([[6, 'Mute']]);
+    expect(deviceFilter('Tuin')?.connections).toContain('I0=A22:O6');
+  });
+
+  it('replaces and forgets a code without moving the others', async () => {
+    await learn();
+    await learn();
+    const { 6: first, 7: second } = codes();
+
+    await learn(6);
+    expect(codes()[6]).not.toBe(first);
+    expect(codes()[7]).toBe(second);
+
+    await state().forgetIrCode(22, 6);
+    expect(codePins()).toEqual([[7, '']]);
+    expect(codes()).toEqual({ 7: second });
+
+    await learn();
+    expect(codePins()).toEqual([[6, ''], [7, '']]);
+  });
+
+  it('stops when canceled', async () => {
+    const learning = state().learnIrCode(22);
+    await vi.advanceTimersByTimeAsync(0);
+    state().cancelLearning();
+    await vi.runAllTimersAsync();
+    await learning;
+
+    expect(device.requests.filter((r) => r.includes('learn-ir-code'))).toHaveLength(1);
+    expect(codePins()).toEqual([]);
+  });
+
+  it('gives up when no code arrives', async () => {
+    const controller = device.controller!;
+    device.controller = {
+      ...controller,
+      handle: (method, path, ...rest) => (path.includes('learn-ir-code') ? [200, 'Waiting for an IR code'] : controller.handle(method, path, ...rest)),
+    } as MockController;
+    const startedAt = Date.now();
+    const learning = state().learnIrCode(22);
+    await vi.advanceTimersByTimeAsync(LEARN_TIMEOUT_MS + 1_000);
+    await learning;
+
+    expect(state().learning).toBeNull();
+    expect(Date.now() - startedAt).toBeLessThanOrEqual(LEARN_TIMEOUT_MS + 1_000);
+    expect(codePins()).toEqual([]);
+  });
+
+  it('shows why the controller refuses', async () => {
+    const learning = state().learnIrCode(3);
+    await vi.advanceTimersByTimeAsync(0);
+    await learning;
+    expect(state().toasts.at(-1)?.message).toBe('This module has no IR receiver');
   });
 });

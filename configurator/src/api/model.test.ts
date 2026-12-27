@@ -12,6 +12,8 @@ import {
   parseFiltersFile,
   parseKnownFilters,
   moduleUpdateToIni,
+  irCodeNumber,
+  parseLearnedOutput,
   parseModuleDescriptors,
   parseSettings,
   validatePassword,
@@ -161,6 +163,35 @@ describe('module and pin names', () => {
     expect(writeIni([moduleUpdateToIni({ pins })])).toBe('[Module]\nInput.0=Living\nOutput.3=\n');
     expect(writeIni([moduleUpdateToIni({ name: 'Fuse box', pins })])).toBe('[Module]\nName=Fuse box\nInput.0=Living\nOutput.3=\n');
     expect(writeIni([moduleUpdateToIni({ name: '', pins: [] })])).toBe('[Module]\nName=\n');
+  });
+});
+
+describe('IR codes', () => {
+  const descriptor = (type: string, outputs: number) =>
+    `[Module]\nId=A22\nType=${type}\nAddress=22\nName=\n${Array.from({ length: outputs }, (_, i) => `Output.${i}=,DigitalValue\n`).join('')}IrCode.6=F8111\nIrCode.8=F8333\n`;
+  const parse = (type: string, outputs: number) => {
+    const [module] = parseModuleDescriptors(descriptor(type, outputs));
+    return { outputs: module.outputs.map((pin) => pin.index), hasIrCodes: module.hasIrCodes };
+  };
+
+  it('leaves out the outputs without a learned code', () => {
+    expect(parse('PushButtonWithIr', 26)).toEqual({ outputs: [0, 1, 2, 3, 4, 5, 6, 8], hasIrCodes: true });
+  });
+
+  it('leaves other modules alone, and firmware that only knows the buttons', () => {
+    expect(parse('PushButton', 8)).toEqual({ outputs: [0, 1, 2, 3, 4, 5, 6, 7], hasIrCodes: undefined });
+    expect(parse('PushButtonWithIr', 6)).toEqual({ outputs: [0, 1, 2, 3, 4, 5], hasIrCodes: undefined });
+  });
+
+  it('numbers the outputs after the six buttons', () => {
+    expect(irCodeNumber('PushButtonWithIr', { direction: 'O', index: 5 })).toBeUndefined();
+    expect(irCodeNumber('PushButtonWithIr', { direction: 'O', index: 6 })).toBe(1);
+    expect(irCodeNumber('PushButton', { direction: 'O', index: 6 })).toBeUndefined();
+  });
+
+  it('reads the answer to a request to learn one', () => {
+    expect(parseLearnedOutput('Waiting for an IR code')).toBeNull();
+    expect(parseLearnedOutput('Learned output 12')).toBe(12);
   });
 });
 

@@ -76,6 +76,12 @@ export interface ApplyProgress {
   current?: string;
 }
 
+/** The module that waits for an IR code, and the output when the code replaces another */
+export interface IrCodeLearning {
+  address: number;
+  output?: number;
+}
+
 interface State {
   host: string;
   password: string;
@@ -99,6 +105,7 @@ interface State {
   busy: string | null;
   applyProgress?: ApplyProgress;
   firmwareUpdate?: 'uploading' | 'restarting';
+  learning: IrCodeLearning | null;
   applyErrors: Record<string, string>;
 
   toasts: Toast[];
@@ -140,6 +147,9 @@ interface Actions {
 
   detectModules(): Promise<void>;
   forgetModule(address: number): Promise<void>;
+  learnIrCode(address: number, output?: number): Promise<void>;
+  cancelLearning(): void;
+  forgetIrCode(address: number, output: number): Promise<void>;
   forgetEverything(): Promise<void>;
   factoryReset(): Promise<void>;
 
@@ -168,6 +178,9 @@ const isUnauthorized = (error: unknown): boolean => error instanceof DeviceError
 const RESTART_GRACE_MS = 3_000;
 const RESTART_POLL_INTERVAL_MS = 2_000;
 export const RESTART_TIMEOUT_MS = 120_000;
+
+const LEARN_POLL_INTERVAL_MS = 1_000;
+export const LEARN_TIMEOUT_MS = 30_000;
 
 const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -311,6 +324,7 @@ export const useStore = create<Store>()((set, get) => {
     nodes: [],
     selectedEdgeIds: [],
     busy: null,
+    learning: null,
     applyErrors: {},
     toasts: [],
     confirmRequest: null,
@@ -324,7 +338,7 @@ export const useStore = create<Store>()((set, get) => {
       const trimmed = host.trim();
       if (!trimmed || trimmed === get().host) return;
       saveSetting('host', trimmed);
-      set({ host: trimmed, password: loadPassword(trimmed), nodes: [], draft: [], names: {}, moduleSettings: {}, modules: [], deviceFilters: [], info: undefined, online: null, applyErrors: {} });
+      set({ host: trimmed, password: loadPassword(trimmed), nodes: [], draft: [], names: {}, moduleSettings: {}, modules: [], deviceFilters: [], info: undefined, online: null, applyErrors: {}, learning: null });
       void get().load();
     },
 
@@ -657,6 +671,47 @@ export const useStore = create<Store>()((set, get) => {
         await client().forgetModule(address);
         return `Forgot module A${address}`;
       });
+    },
+
+    async learnIrCode(address, output) {
+      if (get().busy || get().learning) return;
+
+      const device = client();
+      const learning: IrCodeLearning = { address, output };
+      const deadline = Date.now() + LEARN_TIMEOUT_MS;
+      set({ learning });
+      try {
+        while (get().learning === learning) {
+          const learned = await device.learnIrCode(address, output);
+          if (learned !== null) {
+            if (device.host !== get().host) return;
+            await get().load({ keepDraft: true });
+            get().toast('success', `Learned the IR code as pin O${learned}: wire it like a button`);
+            break;
+          }
+
+          if (Date.now() >= deadline) {
+            get().toast('error', 'The module did not receive an IR code');
+            break;
+          }
+          await delay(LEARN_POLL_INTERVAL_MS);
+        }
+      } catch (error) {
+        get().toast('error', messageOf(error));
+      } finally {
+        if (get().learning === learning) set({ learning: null });
+      }
+    },
+
+    cancelLearning() {
+      set({ learning: null });
+    },
+
+    async forgetIrCode(address, output) {
+      await operate('Forgetting the IR code', async () => {
+        await client().forgetIrCode(address, output);
+        return 'Forgot the IR code';
+      }, { keepDraft: true });
     },
 
     async forgetEverything() {

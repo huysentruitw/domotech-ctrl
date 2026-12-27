@@ -160,6 +160,30 @@ static std::optional<uint8_t> TryGetAddressFromQuery(httpd_req_t *req)
     return (uint8_t)*address;
 }
 
+// Reads the `output` query parameter, the index of an output pin. Returns false when it is not a number that fits.
+static bool TryGetOutputFromQuery(httpd_req_t *req, std::optional<uint8_t>& output)
+{
+    char query[32];
+    char outputText[8];
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) != ESP_OK)
+        return false;
+
+    output = std::nullopt;
+    const auto found = httpd_query_key_value(query, "output", outputText, sizeof(outputText));
+    if (found == ESP_ERR_NOT_FOUND)
+        return true;
+
+    if (found != ESP_OK)
+        return false;
+
+    const auto value = NumberUtilities::ParseInt(outputText);
+    if (!value || *value < 0 || *value > UINT8_MAX)
+        return false;
+
+    output = (uint8_t)*value;
+    return true;
+}
+
 // Feeds the request body to the reader in chunks; on failure, sends a 400 and returns false
 static bool FeedBody(httpd_req_t *req, IniReader& reader)
 {
@@ -202,6 +226,108 @@ esp_err_t configuration_forget_module_handler(httpd_req_t *req)
 
     httpd_resp_set_type(req, "text/plain");
     httpd_resp_sendstr(req, "Module forgotten");
+    return ESP_OK;
+}
+
+// Sends the answer to a request that did not succeed
+static esp_err_t SendIrCodeError(httpd_req_t *req, const IrCodeResult& result)
+{
+    switch (result.Status)
+    {
+        case IrCodeStatus::NoError:
+        case IrCodeStatus::WaitingForCode:
+            break;
+
+        case IrCodeStatus::UnknownModule:
+            httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "Unknown module");
+            break;
+
+        case IrCodeStatus::NoIrReceiver:
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "This module has no IR receiver");
+            break;
+
+        case IrCodeStatus::UnknownCode:
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "This output has no IR code");
+            break;
+
+        case IrCodeStatus::TooManyCodes:
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "This module cannot learn more IR codes, forget one first");
+            break;
+
+        case IrCodeStatus::AlreadyLearned:
+        {
+            char message[64];
+            snprintf(message, sizeof(message), "This IR code is already learned as output %u", (unsigned)result.Output);
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, message);
+            break;
+        }
+
+        case IrCodeStatus::StillConnected:
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "This IR code is still connected to a filter");
+            break;
+
+        case IrCodeStatus::FailedToStoreModules:
+            httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to update the modules file, the change is lost at the next restart");
+            break;
+    }
+
+    return ESP_FAIL;
+}
+
+// To send again every second or so: the module stops learning a few seconds after the last request
+esp_err_t configuration_learn_ir_code_handler(httpd_req_t *req)
+{
+    const auto* context = (WebServerContext*)req->user_ctx;
+    httpd_resp_set_hdr(req, "Connection", "close");
+
+    const auto address = TryGetAddressFromQuery(req);
+    if (!address)
+        return ESP_FAIL;
+
+    std::optional<uint8_t> output;
+    if (!TryGetOutputFromQuery(req, output))
+    {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid output");
+        return ESP_FAIL;
+    }
+
+    const auto result = context->manager->LearnIrCode(*address, output);
+
+    char response[32];
+    if (result.Status == IrCodeStatus::WaitingForCode)
+        snprintf(response, sizeof(response), "Waiting for an IR code");
+    else if (result.Status == IrCodeStatus::NoError)
+        snprintf(response, sizeof(response), "Learned output %u", (unsigned)result.Output);
+    else
+        return SendIrCodeError(req, result);
+
+    httpd_resp_set_type(req, "text/plain");
+    httpd_resp_sendstr(req, response);
+    return ESP_OK;
+}
+
+esp_err_t configuration_forget_ir_code_handler(httpd_req_t *req)
+{
+    const auto* context = (WebServerContext*)req->user_ctx;
+    httpd_resp_set_hdr(req, "Connection", "close");
+
+    const auto address = TryGetAddressFromQuery(req);
+    if (!address)
+        return ESP_FAIL;
+
+    std::optional<uint8_t> output;
+    if (!TryGetOutputFromQuery(req, output) || !output)
+    {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Missing or invalid output");
+        return ESP_FAIL;
+    }
+
+    const auto status = context->manager->ForgetIrCode(*address, *output);
+    if (status != IrCodeStatus::NoError)
+        return SendIrCodeError(req, { .Status = status });
+
+    httpd_resp_set_type(req, "text/plain");
+    httpd_resp_sendstr(req, "IR code forgotten");
     return ESP_OK;
 }
 
@@ -839,7 +965,7 @@ bool WebServer::Start(std::string_view version, IStorage& storage, Manager& mana
     httpd_handle_t server = NULL;
 
     config.stack_size = 8192;
-    config.max_uri_handlers = 16; // Exactly the handlers registered below; raise when adding one
+    config.max_uri_handlers = 18; // Exactly the handlers registered below; raise when adding one
     config.uri_match_fn = httpd_uri_match_wildcard;
 
     const bool started = httpd_start(&server, &config) == ESP_OK;
@@ -907,6 +1033,24 @@ bool WebServer::Start(std::string_view version, IStorage& storage, Manager& mana
             .user_ctx  = &context,
         };
         httpd_register_uri_handler(server, &configuration_forget_module_uri);
+
+        httpd_uri_t configuration_learn_ir_code_uri =
+        {
+            .uri       = "/configuration/learn-ir-code",
+            .method    = HTTP_POST,
+            .handler   = RequirePassword<configuration_learn_ir_code_handler>,
+            .user_ctx  = &context,
+        };
+        httpd_register_uri_handler(server, &configuration_learn_ir_code_uri);
+
+        httpd_uri_t configuration_forget_ir_code_uri =
+        {
+            .uri       = "/configuration/forget-ir-code",
+            .method    = HTTP_POST,
+            .handler   = RequirePassword<configuration_forget_ir_code_handler>,
+            .user_ctx  = &context,
+        };
+        httpd_register_uri_handler(server, &configuration_forget_ir_code_uri);
 
         httpd_uri_t configuration_remove_filter_uri =
         {

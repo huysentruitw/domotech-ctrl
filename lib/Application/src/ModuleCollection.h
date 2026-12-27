@@ -27,6 +27,7 @@ public:
     bool Add(std::vector<std::unique_ptr<Module>> modules) noexcept;
     bool Remove(uint8_t address) noexcept;
     void Clear() noexcept;
+    bool SaveToFile() const noexcept;
 
     size_t Count() const noexcept;
     std::shared_ptr<Module> TryGetModuleByAddress(uint8_t address) const noexcept;
@@ -45,6 +46,4 @@ private:
     IStorage& m_storage;
     std::string m_fileName;
     std::vector<std::shared_ptr<Module>> m_modules;
-
-    bool SaveToFile() const noexcept;
 };

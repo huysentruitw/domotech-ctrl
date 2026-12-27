@@ -79,6 +79,8 @@ void Manager::Every100Ms() noexcept
     LockGuard guard(m_syncRoot);
     for (const auto& filter : m_filters)
         filter->Every100Ms();
+
+    m_irCodeLearner.Every100Ms();
 }
 
 DetectModulesResult Manager::DetectModules() noexcept
@@ -148,6 +150,45 @@ bool Manager::ForgetModule(uint8_t address) noexcept
     }
 
     return m_modules.Remove(address);
+}
+
+IrCodeResult Manager::LearnIrCode(uint8_t address, std::optional<uint8_t> output) noexcept
+{
+    LockGuard guard(m_syncRoot);
+
+    const auto module = m_modules.TryGetModuleByAddress(address);
+    if (!module)
+        return { .Status = IrCodeStatus::UnknownModule };
+
+    const auto result = m_irCodeLearner.Learn(module, output);
+    if (result.Status == IrCodeStatus::NoError && !m_modules.SaveToFile())
+        return { .Status = IrCodeStatus::FailedToStoreModules };
+
+    return result;
+}
+
+IrCodeStatus Manager::ForgetIrCode(uint8_t address, uint8_t output) noexcept
+{
+    LockGuard guard(m_syncRoot);
+
+    const auto module = m_modules.TryGetModuleByAddress(address);
+    if (!module)
+        return IrCodeStatus::UnknownModule;
+
+    auto* irModule = PushButtonIrModule::TryCast(module.get());
+    if (!irModule)
+        return IrCodeStatus::NoIrReceiver;
+
+    if (!irModule->HasIrCode(output))
+        return IrCodeStatus::UnknownCode;
+
+    const auto pin = irModule->GetPin(PinDirection::Output, output).lock();
+    if (pin->IsConnected())
+        return IrCodeStatus::StillConnected;
+
+    pin->SetName({});
+    irModule->SetIrCode(output, std::nullopt);
+    return m_modules.SaveToFile() ? IrCodeStatus::NoError : IrCodeStatus::FailedToStoreModules;
 }
 
 void Manager::ForgetEverything() noexcept

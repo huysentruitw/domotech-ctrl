@@ -1016,6 +1016,72 @@ void ForgetModule_RemovesItsFiltersFromTheGroups()
     AssertGroupWorks(group, stairs);
 }
 
+namespace
+{
+    // Output 7 of the module with an IR receiver switches a lamp
+    void StartWithIrCodes(std::string_view irCodes)
+    {
+        manager.reset();
+        storage->WriteFile("Modules.ini", std::string(Modules) + "\n[Module]\nType=PushButtonWithIr\nAddress=9\nInitialData=0000\n" + std::string(irCodes));
+        storage->WriteFile("Filter.ini", "[Filter]\nId=0000000a\nName=Lamp\nType=Switch\nConnections=I0=A9:O7,O0=A5:I0\n");
+        manager = std::make_unique<Manager>(*storage, *bridge);
+        manager->Start();
+    }
+}
+
+void ForgetIrCode_OnlyWhenNotConnected()
+{
+    StartWithIrCodes("IrCode.6=F8111\nIrCode.7=F8333\nOutput.7=Mute\n");
+
+    TEST_ASSERT_EQUAL(IrCodeStatus::StillConnected, manager->ForgetIrCode(9, 7));
+    TEST_ASSERT_TRUE(manager->RemoveFilter("0000000a") == RemoveFilterStatus::NoError);
+    TEST_ASSERT_EQUAL(IrCodeStatus::NoError, manager->ForgetIrCode(9, 7));
+
+    const auto modules = ReadFile("Modules.ini");
+    TEST_ASSERT_TRUE(Contains(modules, "IrCode.6=F8111\n"));
+    TEST_ASSERT_FALSE(Contains(modules, "IrCode.7"));
+    TEST_ASSERT_FALSE(Contains(modules, "Mute"));
+
+    storage->FailWrites = true;
+    TEST_ASSERT_EQUAL(IrCodeStatus::FailedToStoreModules, manager->ForgetIrCode(9, 6));
+}
+
+void ForgetIrCode_Impossible_Fails()
+{
+    StartWithIrCodes("");
+
+    TEST_ASSERT_EQUAL(IrCodeStatus::UnknownModule, manager->ForgetIrCode(99, 6));
+    TEST_ASSERT_EQUAL(IrCodeStatus::NoIrReceiver, manager->ForgetIrCode(5, 6));
+    TEST_ASSERT_EQUAL(IrCodeStatus::UnknownCode, manager->ForgetIrCode(9, 0));
+    TEST_ASSERT_EQUAL(IrCodeStatus::UnknownCode, manager->ForgetIrCode(9, 6));
+}
+
+void Start_IrCodeIsLost_KeepsTheFilter()
+{
+    StartWithIrCodes("");
+
+    TEST_ASSERT_EQUAL_STRING("0000000a", bridge->Registered.back().c_str());
+}
+
+void DescribeModules_ContainsTheIrCodes()
+{
+    StartWithIrCodes("IrCode.7=F8333\n");
+
+    std::string descriptors;
+    manager->DescribeModules([&](std::string_view chunk) { descriptors.append(chunk); return true; });
+
+    TEST_ASSERT_TRUE(Contains(descriptors, "Output.25=,DigitalValue\nIrCode.7=F8333\n"));
+}
+
+void LearnIrCode_WaitsForACode()
+{
+    StartWithIrCodes("");
+
+    TEST_ASSERT_EQUAL(IrCodeStatus::WaitingForCode, manager->LearnIrCode(9).Status);
+    TEST_ASSERT_EQUAL(IrCodeStatus::NoIrReceiver, manager->LearnIrCode(5).Status);
+    TEST_ASSERT_EQUAL(IrCodeStatus::UnknownModule, manager->LearnIrCode(99).Status);
+}
+
 int main(int argc, char** argv)
 {
     UNITY_BEGIN();
@@ -1085,6 +1151,12 @@ int main(int argc, char** argv)
     RUN_TEST(CreateFilter_SeveralButtonsOnOneInput_EachButtonToggles);
     RUN_TEST(UpdateFilter_SeveralButtons_Fails_KeepsEveryButtonConnected);
     RUN_TEST(UpdateFilter_OneButtonLess_FreesOnlyThatButton);
+
+    RUN_TEST(ForgetIrCode_OnlyWhenNotConnected);
+    RUN_TEST(ForgetIrCode_Impossible_Fails);
+    RUN_TEST(Start_IrCodeIsLost_KeepsTheFilter);
+    RUN_TEST(DescribeModules_ContainsTheIrCodes);
+    RUN_TEST(LearnIrCode_WaitsForACode);
 
     return UNITY_END();
 }

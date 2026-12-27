@@ -1,0 +1,26 @@
+type: http_request
+model: http_request
+id: rq_Lk5rVd9TqE
+createdAt: 2026-12-27T12:00:00.000000
+updatedAt: 2026-12-27T12:00:00.000000
+workspaceId: wk_u8HifqEVo2
+folderId: null
+authentication: {}
+authenticationType: null
+body: {}
+bodyType: null
+description: ''
+headers: []
+method: POST
+name: Learn IR Code
+sortPriority: 4600.0
+url: ${[ api_uri ]}/configuration/learn-ir-code
+urlParameters:
+- enabled: true
+  name: address
+  value: '9'
+  id: pT4wNc8XzR
+- enabled: false
+  name: output
+  value: '6'
+  id: vB7mKs2HjQ

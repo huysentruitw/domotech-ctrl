@@ -149,4 +149,6 @@ void Module::WriteDescriptor(IniWriter& iniWriter) const noexcept
 
     if (const auto settings = FormatSettings(); !settings.empty())
         iniWriter.WriteKeyValue("Settings", settings);
+
+    WriteStoredData(iniWriter);
 }

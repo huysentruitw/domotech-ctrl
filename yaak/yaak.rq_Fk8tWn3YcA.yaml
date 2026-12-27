@@ -1,0 +1,26 @@
+type: http_request
+model: http_request
+id: rq_Fk8tWn3YcA
+createdAt: 2026-12-27T12:00:00.000000
+updatedAt: 2026-12-27T12:00:00.000000
+workspaceId: wk_u8HifqEVo2
+folderId: null
+authentication: {}
+authenticationType: null
+body: {}
+bodyType: null
+description: ''
+headers: []
+method: POST
+name: Forget IR Code
+sortPriority: 4700.0
+url: ${[ api_uri ]}/configuration/forget-ir-code
+urlParameters:
+- enabled: true
+  name: address
+  value: '9'
+  id: gR6xLd5PfU
+- enabled: true
+  name: output
+  value: '6'
+  id: hZ9qTb4JwM

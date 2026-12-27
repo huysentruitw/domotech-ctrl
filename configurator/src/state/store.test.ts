@@ -804,7 +804,7 @@ describe('IR codes', () => {
 describe('schedules', () => {
   it('stores and clears the schedule of a climate filter', async () => {
     const key = filterKey('Office heating');
-    state().setFilterSchedule(key, [{ days: [1, 2, 3, 4, 5], time: '05:45', preset: 'Day' }]);
+    state().setFilterSchedule(key, [{ days: [1, 2, 3, 4, 5], time: '05:45', value: 'Day' }]);
     await state().applyChanges();
     expect(state().applyErrors).toEqual({});
     expect(deviceFilter('Office heating')!.schedule).toBe('12345 05:45 Day');
@@ -816,8 +816,16 @@ describe('schedules', () => {
     expect(pendingChanges()).toEqual([]);
   });
 
+  it('stores when the on input of a light works', async () => {
+    state().setFilterSchedule(filterKey('Lamp bureau'), [{ days: [1], time: '22:00', value: 'Enabled' }, { days: [1], time: '06:30', value: 'Disabled' }]);
+    await state().applyChanges();
+    expect(state().applyErrors).toEqual({});
+    expect(deviceFilter('Lamp bureau')!.schedule).toBe('1 22:00 Enabled,1 06:30 Disabled');
+    expect(pendingChanges()).toEqual([]);
+  });
+
   it('does not apply an incomplete one', async () => {
-    state().setFilterSchedule(filterKey('Office heating'), [{ days: [], time: '05:45', preset: 'Day' }]);
+    state().setFilterSchedule(filterKey('Office heating'), [{ days: [], time: '05:45', value: 'Day' }]);
     await state().applyChanges();
     expect(state().toasts.at(-1)).toMatchObject({ kind: 'error', message: 'Fix the highlighted filters first' });
     expect(deviceFilter('Office heating')!.schedule ?? '').toBe('');

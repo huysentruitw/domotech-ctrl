@@ -519,7 +519,7 @@ void ClimateFilter_InvalidSchedule_KeepsTheOldOne()
 
     // Act & Assert
     TEST_ASSERT_FALSE(room.filter->TrySetSchedule("12345 05:45 Warm"));
-    TEST_ASSERT_EQUAL_STRING(BathroomSchedule, room.filter->FormatSchedule().c_str());
+    TEST_ASSERT_EQUAL_STRING(BathroomSchedule, room.filter->GetSchedule().Format().c_str());
 }
 
 // Commands of a relay module, for the relay with this index

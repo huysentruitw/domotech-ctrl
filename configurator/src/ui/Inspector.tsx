@@ -193,7 +193,7 @@ function FilterInspector({ filter }: { filter: DraftFilter }) {
 
       {filterType?.memberTypes && <MembersField group={filter} type={filterType} />}
 
-      {filterType?.hasSchedule && <ScheduleField filter={filter} />}
+      {filterType?.scheduleValues && <ScheduleField filter={filter} values={filterType.scheduleValues} />}
 
       {groupNames.length > 0 && (
         <div className="field">

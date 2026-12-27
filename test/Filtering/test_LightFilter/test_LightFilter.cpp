@@ -7,12 +7,14 @@
 #include <PinFactory.h>
 #include "../../Mocks/MockFilterStateStore.h"
 #include "../../Mocks/MockBus.h"
+#include "../../Mocks/MockLocalClock.h"
 
 namespace
 {
     struct TimedLight
     {
-        LightFilter filter;
+        MockLocalClock clock;
+        LightFilter filter { {}, nullptr, &clock };
         std::shared_ptr<Pin> toggle = filter.GetToggleInputPin().lock();
         std::shared_ptr<Pin> on = filter.GetOnInputPin().lock();
         std::shared_ptr<Pin> off = filter.GetOffInputPin().lock();
@@ -304,6 +306,79 @@ void LightFilter_Timer_OnInputHeld_TimeStartsOnRelease()
     TEST_ASSERT_FALSE(light.IsOn());
 }
 
+void LightFilter_OnInputSchedule_LimitsTheOnInput()
+{
+    // Arrange
+    TimedLight light;
+    TEST_ASSERT_TRUE(light.filter.TrySetSchedule("1234567 22:00 Enabled,1234567 06:30 Disabled"));
+
+    // Act & Assert
+    const auto switchesOnAt = [&](int hours, int minutes)
+    {
+        light.clock.Set(2, hours, minutes);
+        light.Pulse(light.on);
+        const bool isOn = light.IsOn();
+        light.Pulse(light.off);
+        return isOn;
+    };
+    TEST_ASSERT_FALSE(switchesOnAt(21, 59));
+    TEST_ASSERT_TRUE(switchesOnAt(22, 0));
+    TEST_ASSERT_TRUE(switchesOnAt(6, 29));
+    TEST_ASSERT_FALSE(switchesOnAt(6, 30));
+}
+
+void LightFilter_OnInputSchedule_TimeNotKnown_OnInputWorks()
+{
+    // Arrange
+    TimedLight light;
+    TEST_ASSERT_TRUE(light.filter.TrySetSchedule("1234567 00:00 Disabled"));
+
+    // Act
+    light.Pulse(light.on);
+
+    // Assert
+    TEST_ASSERT_TRUE(light.IsOn());
+}
+
+void LightFilter_OnInputSchedule_Disabled_OtherInputsWork()
+{
+    // Arrange
+    TimedLight light;
+    TEST_ASSERT_TRUE(light.filter.TrySetSchedule("1234567 00:00 Disabled"));
+    light.clock.Set(0, 12, 0);
+
+    // Act & Assert
+    light.Pulse(light.toggle);
+    TEST_ASSERT_TRUE(light.IsOn());
+
+    light.Pulse(light.off);
+    TEST_ASSERT_FALSE(light.IsOn());
+
+    light.filter.SetState(DigitalValue(true));
+    TEST_ASSERT_TRUE(light.IsOn());
+}
+
+void LightFilter_OnInputSchedule_DisabledWhileHeld_FinishesTheTimer()
+{
+    // Arrange
+    TimedLight light;
+    TEST_ASSERT_TRUE(light.filter.TrySetSchedule("1234567 06:30 Enabled,1234567 22:00 Disabled"));
+    light.clock.Set(0, 21, 59);
+    light.on->SetState(DigitalValue(true));
+    light.Wait(500);
+    TEST_ASSERT_TRUE(light.IsOn());
+
+    // Act & Assert
+    light.clock.Set(0, 22, 0);
+    light.Wait(50);
+    light.Pulse(light.on);
+    light.Wait(49);
+    TEST_ASSERT_TRUE(light.IsOn());
+
+    light.Wait(1);
+    TEST_ASSERT_FALSE(light.IsOn());
+}
+
 void LightFilter_Timer_SwitchedOnByHand_IgnoresOnInput()
 {
     // Arrange
@@ -564,6 +639,10 @@ int main()
     RUN_TEST(LightFilter_Timer_DefaultSettings_StaysOn);
     RUN_TEST(LightFilter_Timer_NextPulse_RestartsTime);
     RUN_TEST(LightFilter_Timer_OnInputHeld_TimeStartsOnRelease);
+    RUN_TEST(LightFilter_OnInputSchedule_LimitsTheOnInput);
+    RUN_TEST(LightFilter_OnInputSchedule_TimeNotKnown_OnInputWorks);
+    RUN_TEST(LightFilter_OnInputSchedule_Disabled_OtherInputsWork);
+    RUN_TEST(LightFilter_OnInputSchedule_DisabledWhileHeld_FinishesTheTimer);
     RUN_TEST(LightFilter_Timer_SwitchedOnByHand_IgnoresOnInput);
     RUN_TEST(LightFilter_Timer_SetStateOnWhileRunning_StaysOn);
     RUN_TEST(LightFilter_Timer_SwitchedOffWhileRunning_StopsTimer);

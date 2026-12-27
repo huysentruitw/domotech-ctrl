@@ -1,5 +1,7 @@
 #include "DimmerFilter.h"
 
+#include "OnInputSchedule.h"
+
 #include <PinFactory.h>
 
 #include <algorithm>
@@ -35,9 +37,10 @@ namespace
     }
 }
 
-DimmerFilter::DimmerFilter(std::string_view id, IFilterStateStore* stateStore) noexcept
+DimmerFilter::DimmerFilter(std::string_view id, IFilterStateStore* stateStore, const ILocalClock* clock) noexcept
     : Filter(FilterType::Dimmer, id)
     , m_stateStore(stateStore)
+    , m_clock(clock)
 {
     LoadState();
 
@@ -54,6 +57,7 @@ DimmerFilter::DimmerFilter(std::string_view id, IFilterStateStore* stateStore) n
     };
 
     DefineSettings(Settings);
+    DefineScheduleValues(OnInputSchedule::Values);
 }
 
 uint8_t DimmerFilter::GetLastOnPercentage() noexcept
@@ -109,7 +113,7 @@ void DimmerFilter::OnPinStateChanged(const Pin& pin) noexcept
     }
     else if (pin == OnInputPin())
     {
-        if (pin.GetStateAs<DigitalValue>() == DigitalValue(true))
+        if (IsOnInputActive())
             OnPulseOnOnInput();
     }
     else if (pin == OffInputPin())
@@ -117,6 +121,11 @@ void DimmerFilter::OnPinStateChanged(const Pin& pin) noexcept
         if (pin.GetStateAs<DigitalValue>() == DigitalValue(true))
             SetState(DimmerControlValue(0, 2));
     }
+}
+
+bool DimmerFilter::IsOnInputActive() const noexcept
+{
+    return OnInputPin()->GetStateAs<DigitalValue>() && OnInputSchedule::IsEnabled(GetSchedule(), m_clock);
 }
 
 void DimmerFilter::OnPulseOnOnInput() noexcept
@@ -213,7 +222,7 @@ void DimmerFilter::SaveStateWhenSettled() noexcept
 void DimmerFilter::CountDownOnTimer() noexcept
 {
     // The time starts when the on input is released, so a sensor that stays high during motion keeps it on
-    if (m_onTimeLeftIn100Ms == 0 || m_isPressed || OnInputPin()->GetStateAs<DigitalValue>())
+    if (m_onTimeLeftIn100Ms == 0 || m_isPressed || IsOnInputActive())
         return;
 
     if (--m_onTimeLeftIn100Ms == 0)

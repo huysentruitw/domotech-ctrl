@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <utility>
 
 namespace
 {
@@ -16,6 +15,9 @@ namespace
 
     constexpr size_t DayTemperatureSetting = 0;
     constexpr size_t NightTemperatureSetting = 1;
+
+    // In the order of ClimatePreset
+    constexpr std::string_view ScheduleValues[] = { "Day", "Night" };
 
     constexpr float Epsilon = 0.01f;
 
@@ -51,6 +53,7 @@ ClimateFilter::ClimateFilter(std::string_view id, IFilterStateStore* stateStore,
     };
 
     DefineSettings(Settings);
+    DefineScheduleValues(ScheduleValues);
     LoadState();
 }
 
@@ -139,21 +142,6 @@ void ClimateFilter::SetTargetTemperature(float temperature) noexcept
     OnCommand();
 }
 
-bool ClimateFilter::TrySetSchedule(std::string_view schedule) noexcept
-{
-    auto parsed = ClimateSchedule::TryParse(schedule);
-    if (!parsed)
-        return false;
-
-    m_schedule = std::move(*parsed);
-    return true;
-}
-
-std::string ClimateFilter::FormatSchedule() const noexcept
-{
-    return m_schedule.Format();
-}
-
 std::weak_ptr<Pin> ClimateFilter::GetStateChangedPin() const noexcept
 {
     return m_stateChangedPin;
@@ -193,19 +181,20 @@ bool ClimateFilter::FollowSchedule() noexcept
         return false;
 
     const auto now = m_clock->TryGetLocalTime();
-    const auto last = now ? m_schedule.TryGetLastSwitchTime(*now) : std::nullopt;
+    const auto last = now ? GetSchedule().TryGetLastSwitchTime(*now) : std::nullopt;
     if (!last || m_lastSwitchMinute == last->MinuteOfWeek)
         return false;
 
     // An override lasts until the next switch time, and learning the time is not one
     const bool endsOverride = m_lastSwitchMinute && m_overrideTemperature;
-    const bool changed = endsOverride || m_preset != last->Preset;
+    const auto preset = static_cast<ClimatePreset>(last->Value);
+    const bool changed = endsOverride || m_preset != preset;
 
     if (endsOverride)
         m_overrideTemperature.reset();
 
     m_lastSwitchMinute = last->MinuteOfWeek;
-    m_preset = last->Preset;
+    m_preset = preset;
     return changed;
 }
 

@@ -4,6 +4,7 @@
 
 #include "Filter.h"
 #include "IFilterStateStore.h"
+#include "ILocalClock.h"
 
 #include <cstdint>
 #include <memory>
@@ -19,7 +20,7 @@ public:
     // A state is saved once it has not changed for this long, so dimming saves the final brightness and not every step
     static constexpr uint8_t SaveDelayIn100Ms = 5 * 10;
 
-    DimmerFilter(std::string_view id = {}, IFilterStateStore* stateStore = nullptr) noexcept;
+    DimmerFilter(std::string_view id = {}, IFilterStateStore* stateStore = nullptr, const ILocalClock* clock = nullptr) noexcept;
 
     uint8_t GetLastOnPercentage() noexcept;
     void SetState(DimmerControlValue state) noexcept;
@@ -51,6 +52,7 @@ private:
     const std::shared_ptr<Pin>& FeedbackOutputPin() const noexcept { return m_outputPins[1]; }
 
     IFilterStateStore* const m_stateStore;
+    const ILocalClock* const m_clock;
     uint8_t m_lastOnPercentage = MaximumDimPercentage;
     bool m_isPressed = false;
     bool m_isLongPress = false;
@@ -65,6 +67,7 @@ private:
     void Every100Ms() noexcept override;
     void OnPinStateChanged(const Pin& pin) noexcept override;
 
+    bool IsOnInputActive() const noexcept;
     void OnPulseOnOnInput() noexcept;
     void SwitchOnWithTimer() noexcept;
     void CountDownOnTimer() noexcept;

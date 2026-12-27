@@ -60,6 +60,20 @@ export function settingHint(name: string): string {
   }
 }
 
+/** What the schedule of this type of filter is about */
+export const scheduleLabel = (type: string): string => (type === 'Climate' ? 'Schedule' : 'On input schedule');
+
+export function scheduleHint(type: string): string {
+  switch (type) {
+    case 'Climate':
+      return 'Used while the room is on Auto, which you choose in Home Assistant or with a button on the Auto pin. Heating starts at the time you set, so allow time to warm up.';
+    case 'Light':
+    case 'Dimmer':
+      return 'When the On pin works, for example for a motion sensor that is only used at night. While disabled, the other pins and Home Assistant still work. Without any times, On always works.';
+    default: return '';
+  }
+}
+
 export function unitLabel(unit: string): string {
   switch (unit) {
     case 'Celsius': return '°C';

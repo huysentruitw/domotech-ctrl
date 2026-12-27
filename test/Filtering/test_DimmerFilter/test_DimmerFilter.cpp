@@ -7,6 +7,7 @@
 #include <Modules/DimmerModule.h>
 #include "../../Mocks/MockBus.h"
 #include "../../Mocks/MockFilterStateStore.h"
+#include "../../Mocks/MockLocalClock.h"
 
 void setUp(void)
 {
@@ -368,6 +369,33 @@ void DimmerFilter_Timer_OnInputHeld_TimeStartsOnRelease()
     TEST_ASSERT_EQUAL(0, GetPercentage(filter));
 }
 
+void DimmerFilter_OnInputSchedule_LimitsTheOnInput()
+{
+    // Arrange
+    MockLocalClock clock;
+    DimmerFilter filter({}, nullptr, &clock);
+    TEST_ASSERT_TRUE(filter.TryApplySettings("OnDuration:10,OnLevel:20"));
+    TEST_ASSERT_TRUE(filter.TrySetSchedule("1234567 06:30 Enabled,1234567 22:00 Disabled"));
+
+    // Act & Assert
+    clock.Set(0, 22, 0);
+    Pulse(filter.GetOnInputPin());
+    TEST_ASSERT_EQUAL(0, GetPercentage(filter));
+
+    clock.Set(0, 21, 59);
+    filter.GetOnInputPin().lock()->SetState(DigitalValue(true));
+    Wait(filter, 500);
+    TEST_ASSERT_EQUAL(20, GetPercentage(filter));
+
+    // The sensor stays high, but no longer keeps it on
+    clock.Set(0, 22, 0);
+    Wait(filter, 99);
+    TEST_ASSERT_EQUAL(20, GetPercentage(filter));
+
+    Wait(filter, 1);
+    TEST_ASSERT_EQUAL(0, GetPercentage(filter));
+}
+
 void DimmerFilter_Timer_SwitchedOnByHand_IgnoresOnInput()
 {
     DimmerFilter filter;
@@ -698,6 +726,7 @@ int main()
     RUN_TEST(DimmerFilter_Timer_DefaultSettings_StaysOn);
     RUN_TEST(DimmerFilter_Timer_NextPulse_RestartsTime);
     RUN_TEST(DimmerFilter_Timer_OnInputHeld_TimeStartsOnRelease);
+    RUN_TEST(DimmerFilter_OnInputSchedule_LimitsTheOnInput);
     RUN_TEST(DimmerFilter_Timer_SwitchedOnByHand_IgnoresOnInput);
     RUN_TEST(DimmerFilter_Timer_DimmedByHandWhileRunning_StaysOn);
     RUN_TEST(DimmerFilter_Timer_SetStateWhileRunning_StaysOn);

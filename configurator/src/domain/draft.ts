@@ -167,8 +167,16 @@ export function pruneMembers(draft: DraftFilter[], types: FilterTypeDef[]): Draf
 export const pruneSchedules = (draft: DraftFilter[], types: FilterTypeDef[]): DraftFilter[] =>
   draft.map((filter) => {
     const type = types.find((t) => t.type === filter.type);
-    return !filter.schedule || !type || type.hasSchedule ? filter : { ...filter, schedule: undefined };
+    return !filter.schedule || !type || type.scheduleValues ? filter : { ...filter, schedule: undefined };
   });
+
+/** The other filters with a schedule that this one can copy, as it has the same values */
+export function scheduleSources(draft: DraftFilter[], filter: DraftFilter, types: FilterTypeDef[]): DraftFilter[] {
+  const valuesOf = (f: DraftFilter) => types.find((t) => t.type === f.type)?.scheduleValues?.join();
+  return draft
+    .filter((f) => f.key !== filter.key && f.schedule?.length && valuesOf(f) === valuesOf(filter))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
 
 export const defaultSettings = (type: FilterTypeDef | undefined): Settings =>
   Object.fromEntries((type?.settings ?? []).map((s) => [s.name, s.default]));
@@ -246,7 +254,8 @@ export function validateDraft(context: GraphContext): Map<string, string[]> {
       else if (def && !isValidSetting(def, value)) add(filter.key, `${name} must be between ${def.min} and ${def.max}, in steps of ${def.step}`);
     }
 
-    for (const problem of validateSchedule(filter.schedule ?? [])) add(filter.key, problem);
+    const scheduleProblems = type?.scheduleValues ? validateSchedule(filter.schedule ?? [], type.scheduleValues) : [];
+    for (const problem of scheduleProblems) add(filter.key, problem);
   }
 
   return problems;
@@ -315,7 +324,7 @@ export const toFilterDefinition = (filter: DraftFilter, type: FilterTypeDef | un
   connections: filter.connections,
   settings: filter.settings,
   ...(type?.memberTypes && { members: (filter.members ?? []).map(idOfMember) }),
-  ...(type?.hasSchedule && { schedule: filter.schedule ?? [] }),
+  ...(type?.scheduleValues && { schedule: filter.schedule ?? [] }),
 });
 
 // Only names that differ from the controller: "4" → "Fuse box" for a module, "4:I0" → "Living" for a pin; "" clears a name

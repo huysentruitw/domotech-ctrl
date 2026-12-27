@@ -65,8 +65,14 @@ void Filter::WriteDescriptor(IniWriter& iniWriter) const noexcept
         iniWriter.WriteKeyValue("Members", memberTypes);
     }
 
-    if (HasSchedule())
-        iniWriter.WriteKeyValue("Schedule", "Weekly");
+    if (!m_schedule.GetValues().empty())
+    {
+        std::string values;
+        for (const auto value : m_schedule.GetValues())
+            values.append(values.empty() ? "" : ",").append(value);
+
+        iniWriter.WriteKeyValue("Schedule", values);
+    }
 }
 
 std::span<const FilterType> Filter::GetMemberTypes() const noexcept
@@ -77,6 +83,11 @@ std::span<const FilterType> Filter::GetMemberTypes() const noexcept
 void Filter::DefineMemberTypes(std::span<const FilterType> types) noexcept
 {
     m_memberTypes = types;
+}
+
+void Filter::DefineScheduleValues(std::span<const std::string_view> values) noexcept
+{
+    m_schedule = WeeklySchedule(values);
 }
 
 bool Filter::TrySetMembers(std::string_view members) noexcept

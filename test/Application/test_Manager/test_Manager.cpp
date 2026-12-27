@@ -665,7 +665,8 @@ void CreateFilter_ClimateWithSchedule_FollowsItAfterARestart()
 void CreateFilter_InvalidSchedule_Fails()
 {
     TEST_ASSERT_EQUAL(CreateFilterStatus::InvalidSchedule, manager->CreateFilter("Room", "Climate", RoomConnections, {}, {}, "1 25:00 Day").Status);
-    TEST_ASSERT_EQUAL(CreateFilterStatus::ScheduleNotSupported, manager->CreateFilter("Hall", "Light", "O0=A5:I2", {}, {}, RoomSchedule).Status);
+    TEST_ASSERT_EQUAL(CreateFilterStatus::InvalidSchedule, manager->CreateFilter("Hall", "Light", "O0=A5:I2", {}, {}, RoomSchedule).Status);
+    TEST_ASSERT_EQUAL(CreateFilterStatus::ScheduleNotSupported, manager->CreateFilter("Hall", "Switch", "O0=A5:I2", {}, {}, RoomSchedule).Status);
     TEST_ASSERT_EQUAL_STRING(Filters, ReadFile("Filter.ini").c_str());
 }
 
@@ -680,17 +681,39 @@ void UpdateFilter_Schedule_IsKeptReplacedOrCleared()
 
     // Act & Assert
     TEST_ASSERT_EQUAL(UpdateFilterStatus::NoError, update(std::nullopt));
-    TEST_ASSERT_EQUAL_STRING(RoomSchedule, RegisteredClimate(room.Id)->FormatSchedule().c_str());
+    TEST_ASSERT_EQUAL_STRING(RoomSchedule, RegisteredClimate(room.Id)->GetSchedule().Format().c_str());
     TEST_ASSERT_TRUE(Contains(ReadFile("Filter.ini"), std::string("Schedule=") + RoomSchedule + "\n"));
 
     TEST_ASSERT_EQUAL(UpdateFilterStatus::InvalidReplacement, update("1 25:00 Day"));
-    TEST_ASSERT_EQUAL_STRING(RoomSchedule, RegisteredClimate(room.Id)->FormatSchedule().c_str());
+    TEST_ASSERT_EQUAL_STRING(RoomSchedule, RegisteredClimate(room.Id)->GetSchedule().Format().c_str());
 
     TEST_ASSERT_EQUAL(UpdateFilterStatus::NoError, update("67 08:00 Day"));
     TEST_ASSERT_TRUE(Contains(ReadFile("Filter.ini"), "Schedule=67 08:00 Day\n"));
 
     TEST_ASSERT_EQUAL(UpdateFilterStatus::NoError, update(""));
     TEST_ASSERT_FALSE(Contains(ReadFile("Filter.ini"), "Schedule="));
+}
+
+void OnInputSchedule_AlreadyCountsWhileConnecting()
+{
+    // Arrange: a sensor that sees motion while the on input is disabled
+    constexpr char Connections[] = "I2=A3:O1,O0=A5:I2";
+    constexpr char Schedule[] = "1234567 22:00 Enabled,1234567 06:30 Disabled";
+    localClock.Set(0, 12, 0);
+    const auto sensor = RegisteredLight(LampId)->GetToggleInputPin().lock()->GetConnectedPins().at(0).lock();
+    sensor->SetState(DigitalValue(true));
+    const auto isOn = [](std::string_view id) -> bool
+    {
+        return RegisteredLight(id)->GetControlOutputPin().lock()->GetStateAs<DigitalValue>();
+    };
+
+    // Act & Assert
+    const auto hall = manager->CreateFilter("Hall", "Light", Connections, {}, {}, Schedule);
+    TEST_ASSERT_EQUAL(CreateFilterStatus::NoError, hall.Status);
+    TEST_ASSERT_FALSE(isOn(hall.Id));
+
+    TEST_ASSERT_EQUAL(UpdateFilterStatus::NoError, manager->UpdateFilter(hall.Id, "Corridor", "", Connections).Status);
+    TEST_ASSERT_FALSE(isOn(hall.Id));
 }
 
 void RemoveFilter_AnotherFilter_KeepsTheScheduleInTheFile()
@@ -1178,6 +1201,7 @@ int main(int argc, char** argv)
     RUN_TEST(CreateFilter_ClimateWithSchedule_FollowsItAfterARestart);
     RUN_TEST(CreateFilter_InvalidSchedule_Fails);
     RUN_TEST(UpdateFilter_Schedule_IsKeptReplacedOrCleared);
+    RUN_TEST(OnInputSchedule_AlreadyCountsWhileConnecting);
     RUN_TEST(RemoveFilter_AnotherFilter_KeepsTheScheduleInTheFile);
     RUN_TEST(RemoveFilter_RemovesTheClimateState);
     RUN_TEST(ForgetModule_RemovesTheClimateState);

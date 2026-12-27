@@ -2,8 +2,6 @@
 
 #include <IPinObserver.h>
 
-#include "ClimatePreset.h"
-#include "ClimateSchedule.h"
 #include "Filter.h"
 #include "IFilterStateStore.h"
 #include "ILocalClock.h"
@@ -11,6 +9,12 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+
+enum class ClimatePreset : uint8_t
+{
+    Day,
+    Night,
+};
 
 enum class ClimateMode : uint8_t
 {
@@ -44,10 +48,6 @@ public:
     void SetPreset(ClimatePreset preset) noexcept;
     void SetTargetTemperature(float temperature) noexcept;
 
-    bool HasSchedule() const noexcept override { return true; }
-    bool TrySetSchedule(std::string_view schedule) noexcept override;
-    std::string FormatSchedule() const noexcept override;
-
     std::weak_ptr<Pin> GetStateChangedPin() const noexcept;
 
 private:
@@ -55,7 +55,6 @@ private:
     const ILocalClock* const m_clock;
     ClimateMode m_mode = ClimateMode::Heat;
     ClimatePreset m_preset = ClimatePreset::Day;
-    ClimateSchedule m_schedule;
     std::optional<uint16_t> m_lastSwitchMinute; // Of the week; nothing until the schedule was followed
     std::optional<float> m_overrideTemperature;
     std::optional<float> m_currentTemperature;

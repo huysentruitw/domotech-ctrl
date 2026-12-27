@@ -652,6 +652,7 @@ h1, h2 { margin: 0; }
   font-size: 13px;
   outline: none;
 }
+.schedule-row select { padding: 0 2px; }
 .schedule-row input:focus, .schedule-row select:focus, .schedule-copy:focus { border-color: var(--accent); }
 .schedule-days { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
 .schedule-days button { height: 26px; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); color: var(--muted); font-size: 12px; cursor: pointer; }

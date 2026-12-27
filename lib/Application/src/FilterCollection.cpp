@@ -294,7 +294,7 @@ std::shared_ptr<Filter> FilterCollection::ReplaceFilter(std::unique_ptr<Filter> 
 
     const std::string replacementSettings = replacement->FormatSettings();
     const std::string replacementMembers = replacement->FormatMembers();
-    const std::string replacementSchedule = replacement->FormatSchedule();
+    const std::string replacementSchedule = replacement->GetSchedule().Format();
     bool replacedInFile = false;
     const bool rewritten = RewriteFile(
         [&](IniWriter& iniWriter, const FilterSection& section)
@@ -375,7 +375,7 @@ bool FilterCollection::AppendFilterToFile(std::string_view fileName, const Filte
 {
     const std::string settings = filter.FormatSettings();
     const std::string members = filter.FormatMembers();
-    const std::string schedule = filter.FormatSchedule();
+    const std::string schedule = filter.GetSchedule().Format();
 
     IniWriter iniWriter;
     WriteFilterSection(iniWriter, {

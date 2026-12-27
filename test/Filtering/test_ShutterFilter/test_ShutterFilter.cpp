@@ -522,6 +522,24 @@ void ShutterFilter_SetPosition_AllTheWay_RunsTheFullTime()
     TEST_ASSERT_EQUAL(0, filter.GetPosition().value());
 }
 
+void ShutterFilter_SetPosition_TimesAreCleared_StillStops()
+{
+    // Arrange: on its way from closed to halfway
+    ShutterFilter filter;
+    TEST_ASSERT_TRUE(filter.TryApplySettings("OpenTime:20,CloseTime:10"));
+    filter.Close();
+    WaitUntilStopped(filter);
+    filter.SetPosition(50);
+    Wait(filter, 10);
+    TEST_ASSERT_TRUE(IsOpening(filter));
+
+    // Act
+    TEST_ASSERT_TRUE(filter.TryApplySettings("OpenTime:0,CloseTime:0"));
+
+    // Assert
+    WaitUntilStopped(filter);
+}
+
 void ShutterFilter_SetPosition_ButtonTakesOver()
 {
     // Arrange
@@ -647,6 +665,7 @@ int main(int argc, char** argv)
     RUN_TEST(ShutterFilter_SetPosition_MovesFromTheKnownPosition);
     RUN_TEST(ShutterFilter_SetPosition_WithoutAKnownPosition_FirstGoesToTheNearestEnd);
     RUN_TEST(ShutterFilter_SetPosition_AllTheWay_RunsTheFullTime);
+    RUN_TEST(ShutterFilter_SetPosition_TimesAreCleared_StillStops);
     RUN_TEST(ShutterFilter_SetPosition_ButtonTakesOver);
     RUN_TEST(ShutterFilter_Restart_WithoutFeedback_ReleasesBothOutputs);
     RUN_TEST(ShutterFilter_Restart_WithFeedback_GoesOnUntilTheEnd);

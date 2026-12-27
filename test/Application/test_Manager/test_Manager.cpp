@@ -2,7 +2,11 @@
 #include <Filters/ClimateFilter.h>
 #include <Filters/DimmerFilter.h>
 #include <Filters/LightFilter.h>
+#include <Filters/ShutterFilter.h>
+#include <Filters/SwitchFilter.h>
+#include <IPinObserver.h>
 #include <Manager.h>
+#include <PinFactory.h>
 
 #include "../../Mocks/MockBus.h"
 #include "../../Mocks/MockLocalClock.h"
@@ -268,32 +272,143 @@ void UpdateFilter_Rename_KeepsTheId()
     TEST_ASSERT_TRUE(Contains(ReadFile("Filter.ini"), "Id=0000000b\nName=Lamp keuken\nType=Light\n"));
 }
 
-void UpdateFilter_Rename_KeepsTheRelayOn()
+// Counts how often an output pin changes, so also when it goes off for just a moment
+class ChangeCounter final : private IPinObserver
 {
-    // Arrange: the relay reports that it is on
-    const auto relay = ControlledPin(LampId);
-    const auto light = std::static_pointer_cast<LightFilter>(RegisteredFilter(LampId));
-    light->GetFeedbackInputPin().lock()->GetConnectedPins().at(0).lock()->SetState(DigitalValue(true));
-    TEST_ASSERT_TRUE(relay->GetStateAs<DigitalValue>());
+public:
+    int Changes = 0;
 
-    // The replacement reads its saved state before it is connected. Going off for just a moment switches the relay
-    int reads = 0;
-    bool stayedOn = true;
-    storage->OnReadInChunks = [&]
+    explicit ChangeCounter(const std::weak_ptr<Pin>& output)
     {
-        reads++;
-        stayedOn &= relay->GetStateAs<DigitalValue>();
-    };
+        Pin::Connect(m_input, output);
+        Changes = 0;
+    }
+
+private:
+    const std::shared_ptr<Pin> m_input = PinFactory::CreateInputPin<DigitalValue>(this);
+
+    void OnPinStateChanged(const Pin&) noexcept override { Changes++; }
+};
+
+void UpdateFilter_Rename_KeepsItOnWithoutFeedback()
+{
+    // Arrange
+    constexpr char Connections[] = "I0=A3:O2,O0=A5:I2";
+    const auto hall = manager->CreateFilter("Hall", "Light", Connections);
+    const auto light = std::static_pointer_cast<LightFilter>(RegisteredFilter(hall.Id));
+    light->SetState(DigitalValue(true));
+    const ChangeCounter control(light->GetControlOutputPin());
 
     // Act
-    const auto result = manager->UpdateFilter(LampId, "Lamp keuken", "", LampConnections);
-    storage->OnReadInChunks = nullptr;
+    const auto result = manager->UpdateFilter(hall.Id, "Corridor", "", Connections);
 
     // Assert
     TEST_ASSERT_EQUAL(UpdateFilterStatus::NoError, result.Status);
-    TEST_ASSERT_TRUE(reads > 0);
-    TEST_ASSERT_TRUE(stayedOn);
+    TEST_ASSERT_TRUE(RegisteredFilter(hall.Id) == light);
+    TEST_ASSERT_TRUE(ControlledPin(hall.Id)->GetStateAs<DigitalValue>());
+    TEST_ASSERT_EQUAL(0, control.Changes);
+}
+
+void UpdateFilter_SameWires_AreNotMadeAgain()
+{
+    // Arrange: another light on the same relay
+    manager->CreateFilter("Other", "Light", "O0=A5:I1");
+    const auto light = std::static_pointer_cast<LightFilter>(RegisteredFilter(LampId));
+    const auto relay = ControlledPin(LampId);
+
+    // Act
+    manager->UpdateFilter(LampId, "Lamp keuken", "", "I1=A5:O1,O0=A5:I1,I0=A3:O1");
+
+    // Assert: a wire that is made again would be the last one
+    TEST_ASSERT_EQUAL(2, relay->GetConnectedPins().size());
+    TEST_ASSERT_TRUE(relay->GetConnectedPins()[0].lock() == light->GetControlOutputPin().lock());
+}
+
+void UpdateFilter_WhileTheButtonIsPressed_DoesNotToggle()
+{
+    // Arrange
+    const auto light = std::static_pointer_cast<LightFilter>(RegisteredFilter(LampId));
+    light->GetToggleInputPin().lock()->GetConnectedPins()[0].lock()->SetState(DigitalValue(true));
+    const ChangeCounter control(light->GetControlOutputPin());
+
+    // Act
+    manager->UpdateFilter(LampId, "Lamp keuken", "", LampConnections, "OnDuration:60");
+
+    // Assert
+    TEST_ASSERT_EQUAL(0, control.Changes);
+    TEST_ASSERT_TRUE(ControlledPin(LampId)->GetStateAs<DigitalValue>());
+}
+
+void UpdateFilter_FeedbackMovesToAnotherPin_KeepsItOn()
+{
+    // Arrange: both report that they are on
+    const auto light = std::static_pointer_cast<LightFilter>(RegisteredFilter(LampId));
+    const auto wouter = std::static_pointer_cast<SwitchFilter>(RegisteredFilter("0000000a"));
+    light->GetFeedbackInputPin().lock()->GetConnectedPins()[0].lock()->SetState(DigitalValue(true));
+    wouter->GetFeedbackInputPin().lock()->GetConnectedPins()[0].lock()->SetState(DigitalValue(true));
+    const ChangeCounter control(light->GetControlOutputPin());
+
+    // Act
+    const auto result = manager->UpdateFilter(LampId, "", "", "I0=A3:O1,O0=A5:I1,I1=A5:O0");
+
+    // Assert
+    TEST_ASSERT_EQUAL(UpdateFilterStatus::NoError, result.Status);
+    TEST_ASSERT_EQUAL(0, control.Changes);
+    TEST_ASSERT_EQUAL(1, light->GetFeedbackInputPin().lock()->GetConnectedPins().size());
+}
+
+void UpdateFilter_FailsToStore_KeepsTheFilterAsItWas()
+{
+    // Arrange
+    const auto light = std::static_pointer_cast<LightFilter>(RegisteredFilter(LampId));
+    const auto relay = ControlledPin(LampId);
+    light->SetState(DigitalValue(true));
+    storage->FailWrites = true;
+
+    // Act
+    const auto result = manager->UpdateFilter(LampId, "Lamp keuken", "", "O0=A5:I2", "OnDuration:60", std::nullopt, "1 06:00 Enabled");
+
+    // Assert
+    TEST_ASSERT_EQUAL(UpdateFilterStatus::FailedToStoreFilter, result.Status);
+    TEST_ASSERT_TRUE(RegisteredFilter(LampId) == light);
+    TEST_ASSERT_EQUAL_STRING("Lamp bureau", light->GetName().c_str());
+    TEST_ASSERT_EQUAL_STRING("OnDuration:0", light->FormatSettings().c_str());
+    TEST_ASSERT_EQUAL_STRING("", light->GetSchedule().Format().c_str());
+    TEST_ASSERT_TRUE(ControlledPin(LampId) == relay);
     TEST_ASSERT_TRUE(relay->GetStateAs<DigitalValue>());
+    TEST_ASSERT_TRUE(light->GetToggleInputPin().lock()->IsConnected());
+}
+
+void UpdateFilter_SwappedOutputsOfAMovingShutter_StopsIt()
+{
+    // Arrange
+    const auto created = manager->CreateFilter("Shutter", "Shutter", "O0=A5:I4,O1=A5:I5");
+    const auto shutter = std::static_pointer_cast<ShutterFilter>(RegisteredFilter(created.Id));
+    shutter->Open();
+    TEST_ASSERT_TRUE(shutter->GetOpenOutputPin().lock()->GetStateAs<DigitalValue>());
+
+    // Act
+    const auto result = manager->UpdateFilter(created.Id, "", "", "O0=A5:I5,O1=A5:I4");
+
+    // Assert: or its motor would reverse without a pause
+    TEST_ASSERT_EQUAL(UpdateFilterStatus::NoError, result.Status);
+    TEST_ASSERT_FALSE(shutter->GetOpenOutputPin().lock()->GetConnectedPins()[0].lock()->GetStateAs<DigitalValue>());
+    TEST_ASSERT_FALSE(shutter->GetCloseOutputPin().lock()->GetConnectedPins()[0].lock()->GetStateAs<DigitalValue>());
+}
+
+void UpdateFilter_RenamedShutter_KeepsMoving()
+{
+    // Arrange
+    constexpr char Connections[] = "O0=A5:I4,O1=A5:I5";
+    const auto created = manager->CreateFilter("Shutter", "Shutter", Connections);
+    const auto shutter = std::static_pointer_cast<ShutterFilter>(RegisteredFilter(created.Id));
+    shutter->Open();
+
+    // Act
+    manager->UpdateFilter(created.Id, "Kitchen shutter", "", Connections);
+
+    // Assert
+    TEST_ASSERT_TRUE(shutter->GetOpenOutputPin().lock()->GetConnectedPins()[0].lock()->GetStateAs<DigitalValue>());
 }
 
 void UpdateFilter_SameType_Succeeds()
@@ -521,6 +636,7 @@ void UpdateFilter_WithSettings_StartsFromTheDefaults()
 
     // Assert
     TEST_ASSERT_EQUAL(UpdateFilterStatus::NoError, result.Status);
+    TEST_ASSERT_EQUAL_STRING("StartDelay:120,PumpOverrun:30", RegisteredFilter(heating.Id)->FormatSettings().c_str());
     TEST_ASSERT_TRUE(Contains(ReadFile("Filter.ini"), "Settings=StartDelay:120,PumpOverrun:30\n"));
 }
 
@@ -661,6 +777,7 @@ void UpdateFilter_KeepsTheClimateState()
     // Arrange
     const auto room = manager->CreateFilter("Room", "Climate", RoomConnections);
     RegisteredClimate(room.Id)->SetPreset(ClimatePreset::Night);
+    RegisteredClimate(room.Id)->SetTargetTemperature(19.0f);
 
     // Act
     const auto result = manager->UpdateFilter(room.Id, "Bedroom", "", RoomConnections, "NightTemperature:16");
@@ -668,6 +785,7 @@ void UpdateFilter_KeepsTheClimateState()
     // Assert
     TEST_ASSERT_EQUAL(UpdateFilterStatus::NoError, result.Status);
     TEST_ASSERT_EQUAL(ClimatePreset::Night, RegisteredClimate(room.Id)->GetPreset());
+    TEST_ASSERT_EQUAL_FLOAT(19.0f, RegisteredClimate(room.Id)->GetTargetTemperature());
 }
 
 constexpr char RoomSchedule[] = "12345 05:45 Day,12345 08:00 Night";
@@ -1052,6 +1170,40 @@ void UpdateFilter_GroupWithOtherMembers_ReplacesThem()
     TEST_ASSERT_TRUE(IsLightOn(hall));
 }
 
+void UpdateFilter_GroupWithOtherMembersThatAreOn_StaysOn()
+{
+    // Arrange
+    const auto hall = CreateLight("Hall", "O0=A5:I2");
+    const auto stairs = CreateLight("Stairs", "O0=A5:I3");
+    const auto group = CreateGroup("Downstairs", hall);
+    LightById(hall)->SetState(DigitalValue(true));
+    LightById(stairs)->SetState(DigitalValue(true));
+    const ChangeCounter anyOn(RegisteredFilter(group)->GetPin(PinDirection::Output, 0));
+
+    // Act
+    manager->UpdateFilter(group, "", "", GroupConnections, std::nullopt, stairs);
+
+    // Assert
+    TEST_ASSERT_TRUE(IsGroupLedOn(group));
+    TEST_ASSERT_EQUAL(0, anyOn.Changes);
+}
+
+void UpdateFilter_MemberThatIsOn_KeepsTheGroupOn()
+{
+    // Arrange
+    const auto hall = CreateLight("Hall");
+    const auto group = CreateGroup("Downstairs", hall);
+    LightById(hall)->SetState(DigitalValue(true));
+    const ChangeCounter anyOn(RegisteredFilter(group)->GetPin(PinDirection::Output, 0));
+
+    // Act
+    manager->UpdateFilter(hall, "Hallway", "", "O0=A5:I2");
+
+    // Assert
+    TEST_ASSERT_TRUE(IsGroupLedOn(group));
+    TEST_ASSERT_EQUAL(0, anyOn.Changes);
+}
+
 void UpdateFilter_GroupWithEmptyMembers_ClearsThem()
 {
     // Arrange
@@ -1274,6 +1426,8 @@ int main(int argc, char** argv)
     RUN_TEST(UpdateFilter_MemberOfAGroup_Fails_StaysInTheGroup);
     RUN_TEST(UpdateFilter_GroupWithoutMembers_KeepsThem);
     RUN_TEST(UpdateFilter_GroupWithOtherMembers_ReplacesThem);
+    RUN_TEST(UpdateFilter_GroupWithOtherMembersThatAreOn_StaysOn);
+    RUN_TEST(UpdateFilter_MemberThatIsOn_KeepsTheGroupOn);
     RUN_TEST(UpdateFilter_GroupWithEmptyMembers_ClearsThem);
     RUN_TEST(UpdateFilter_GroupWithInvalidMember_KeepsTheGroupAsItWas);
     RUN_TEST(RemoveFilter_MemberOfGroups_LeavesEveryGroup);
@@ -1308,7 +1462,13 @@ int main(int argc, char** argv)
     RUN_TEST(UpdateFilter_NewConnections_RewritesFileAndFreesOldPins);
     RUN_TEST(UpdateFilter_RegistersTheReplacementUnderTheSameId);
     RUN_TEST(UpdateFilter_Rename_KeepsTheId);
-    RUN_TEST(UpdateFilter_Rename_KeepsTheRelayOn);
+    RUN_TEST(UpdateFilter_Rename_KeepsItOnWithoutFeedback);
+    RUN_TEST(UpdateFilter_SameWires_AreNotMadeAgain);
+    RUN_TEST(UpdateFilter_WhileTheButtonIsPressed_DoesNotToggle);
+    RUN_TEST(UpdateFilter_FeedbackMovesToAnotherPin_KeepsItOn);
+    RUN_TEST(UpdateFilter_FailsToStore_KeepsTheFilterAsItWas);
+    RUN_TEST(UpdateFilter_SwappedOutputsOfAMovingShutter_StopsIt);
+    RUN_TEST(UpdateFilter_RenamedShutter_KeepsMoving);
     RUN_TEST(UpdateFilter_SameType_Succeeds);
     RUN_TEST(UpdateFilter_OtherType_Fails);
     RUN_TEST(UpdateFilter_InvalidName_Fails);

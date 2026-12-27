@@ -10,6 +10,31 @@ namespace
 {
     // Not groups: they could contain each other
     constexpr FilterType MemberTypes[] = { FilterType::Switch, FilterType::Light, FilterType::Dimmer };
+
+    struct MemberPins
+    {
+        std::weak_ptr<Pin> OffInput;
+        std::weak_ptr<Pin> FeedbackOutput;
+    };
+
+    template<typename TFilter>
+    MemberPins GetPinsOf(const Filter& member) noexcept
+    {
+        const auto& filter = static_cast<const TFilter&>(member);
+        return { .OffInput = filter.GetOffInputPin(), .FeedbackOutput = filter.GetFeedbackOutputPin() };
+    }
+
+    // No pins for a type that cannot be a member; connecting them does nothing
+    MemberPins GetMemberPins(const Filter& member) noexcept
+    {
+        switch (member.GetType())
+        {
+            case FilterType::Switch: return GetPinsOf<SwitchFilter>(member);
+            case FilterType::Light: return GetPinsOf<LightFilter>(member);
+            case FilterType::Dimmer: return GetPinsOf<DimmerFilter>(member);
+            default: return {};
+        }
+    }
 }
 
 GroupFilter::GroupFilter(std::string_view id) noexcept
@@ -30,20 +55,16 @@ GroupFilter::GroupFilter(std::string_view id) noexcept
 
 void GroupFilter::LinkMember(const Filter& member) noexcept
 {
-    switch (member.GetType())
-    {
-        case FilterType::Switch: return Link(static_cast<const SwitchFilter&>(member));
-        case FilterType::Light: return Link(static_cast<const LightFilter&>(member));
-        case FilterType::Dimmer: return Link(static_cast<const DimmerFilter&>(member));
-        default: return;
-    }
+    const auto pins = GetMemberPins(member);
+    Pin::Connect(pins.OffInput, m_memberOffOutputPin);
+    Pin::Connect(m_memberFeedbackInputPin, pins.FeedbackOutput);
 }
 
-template<typename TFilter>
-void GroupFilter::Link(const TFilter& member) noexcept
+void GroupFilter::UnlinkMember(const Filter& member) noexcept
 {
-    Pin::Connect(member.GetOffInputPin(), m_memberOffOutputPin);
-    Pin::Connect(m_memberFeedbackInputPin, member.GetFeedbackOutputPin());
+    const auto pins = GetMemberPins(member);
+    Pin::Disconnect(pins.OffInput, m_memberOffOutputPin);
+    Pin::Disconnect(m_memberFeedbackInputPin, pins.FeedbackOutput);
 }
 
 void GroupFilter::OnPinStateChanged(const Pin& pin) noexcept

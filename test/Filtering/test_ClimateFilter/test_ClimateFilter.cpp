@@ -396,6 +396,23 @@ void ClimateFilter_Auto_FollowsTheSchedule()
     TEST_ASSERT_FALSE(room.ValveOpen());
 }
 
+void ClimateFilter_Auto_NewSchedule_IsFollowedAtOnce()
+{
+    // Arrange: the new schedule switches at the same time, but to the other preset
+    Room room;
+    room.filter->TrySetSchedule("1 06:00 Day");
+    room.clock.Set(0, 12, 0);
+    room.filter->SetMode(ClimateMode::Auto);
+    TEST_ASSERT_EQUAL(ClimatePreset::Day, room.filter->GetPreset());
+
+    // Act
+    room.filter->TrySetSchedule("1 06:00 Night");
+    room.Wait(1);
+
+    // Assert
+    TEST_ASSERT_EQUAL(ClimatePreset::Night, room.filter->GetPreset());
+}
+
 void ClimateFilter_NotInAuto_IgnoresTheSchedule()
 {
     // Arrange
@@ -593,6 +610,7 @@ int main()
     RUN_TEST(ClimateFilter_State_IgnoresWhatItDoesNotKnow);
     RUN_TEST(ClimateFilter_State_IsSavedOnANewModeOrPreset);
     RUN_TEST(ClimateFilter_Auto_FollowsTheSchedule);
+    RUN_TEST(ClimateFilter_Auto_NewSchedule_IsFollowedAtOnce);
     RUN_TEST(ClimateFilter_NotInAuto_IgnoresTheSchedule);
     RUN_TEST(ClimateFilter_Auto_ButtonsLeaveItUntilItIsChosenAgain);
     RUN_TEST(ClimateFilter_Auto_TargetOverride_LastsUntilTheNextSwitchTime);

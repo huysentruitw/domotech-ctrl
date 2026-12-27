@@ -69,5 +69,6 @@ private:
 
     std::unique_ptr<Filter> CreateAndConnectFilter(std::string_view id, std::string_view name, std::string_view typeName, std::string_view connections, std::string_view settings, std::string_view schedule, CreateFilterResult& result) noexcept;
     CreateFilterStatus TrySetMembers(Filter& filter, std::string_view members) const noexcept;
+    void ChangeMembers(Filter& filter, std::string_view members) noexcept;
     void LinkGroups() noexcept;
 };

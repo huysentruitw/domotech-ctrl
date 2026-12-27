@@ -27,6 +27,9 @@ public:
 
     virtual void Every100Ms() noexcept { }
 
+    // Called before an output is disconnected from a module, for filters that then have to switch off first
+    virtual void OnOutputsDisconnecting() noexcept { }
+
     // The types of filters it can have as members; empty when it cannot have any
     std::span<const FilterType> GetMemberTypes() const noexcept;
 

@@ -59,6 +59,18 @@ void ShutterFilter::Every100Ms() noexcept
         SwitchOnWhenAllowed();
 }
 
+void ShutterFilter::OnOutputsDisconnecting() noexcept
+{
+    Stop(); // With its outputs swapped, the motor would reverse without a pause
+}
+
+void ShutterFilter::OnSettingsChanged() noexcept
+{
+    // Without the times, it does not know when it gets there and would never stop
+    if (!SupportsPosition())
+        m_targetPosition.reset();
+}
+
 void ShutterFilter::Open() noexcept
 {
     m_targetPosition.reset();

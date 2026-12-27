@@ -297,7 +297,7 @@ static std::vector<std::string> ReloadFilters(MockStorage& storage)
     return loaded;
 }
 
-void FilterCollection_ReplaceFilter_ReplacesInPlaceInMemoryAndFile()
+void FilterCollection_UpdateInFile_KeepsTheFilterAndItsPlaceInTheFile()
 {
     // Arrange
     MockStorage storage;
@@ -307,31 +307,17 @@ void FilterCollection_ReplaceFilter_ReplacesInPlaceInMemoryAndFile()
     collection.AddFilter(std::make_unique<MockFilter>("three"), "I0=A3:O2");
 
     // Act
-    const auto replacement = collection.ReplaceFilter(std::make_unique<MockFilter>("two"), "I0=A4:O3");
+    const bool updated = collection.UpdateInFile(MockFilter("two"), "I0=A4:O3");
 
     // Assert
-    TEST_ASSERT_NOT_NULL(replacement.get());
-    TEST_ASSERT_TRUE(collection.TryGetFilterById("two") == replacement);
-    TEST_ASSERT_TRUE(replacement != original);
+    TEST_ASSERT_TRUE(updated);
+    TEST_ASSERT_TRUE(collection.TryGetFilterById("two") == original);
 
     const auto loaded = ReloadFilters(storage);
     TEST_ASSERT_EQUAL(3, loaded.size());
     TEST_ASSERT_EQUAL_STRING("one|Switch|I0=A1:O0", loaded[0].c_str());
     TEST_ASSERT_EQUAL_STRING("two|Switch|I0=A4:O3", loaded[1].c_str());
     TEST_ASSERT_EQUAL_STRING("three|Switch|I0=A3:O2", loaded[2].c_str());
-}
-
-void FilterCollection_ReplaceFilter_Unknown_ReturnsNull()
-{
-    // Arrange
-    MockStorage storage;
-    FilterCollection collection(storage, "filters.ini");
-    collection.AddFilter(std::make_unique<MockFilter>("one"), "I0=A1:O0");
-
-    // Act & Assert
-    TEST_ASSERT_NULL(collection.ReplaceFilter(std::make_unique<MockFilter>("missing"), "I0=A1:O0").get());
-    TEST_ASSERT_NULL(collection.TryGetFilterById("missing").get());
-    TEST_ASSERT_EQUAL(1, ReloadFilters(storage).size());
 }
 
 void FilterCollection_Settings_AreStoredAndSurviveRewrites()
@@ -397,17 +383,17 @@ void FilterCollection_Name_IsStoredAndLoaded()
     TEST_ASSERT_EQUAL_STRING("Living room", loadedName.c_str());
 }
 
-void FilterCollection_ReplaceFilter_StoresTheNameOfTheReplacement()
+void FilterCollection_UpdateInFile_StoresTheName()
 {
     // Arrange
     MockStorage storage;
     FilterCollection collection(storage, "filters.ini");
     collection.AddFilter(std::make_unique<MockFilter>("one"), "I0=A1:O0");
-    auto replacement = std::make_unique<MockFilter>("one");
-    replacement->SetName("Kitchen");
+    MockFilter renamed("one");
+    renamed.SetName("Kitchen");
 
     // Act
-    collection.ReplaceFilter(std::move(replacement), "I0=A1:O0");
+    collection.UpdateInFile(renamed, "I0=A1:O0");
 
     // Assert
     std::string content;
@@ -439,10 +425,9 @@ int main()
     RUN_TEST(FilterCollection_Settings_AreStoredAndSurviveRewrites);
     RUN_TEST(FilterCollection_FilterWithoutSettings_WritesNoSettingsLine);
     RUN_TEST(FilterCollection_Name_IsStoredAndLoaded);
-    RUN_TEST(FilterCollection_ReplaceFilter_StoresTheNameOfTheReplacement);
+    RUN_TEST(FilterCollection_UpdateInFile_StoresTheName);
     RUN_TEST(FilterCollection_GenerateUnusedId_IsEightHexDigitsNotInUse);
-    RUN_TEST(FilterCollection_ReplaceFilter_ReplacesInPlaceInMemoryAndFile);
-    RUN_TEST(FilterCollection_ReplaceFilter_Unknown_ReturnsNull);
+    RUN_TEST(FilterCollection_UpdateInFile_KeepsTheFilterAndItsPlaceInTheFile);
     RUN_TEST(FilterCollection_Constructor_FileMissing_InitializesEmpty);
     RUN_TEST(FilterCollection_Constructor_FileWithContent_LoadsFilters);
     RUN_TEST(FilterCollection_AddFilter_AddsSingleFilter);

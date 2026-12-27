@@ -285,47 +285,35 @@ std::shared_ptr<Filter> FilterCollection::TryGetFilterById(std::string_view id) 
     return it->second;
 }
 
-std::shared_ptr<Filter> FilterCollection::ReplaceFilter(std::unique_ptr<Filter> replacement, std::string_view connections) noexcept
+bool FilterCollection::UpdateInFile(const Filter& filter, std::string_view connections) const noexcept
 {
-    const std::string_view id = replacement->GetId();
-    const auto it = m_filters.find(id);
-    if (it == m_filters.end())
-        return nullptr;
-
-    const std::string replacementSettings = replacement->FormatSettings();
-    const std::string replacementMembers = replacement->FormatMembers();
-    const std::string replacementSchedule = replacement->GetSchedule().Format();
-    bool replacedInFile = false;
+    const std::string settings = filter.FormatSettings();
+    const std::string members = filter.FormatMembers();
+    const std::string schedule = filter.GetSchedule().Format();
+    bool updated = false;
     const bool rewritten = RewriteFile(
         [&](IniWriter& iniWriter, const FilterSection& section)
         {
-            if (section.Id != id)
+            if (section.Id != filter.GetId())
             {
                 WriteFilterSection(iniWriter, section);
                 return false;
             }
 
             WriteFilterSection(iniWriter, {
-                .Id = id,
-                .Name = replacement->GetName(),
-                .TypeName = GetFilterTypeName(replacement->GetType()),
+                .Id = filter.GetId(),
+                .Name = filter.GetName(),
+                .TypeName = GetFilterTypeName(filter.GetType()),
                 .Connections = connections,
-                .Settings = replacementSettings,
-                .Members = replacementMembers,
-                .Schedule = replacementSchedule,
+                .Settings = settings,
+                .Members = members,
+                .Schedule = schedule,
             });
-            replacedInFile = true;
+            updated = true;
             return true;
         });
 
-    if (!rewritten || (!replacedInFile && !AppendFilterToFile(m_fileName, *replacement, connections)))
-        return nullptr;
-
-    m_filters.erase(it);
-
-    std::shared_ptr<Filter> owned = std::move(replacement);
-    m_filters.emplace(owned->GetId(), owned);
-    return owned;
+    return rewritten && (updated || AppendFilterToFile(m_fileName, filter, connections));
 }
 
 bool FilterCollection::RemoveFromFile(FilterPredicateFn shouldRemove) const noexcept

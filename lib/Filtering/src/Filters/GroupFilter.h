@@ -15,6 +15,7 @@ public:
 
     // Does nothing for a member that is linked already. A link ends by itself when the member is destroyed
     void LinkMember(const Filter& member) noexcept;
+    void UnlinkMember(const Filter& member) noexcept;
 
     std::weak_ptr<Pin> GetOffInputPin() const noexcept { return OffInputPin(); }
     std::weak_ptr<Pin> GetAnyOnOutputPin() const noexcept { return AnyOnOutputPin(); }
@@ -27,6 +28,5 @@ private:
     const std::shared_ptr<Pin> m_memberOffOutputPin;
     const std::shared_ptr<Pin> m_memberFeedbackInputPin;
 
-    template<typename TFilter> void Link(const TFilter& member) noexcept;
     void OnPinStateChanged(const Pin& pin) noexcept override;
 };

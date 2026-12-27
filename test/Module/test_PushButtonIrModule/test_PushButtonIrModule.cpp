@@ -416,6 +416,30 @@ void PushButtonIrModule_SetRemoteKey_OutputOutOfRange_Fails()
     TEST_ASSERT_TRUE(module.SetRemoteKey(NumberOfButtons + PushButtonIrModule::MaxRemoteKeys - 1, code));
 }
 
+void PushButtonIrModule_StoredData_RoundTrips()
+{
+    MockBus bus;
+    PushButtonIrModule module(bus, Address);
+    TEST_ASSERT_TRUE(module.TryLoadStoredData("RemoteKey.6", "")); // Forgotten
+    TEST_ASSERT_TRUE(module.TryLoadStoredData("RemoteKey.7", "damaged"));
+    TEST_ASSERT_TRUE(module.TryLoadStoredData("RemoteKey.8", "F8111"));
+    TEST_ASSERT_EQUAL(9, module.GetPinCount(PinDirection::Output));
+
+    IniWriter iniWriter;
+    module.WriteStoredData(iniWriter);
+    TEST_ASSERT_EQUAL_STRING("RemoteKey.6=\nRemoteKey.7=\nRemoteKey.8=F8111\n", iniWriter.GetContent().c_str());
+}
+
+void PushButtonIrModule_TryLoadStoredData_OtherKeys_AreIgnored()
+{
+    MockBus bus;
+    PushButtonIrModule module(bus, Address);
+
+    for (const char* key : { "Other", "RemoteKey.", "RemoteKey.x", "RemoteKey.6x", "RemoteKey.5", "RemoteKey.26", "RemoteKey.300" })
+        TEST_ASSERT_FALSE(module.TryLoadStoredData(key, "F8111"));
+    TEST_ASSERT_EQUAL(NumberOfButtons, module.GetPinCount(PinDirection::Output));
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -437,6 +461,8 @@ int main()
     RUN_TEST(PushButtonIrModule_Learning_LongCode_KeepsWhatFits);
     RUN_TEST(PushButtonIrModule_RemoteKeys_KeepTheirOutput);
     RUN_TEST(PushButtonIrModule_SetRemoteKey_OutputOutOfRange_Fails);
+    RUN_TEST(PushButtonIrModule_StoredData_RoundTrips);
+    RUN_TEST(PushButtonIrModule_TryLoadStoredData_OtherKeys_AreIgnored);
 
     return UNITY_END();
 }

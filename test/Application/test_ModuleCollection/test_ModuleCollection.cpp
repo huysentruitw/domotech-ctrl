@@ -5,8 +5,6 @@
 #include <ModuleCollection.h>
 #include <ModuleFactory.h>
 #include <Module.h>
-#include <Modules/PushButtonIrModule.h>
-#include <PinFactory.h>
 
 #include <string>
 #include "../../Mocks/MockBus.h"
@@ -549,171 +547,31 @@ void ModuleCollection_DescribeNotAnswering_IgnoresAFewFailedPolls()
     TEST_ASSERT_EQUAL_STRING("A11", collection.DescribeNotAnswering().c_str());
 }
 
-namespace
+// A module with data of its own: the learned keys of a remote control
+static void AssertLoadsStoredData(std::string_view stored, std::string_view expectedAfterSaving)
 {
-    constexpr uint8_t RemoteAddress = 9;
-    constexpr char RemoteModule[] = "[Module]\nType=PushButtonWithIr\nAddress=9\nInitialData=0000\n";
-    constexpr char TwoRemoteKeys[] = "[Module]\nType=PushButtonWithIr\nAddress=9\nInitialData=0000\nRemoteKey.6=F8111\nRemoteKey.7=F8333\nOutput.6=Volume up\n";
+    MockBus bus;
+    MockStorage storage;
+    storage.AddTestFile("modules.ini", stored);
+    ModuleCollection collection(storage, "modules.ini");
+    collection.LoadFromFile([&](ModuleType type, uint8_t address, uint16_t initialData) { return CreateRealModule(bus, type, address, initialData); });
 
-    struct RemoteFixture
-    {
-        MockBus Bus;
-        MockStorage Storage;
-        ModuleCollection Collection { Storage, "modules.ini" };
-
-        explicit RemoteFixture(std::string_view fileContent)
-        {
-            Storage.AddTestFile("modules.ini", std::string(fileContent));
-            Collection.LoadFromFile([&](ModuleType type, uint8_t address, uint16_t initialData) { return CreateRealModule(Bus, type, address, initialData); });
-        }
-
-        PushButtonIrModule& Module() const { return *PushButtonIrModule::TryCast(Collection.TryGetModuleByAddress(RemoteAddress).get()); }
-        size_t OutputCount() const { return Module().GetPinCount(PinDirection::Output); }
-        std::string File() { return ReadFile(Storage, "modules.ini"); }
-
-        // `first` holds the first 4 lengths, in reverse, and `last` the only one after that
-        void Receive(uint16_t first, uint16_t last)
-        {
-            for (const uint16_t data : { (uint16_t)0x1000, first, last, (uint16_t)0, (uint16_t)0 })
-                Bus.QueueResponse({ .Success = true, .RespondedWithTypeAndData = true, .Data = data });
-            Module().Process();
-            Module().Process();
-        }
-    };
+    TEST_ASSERT_EQUAL(8, collection.TryGetModuleByAddress(9)->GetPinCount(PinDirection::Output));
+    TEST_ASSERT_TRUE(collection.Save());
+    TEST_ASSERT_EQUAL_STRING(std::string(expectedAfterSaving).c_str(), ReadFile(storage, "modules.ini").c_str());
 }
 
-void ModuleCollection_LoadFromFile_LoadsTheRemoteKeys()
+void ModuleCollection_LoadFromFile_LoadsWhatAModuleStored()
 {
-    RemoteFixture fixture(TwoRemoteKeys);
-
-    TEST_ASSERT_EQUAL(8, fixture.OutputCount());
-    TEST_ASSERT_EQUAL_STRING("F8333", fixture.Module().GetRemoteKey(7)->Format().c_str());
-    TEST_ASSERT_EQUAL_STRING("Volume up", PinName(fixture.Collection, RemoteAddress, PinDirection::Output, 6).c_str());
+    constexpr char File[] = "[Module]\nType=PushButtonWithIr\nAddress=9\nInitialData=0000\nRemoteKey.6=F8111\nRemoteKey.7=F8333\nOutput.6=Volume up\n";
+    AssertLoadsStoredData(File, File);
+    AssertLoadsStoredData("[Module]\nOutput.6=Volume up\nRemoteKey.6=F8111\nRemoteKey.7=F8333\nType=PushButtonWithIr\nAddress=9\nInitialData=0000\n", File);
 }
 
-void ModuleCollection_LoadFromFile_RemoteKeyWithoutValidCode_KeepsItsOutput()
+void ModuleCollection_LoadFromFile_IgnoresUnknownKeys()
 {
-    RemoteFixture fixture(std::string(RemoteModule) + "RemoteKey.6=\nRemoteKey.7=damaged\n");
-
-    TEST_ASSERT_EQUAL(8, fixture.OutputCount());
-    TEST_ASSERT_FALSE(fixture.Module().GetRemoteKey(6).has_value());
-    TEST_ASSERT_FALSE(fixture.Module().GetRemoteKey(7).has_value());
-}
-
-void ModuleCollection_LearnRemoteKey_StoresTheKeyThatIsPressed()
-{
-    // Arrange
-    RemoteFixture fixture(RemoteModule);
-    TEST_ASSERT_EQUAL(RemoteKeyStatus::WaitingForKey, fixture.Collection.LearnRemoteKey(RemoteAddress).Status);
-    TEST_ASSERT_EQUAL(RemoteKeyStatus::WaitingForKey, fixture.Collection.LearnRemoteKey(RemoteAddress).Status);
-    fixture.Receive(0x118F, 1);
-
-    // Act
-    const auto result = fixture.Collection.LearnRemoteKey(RemoteAddress);
-
-    // Assert
-    TEST_ASSERT_EQUAL(RemoteKeyStatus::NoError, result.Status);
-    TEST_ASSERT_EQUAL(6, result.Output);
-    TEST_ASSERT_EQUAL(7, fixture.OutputCount());
-    TEST_ASSERT_EQUAL_STRING((std::string(RemoteModule) + "RemoteKey.6=F8111\n").c_str(), fixture.File().c_str());
-
-    // The next one waits for a new key
-    TEST_ASSERT_EQUAL(RemoteKeyStatus::WaitingForKey, fixture.Collection.LearnRemoteKey(RemoteAddress).Status);
-}
-
-void ModuleCollection_LearnRemoteKey_AlreadyLearned_Fails()
-{
-    RemoteFixture fixture(TwoRemoteKeys);
-    fixture.Collection.LearnRemoteKey(RemoteAddress);
-    fixture.Receive(0x338F, 3);
-
-    const auto result = fixture.Collection.LearnRemoteKey(RemoteAddress);
-
-    TEST_ASSERT_EQUAL(RemoteKeyStatus::AlreadyLearned, result.Status);
-    TEST_ASSERT_EQUAL(7, result.Output);
-    TEST_ASSERT_EQUAL(8, fixture.OutputCount());
-}
-
-void ModuleCollection_LearnRemoteKey_WithOutput_ReplacesItsKey()
-{
-    RemoteFixture fixture(TwoRemoteKeys);
-    fixture.Collection.LearnRemoteKey(RemoteAddress, 6);
-    fixture.Receive(0x668F, 6);
-
-    const auto result = fixture.Collection.LearnRemoteKey(RemoteAddress, 6);
-
-    TEST_ASSERT_EQUAL(RemoteKeyStatus::NoError, result.Status);
-    TEST_ASSERT_EQUAL(6, result.Output);
-    TEST_ASSERT_EQUAL_STRING("[Module]\nType=PushButtonWithIr\nAddress=9\nInitialData=0000\nRemoteKey.6=F8666\nRemoteKey.7=F8333\nOutput.6=Volume up\n", fixture.File().c_str());
-}
-
-void ModuleCollection_LearnRemoteKey_SaveFails_ChangesNothing()
-{
-    RemoteFixture fixture(RemoteModule);
-    fixture.Collection.LearnRemoteKey(RemoteAddress);
-    fixture.Receive(0x118F, 1);
-    fixture.Storage.FailWrites = true;
-
-    TEST_ASSERT_EQUAL(RemoteKeyStatus::FailedToStoreModules, fixture.Collection.LearnRemoteKey(RemoteAddress).Status);
-    TEST_ASSERT_EQUAL(6, fixture.OutputCount());
-}
-
-void ModuleCollection_LearnRemoteKey_Impossible_Fails()
-{
-    RemoteFixture fixture(std::string(TwoRemoteKeys) + "\n[Module]\nType=PushButton\nAddress=3\nInitialData=8000\n");
-
-    TEST_ASSERT_EQUAL(RemoteKeyStatus::UnknownModule, fixture.Collection.LearnRemoteKey(1).Status);
-    TEST_ASSERT_EQUAL(RemoteKeyStatus::NoIrReceiver, fixture.Collection.LearnRemoteKey(3).Status);
-    TEST_ASSERT_EQUAL(RemoteKeyStatus::OutputOutOfRange, fixture.Collection.LearnRemoteKey(RemoteAddress, 5).Status);
-    TEST_ASSERT_EQUAL(RemoteKeyStatus::OutputOutOfRange, fixture.Collection.LearnRemoteKey(RemoteAddress, 8).Status);
-
-    for (uint8_t output = 6; output < 6 + PushButtonIrModule::MaxRemoteKeys; output++)
-        fixture.Module().SetRemoteKey(output, IrCode::TryParse("F8111"));
-    TEST_ASSERT_EQUAL(RemoteKeyStatus::TooManyKeys, fixture.Collection.LearnRemoteKey(RemoteAddress).Status);
-}
-
-void ModuleCollection_StopLearning_DropsTheCapturedCode()
-{
-    RemoteFixture fixture(RemoteModule);
-    fixture.Collection.LearnRemoteKey(RemoteAddress);
-    fixture.Receive(0x118F, 1);
-
-    fixture.Collection.StopLearning(RemoteAddress);
-
-    TEST_ASSERT_EQUAL(RemoteKeyStatus::WaitingForKey, fixture.Collection.LearnRemoteKey(RemoteAddress).Status);
-}
-
-void ModuleCollection_ForgetRemoteKey_KeepsTheOutputOfTheOthers()
-{
-    RemoteFixture fixture(TwoRemoteKeys);
-
-    TEST_ASSERT_EQUAL(RemoteKeyStatus::NoError, fixture.Collection.ForgetRemoteKey(RemoteAddress, 6));
-    TEST_ASSERT_EQUAL_STRING((std::string(RemoteModule) + "RemoteKey.6=\nRemoteKey.7=F8333\n").c_str(), fixture.File().c_str());
-
-    TEST_ASSERT_EQUAL(RemoteKeyStatus::NoError, fixture.Collection.ForgetRemoteKey(RemoteAddress, 7));
-    TEST_ASSERT_EQUAL_STRING(RemoteModule, fixture.File().c_str());
-    TEST_ASSERT_EQUAL(6, fixture.OutputCount());
-}
-
-void ModuleCollection_ForgetRemoteKey_StillConnected_Fails()
-{
-    RemoteFixture fixture(TwoRemoteKeys);
-    const auto input = PinFactory::CreateInputPin<DigitalValue>();
-    Pin::Connect(input, fixture.Module().GetPin(PinDirection::Output, 7));
-
-    TEST_ASSERT_EQUAL(RemoteKeyStatus::StillConnected, fixture.Collection.ForgetRemoteKey(RemoteAddress, 7));
-    TEST_ASSERT_EQUAL(RemoteKeyStatus::OutputOutOfRange, fixture.Collection.ForgetRemoteKey(RemoteAddress, 5));
-    TEST_ASSERT_EQUAL_STRING(TwoRemoteKeys, fixture.File().c_str());
-}
-
-void ModuleCollection_ForgetRemoteKey_SaveFails_RestoresTheKey()
-{
-    RemoteFixture fixture(std::string(RemoteModule) + "RemoteKey.6=F8111\nOutput.6=Volume up\n");
-    fixture.Storage.FailWrites = true;
-
-    TEST_ASSERT_EQUAL(RemoteKeyStatus::FailedToStoreModules, fixture.Collection.ForgetRemoteKey(RemoteAddress, 6));
-    TEST_ASSERT_EQUAL_STRING("F8111", fixture.Module().GetRemoteKey(6)->Format().c_str());
-    TEST_ASSERT_EQUAL_STRING("Volume up", PinName(fixture.Collection, RemoteAddress, PinDirection::Output, 6).c_str());
+    constexpr char File[] = "[Module]\nType=PushButton\nAddress=9\nInitialData=8000\n";
+    AssertLoadsStoredData(std::string(File) + "RemoteKey.6=F8111\nFuture=1\n", File);
 }
 
 int main()
@@ -744,17 +602,8 @@ int main()
     RUN_TEST(ModuleCollection_Clear_RemovesModulesAndFile);
     RUN_TEST(ModuleCollection_DescribeNotAnswering_ListsThemUntilTheyAnswerAgain);
     RUN_TEST(ModuleCollection_DescribeNotAnswering_IgnoresAFewFailedPolls);
-    RUN_TEST(ModuleCollection_LoadFromFile_LoadsTheRemoteKeys);
-    RUN_TEST(ModuleCollection_LoadFromFile_RemoteKeyWithoutValidCode_KeepsItsOutput);
-    RUN_TEST(ModuleCollection_LearnRemoteKey_StoresTheKeyThatIsPressed);
-    RUN_TEST(ModuleCollection_LearnRemoteKey_AlreadyLearned_Fails);
-    RUN_TEST(ModuleCollection_LearnRemoteKey_WithOutput_ReplacesItsKey);
-    RUN_TEST(ModuleCollection_LearnRemoteKey_SaveFails_ChangesNothing);
-    RUN_TEST(ModuleCollection_LearnRemoteKey_Impossible_Fails);
-    RUN_TEST(ModuleCollection_StopLearning_DropsTheCapturedCode);
-    RUN_TEST(ModuleCollection_ForgetRemoteKey_KeepsTheOutputOfTheOthers);
-    RUN_TEST(ModuleCollection_ForgetRemoteKey_StillConnected_Fails);
-    RUN_TEST(ModuleCollection_ForgetRemoteKey_SaveFails_RestoresTheKey);
-    
+        RUN_TEST(ModuleCollection_LoadFromFile_LoadsWhatAModuleStored);
+    RUN_TEST(ModuleCollection_LoadFromFile_IgnoresUnknownKeys);
+
     return UNITY_END();
 }

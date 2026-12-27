@@ -24,6 +24,9 @@ public:
 
     ProcessResponse Process() noexcept override;
 
+    void WriteStoredData(IniWriter& iniWriter) const noexcept override;
+    bool TryLoadStoredData(std::string_view key, std::string_view value) noexcept override;
+
     // The next code that arrives is captured instead of pressing a key
     void StartLearning() noexcept;
     void StopLearning() noexcept;

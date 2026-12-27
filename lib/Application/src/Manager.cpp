@@ -21,6 +21,7 @@ Manager::Manager(IStorage& storage, IBridge& bridge) noexcept
     , m_busDriver()
     , m_bus(m_busDriver)
     , m_modules(storage, MODULES_FILE_NAME)
+    , m_remoteKeyLearner(m_modules)
     , m_filters(storage, FILTERS_FILE_NAME)
     , m_filterStates(storage)
 {
@@ -80,8 +81,7 @@ void Manager::Every100Ms() noexcept
     for (const auto& filter : m_filters)
         filter->Every100Ms();
 
-    if (m_learningTimeLeftIn100Ms > 0 && --m_learningTimeLeftIn100Ms == 0)
-        m_modules.StopLearning(m_learningAddress);
+    m_remoteKeyLearner.Every100Ms();
 }
 
 DetectModulesResult Manager::DetectModules() noexcept
@@ -156,20 +156,13 @@ bool Manager::ForgetModule(uint8_t address) noexcept
 RemoteKeyResult Manager::LearnRemoteKey(uint8_t address, std::optional<uint8_t> output) noexcept
 {
     LockGuard guard(m_syncRoot);
-
-    if (address != m_learningAddress)
-        m_modules.StopLearning(m_learningAddress);
-
-    const auto result = m_modules.LearnRemoteKey(address, output);
-    m_learningAddress = address;
-    m_learningTimeLeftIn100Ms = result.Status == RemoteKeyStatus::WaitingForKey ? LearningTimeIn100Ms : 0;
-    return result;
+    return m_remoteKeyLearner.Learn(address, output);
 }
 
 RemoteKeyStatus Manager::ForgetRemoteKey(uint8_t address, uint8_t output) noexcept
 {
     LockGuard guard(m_syncRoot);
-    return m_modules.ForgetRemoteKey(address, output);
+    return m_remoteKeyLearner.Forget(address, output);
 }
 
 void Manager::ForgetEverything() noexcept

@@ -3,6 +3,7 @@
 #include <PinFactory.h>
 
 #include <algorithm>
+#include <charconv>
 #include <iterator>
 #include <string>
 #include <utility>
@@ -20,6 +21,8 @@ namespace
     constexpr uint16_t AcceptIrCode = 0xFF1F; // CMD15 - Blink the LED, and clear received IR code once the key is released
 
     constexpr uint8_t LengthsPerRead = 4;
+
+    constexpr std::string_view RemoteKeyPrefix = "RemoteKey."; // Followed by the index of the output
 }
 
 PushButtonIrModule::PushButtonIrModule(const Bus& bus, const uint8_t address) noexcept
@@ -214,6 +217,30 @@ std::optional<uint8_t> PushButtonIrModule::FindFreeOutput() const noexcept
     }
 
     return m_remoteKeys.size() < MaxRemoteKeys ? std::optional((uint8_t)m_outputPins.size()) : std::nullopt;
+}
+
+void PushButtonIrModule::WriteStoredData(IniWriter& iniWriter) const noexcept
+{
+    for (size_t i = 0; i < m_remoteKeys.size(); i++)
+    {
+        const std::string key = std::string(RemoteKeyPrefix).append(std::to_string(NumberOfButtons + i));
+        iniWriter.WriteKeyValue(key, m_remoteKeys[i] ? m_remoteKeys[i]->Format() : std::string());
+    }
+}
+
+bool PushButtonIrModule::TryLoadStoredData(std::string_view key, std::string_view value) noexcept
+{
+    if (!key.starts_with(RemoteKeyPrefix))
+        return false;
+
+    key.remove_prefix(RemoteKeyPrefix.size());
+    uint8_t output = 0;
+    const auto [end, error] = std::from_chars(key.data(), key.data() + key.size(), output);
+    if (error != std::errc() || end != key.data() + key.size())
+        return false;
+
+    // Also creates the output when there is no (valid) code, so the filters connected to it can load
+    return SetRemoteKey(output, IrCode::TryParse(value));
 }
 
 void PushButtonIrModule::WriteTypeDescriptor(IniWriter& iniWriter) const noexcept

@@ -29,6 +29,8 @@ Start from `TeleruptorModule` for a module with outputs and feedback, or `InputM
 - Settings work like those of a filter: describe them with `DefineSettings` in the constructor, read them with `GetSetting`,
   and override `OnSettingsChanged` to apply a change right away. `Modules.ini` stores them, so do not rename or narrow them.
   Add them to `MODULE_SETTINGS` in the mock controller, and a hint to `settingHint` in `labels.ts`.
+- When a module has more to remember than settings, override `WriteStoredData` and `TryLoadStoredData`, as
+  `PushButtonIrModule` does for remote keys. Keep anything about one type of module out of `ModuleCollection`.
 - Filters connect by pin index, so never reorder the pins of an existing module.
 - `Process` is one poll. Return `Success = false` when the exchange failed, so that the module is polled less often, and
   `BoostPriority = true` to be polled on every tick for a while.

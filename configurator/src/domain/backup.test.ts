@@ -86,7 +86,7 @@ describe('parseBackup', () => {
   });
 
   it('refuses a backup from a newer configurator', () => {
-    expect(parseBackup(corrupt((json) => (json.version = 2)))).toEqual({ ok: false, reason: 'The backup comes from a newer version of the configurator' });
+    expect(parseBackup(corrupt((json) => (json.version = 3)))).toEqual({ ok: false, reason: 'The backup comes from a newer version of the configurator' });
   });
 
   it('points at the damaged part', () => {
@@ -202,5 +202,34 @@ describe('backupFileName', () => {
   it('names the file after the controller and the day', () => {
     expect(backupFileName('192.168.1.199', new Date(2026, 11, 9, 22, 30))).toBe('domotech-192.168.1.199-2026-12-09.json');
     expect(backupFileName('127.0.0.1:8099', new Date(2026, 0, 2))).toBe('domotech-127.0.0.1-8099-2026-01-02.json');
+  });
+});
+
+describe('groups', () => {
+  const withGroup: FilterConfig[] = [{ ...filter('1a2b3c09', 'Downstairs', 'Group', 'I0=A3:O7'), members: ['1a2b3c03', '1a2b3c01'] }, ...FILTERS];
+  const groupBackup = () => createBackup(MODULES, withGroup, {}, new Date('2026-12-09T20:00:00Z'));
+
+  it('refers to the members by position, without ids', () => {
+    const text = serializeBackup(groupBackup());
+    expect(JSON.parse(text)).toMatchObject({ version: 2, filters: [{ members: [2, 1] }, {}, {}] });
+    expect(text).not.toContain('1a2b3c');
+    expect(parseBackup(text)).toEqual({ ok: true, backup: groupBackup() });
+  });
+
+  it('changes nothing on the controller it was taken from', () => {
+    expect(computeChanges(withGroup, restoreBackup(groupBackup(), MODULES, withGroup).draft)).toEqual([]);
+  });
+
+  it('finds the members back on another controller', () => {
+    const { draft } = restoreBackup(groupBackup(), MODULES, []);
+    expect(draft[0].members).toEqual([draft[2].key, draft[1].key]);
+  });
+
+  it('refuses members that are not in the backup', () => {
+    for (const members of [[3], [-1], ['1'], 1]) {
+      const json = JSON.parse(serializeBackup(groupBackup()));
+      json.filters[0].members = members;
+      expect(parseBackup(JSON.stringify(json))).toEqual({ ok: false, reason: 'Filter 1 in the backup is damaged' });
+    }
   });
 });

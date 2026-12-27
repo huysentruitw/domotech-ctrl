@@ -13,6 +13,7 @@ const auto& FilterIdentifiers()
         { FilterType::DigitalPassthrough, "DigitalPassthrough" },
         { FilterType::HeatingSource, "HeatingSource" },
         { FilterType::TemperatureSensor, "TemperatureSensor" },
+        { FilterType::Group, "Group" },
     };
     return identifiers;
 }

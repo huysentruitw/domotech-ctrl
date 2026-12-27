@@ -45,6 +45,6 @@ export function useFilterStatus(key: string): FilterStatus {
     const filter = s.draft.find((f) => f.key === key);
     const original = filter?.deviceId !== undefined ? s.deviceFilters.find((f) => f.id === filter.deviceId) : undefined;
     if (!filter || !original) return 'new';
-    return describeUpdate(original, filter).length > 0 ? 'edited' : 'applied';
+    return describeUpdate(original, filter, s.draft, s.deviceFilters).length > 0 ? 'edited' : 'applied';
   });
 }

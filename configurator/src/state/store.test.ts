@@ -629,3 +629,81 @@ describe('firmware', () => {
     expect(lastToast()).toMatchObject({ kind: 'success' });
   });
 });
+
+describe('groups', () => {
+  const addGroup = (...members: string[]) => {
+    state().addFilter('Group', { x: 0, y: 0 });
+    const { key } = state().draft.at(-1)!;
+    state().renameFilter(key, 'Downstairs');
+    wire([moduleNodeId(3), 'O7'], [filterNodeId(key), 'I0']);
+    wire([filterNodeId(key), 'O0'], [moduleNodeId(5), 'I5']);
+    for (const name of members) state().setGroupMember(key, filterKey(name), true);
+    return key;
+  };
+  const memberNames = () => deviceFilter('Downstairs')!.members!.split(',').filter(Boolean).map((id) => device.controller!.filters.find((f) => f.id === id)?.name);
+
+  it('creates a group together with a new light in it', async () => {
+    const group = addGroup('Lamp bureau', 'Spots living');
+    state().addFilter('Light', { x: 0, y: 0 });
+    const light = state().draft.at(-1)!.key;
+    state().renameFilter(light, 'Hall');
+    wire([filterNodeId(light), 'O0'], [moduleNodeId(5), 'I2']);
+    state().setGroupMember(group, light, true);
+
+    await state().applyChanges();
+
+    expect(state().applyErrors).toEqual({});
+    expect(memberNames()).toEqual(['Lamp bureau', 'Spots living', 'Hall']);
+    expect(pendingChanges()).toEqual([]);
+    expect(device.requests.filter((r) => r === 'POST /configuration/filter')).toHaveLength(2);
+  });
+
+  it('clears the members', async () => {
+    const group = addGroup('Garden');
+    await state().applyChanges();
+    state().setGroupMember(group, filterKey('Garden'), false);
+    await state().applyChanges();
+
+    expect(memberNames()).toEqual([]);
+    expect(pendingChanges()).toEqual([]);
+  });
+
+  it('takes a removed light out of the group', async () => {
+    addGroup('Lamp bureau', 'Garden');
+    await state().applyChanges();
+    state().removeFilter(filterKey('Garden'));
+    await state().applyChanges();
+
+    expect(state().applyErrors).toEqual({});
+    expect(memberNames()).toEqual(['Lamp bureau']);
+    expect(pendingChanges()).toEqual([]);
+  });
+
+  it('keeps a light that gets another type in the group, under its new id', async () => {
+    addGroup('Lamp bureau', 'Garden');
+    await state().applyChanges();
+    state().changeFilterType(filterKey('Garden'), 'Light');
+    await state().applyChanges();
+
+    expect(state().applyErrors).toEqual({});
+    expect(deviceFilter('Garden')).toMatchObject({ type: 'Light' });
+    expect(memberNames()).toEqual(['Lamp bureau', 'Garden']);
+    expect(pendingChanges()).toEqual([]);
+  });
+
+  it('does not store a group without a light that could not be created', async () => {
+    const group = addGroup('Lamp bureau');
+    state().addFilter('Light', { x: 0, y: 0 });
+    const light = state().draft.at(-1)!.key;
+    state().renameFilter(light, 'Hall');
+    wire([moduleNodeId(54), 'O1'], [filterNodeId(light), 'I0']);
+    state().setGroupMember(group, light, true);
+    device.controller!.handle('POST', '/configuration/forget-module?address=54');
+
+    await state().applyChanges();
+
+    expect(deviceFilter('Downstairs')).toBeUndefined();
+    expect(state().applyErrors[group]).toBe('Hall is not on the controller yet');
+    expect(state().draft.find((f) => f.key === group)!.members).toHaveLength(2);
+  });
+});

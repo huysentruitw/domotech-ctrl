@@ -21,6 +21,7 @@ struct FilterSection
     std::string_view TypeName;
     std::string_view Connections;
     std::string_view Settings;
+    std::string_view Members;
 };
 
 class IniWriter;
@@ -74,6 +75,7 @@ private:
 
     bool RewriteFile(FilterRewriteFn rewrite) const noexcept;
     bool RemoveFromFile(FilterPredicateFn shouldRemove) const noexcept;
+    void RemoveFromMembers(std::string_view id) noexcept;
 
     bool AppendFilterToFile(std::string_view fileName, const Filter& filter, std::string_view connections) const noexcept;
 };

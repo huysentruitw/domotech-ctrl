@@ -18,8 +18,10 @@ import {
   newKey,
   parseEdgeId,
   parseNodeId,
+  pruneMembers,
   pruneNames,
   resolveConnection,
+  setMember,
   setModuleName,
   setPinName,
   suggestName,
@@ -118,6 +120,7 @@ interface Actions {
   removeFilter(key: string): void;
   removeMapping(key: string, mapping: Mapping): void;
   setFilterSetting(key: string, name: string, value: number): void;
+  setGroupMember(groupKey: string, memberKey: string, isMember: boolean): void;
   renameModule(address: number, name: string): boolean;
   renameModulePin(address: number, pin: PinRef, name: string): boolean;
   select(nodeId: string | null): void;
@@ -250,8 +253,9 @@ export const useStore = create<Store>()((set, get) => {
 
   const persistLayout = () => saveLayout(get().host, currentLayout());
 
-  const setDraft = (draft: DraftFilter[]) => {
+  const setDraft = (changed: DraftFilter[]) => {
     const { nodes, modules, filterTypes, host } = get();
+    const draft = pruneMembers(changed, filterTypes);
     set({ draft, nodes: buildNodes(nodes, modules, draft, filterTypes, loadLayout(host)) });
   };
 
@@ -426,6 +430,10 @@ export const useStore = create<Store>()((set, get) => {
       });
     },
 
+    setGroupMember(groupKey, memberKey, isMember) {
+      setDraft(setMember(get().draft, groupKey, memberKey, isMember));
+    },
+
     renameFilter(key, name) {
       setDraft(get().draft.map((f) => (f.key === key ? { ...f, name } : f)));
     },
@@ -495,9 +503,10 @@ export const useStore = create<Store>()((set, get) => {
         return;
       }
 
-      // Removals free pins for updates and creations
+      // Removals free pins for updates and creations. Groups go last, as they need the ids of the filters in them
       const order: Record<Change['kind'], number> = { module: 0, remove: 1, update: 2, create: 3 };
-      let pending: Change[] = [...computeModuleChanges(modules, names), ...computeChanges(deviceFilters, draft)].sort((a, b) => order[a.kind] - order[b.kind]);
+      const rank = (change: Change) => ((change.kind === 'update' || change.kind === 'create') && change.filter.members?.length ? 4 : order[change.kind]);
+      let pending: Change[] = [...computeModuleChanges(modules, names), ...computeChanges(deviceFilters, draft)].sort((a, b) => rank(a) - rank(b));
       if (pending.length === 0) return;
 
       const device = client();
@@ -505,6 +514,14 @@ export const useStore = create<Store>()((set, get) => {
       const errors: Record<string, string> = {};
       const markCreated = (key: string, deviceId: string) =>
         set({ draft: get().draft.map((f) => (f.key === key ? { ...f, deviceId } : f)) });
+
+      const notCreated = new Set(pending.flatMap((change) => (change.kind === 'create' ? [change.filter.key] : [])));
+      const idOfMember = (key: string): string => {
+        const member = get().draft.find((f) => f.key === key);
+        if (!member?.deviceId || notCreated.has(key)) throw new Error(`${member?.name ?? 'A member'} is not on the controller yet`);
+        return member.deviceId;
+      };
+      const definitionOf = (filter: DraftFilter) => toFilterDefinition(filter, filterTypes.find((t) => t.type === filter.type), idOfMember);
 
       const describe = (change: Change): string => {
         switch (change.kind) {
@@ -524,10 +541,11 @@ export const useStore = create<Store>()((set, get) => {
             await device.removeFilter(change.original.id);
             break;
           case 'update':
-            await device.updateFilter(change.original.id, toFilterDefinition(change.filter));
+            await device.updateFilter(change.original.id, definitionOf(change.filter));
             break;
           case 'create':
-            markCreated(change.filter.key, await device.createFilter(toFilterDefinition(change.filter)));
+            markCreated(change.filter.key, await device.createFilter(definitionOf(change.filter)));
+            notCreated.delete(change.filter.key);
             break;
         }
       };
@@ -581,6 +599,7 @@ export const useStore = create<Store>()((set, get) => {
       const { modules, deviceFilters, filterTypes, nodes, host } = get();
       const backup = { ...parsed.backup, filters: withCurrentSettings(parsed.backup.filters, filterTypes) };
       const restored = restoreBackup(backup, modules, deviceFilters);
+      const draft = pruneMembers(restored.draft, filterTypes);
       const filterCount = parsed.backup.filters.length;
       const unapplied = countChanges();
       const confirmed = await get().ask({
@@ -593,9 +612,9 @@ export const useStore = create<Store>()((set, get) => {
       });
       if (!confirmed) return;
 
-      const placed = buildNodes(nodes.filter((n) => n.type === 'module'), modules, restored.draft, filterTypes, loadLayout(host))
+      const placed = buildNodes(nodes.filter((n) => n.type === 'module'), modules, draft, filterTypes, loadLayout(host))
         .map((node) => ({ ...node, position: restored.positions[node.id] ?? node.position }));
-      set({ draft: restored.draft, names: restored.names, nodes: placed, selectedEdgeIds: [], applyErrors: {} });
+      set({ draft, names: restored.names, nodes: placed, selectedEdgeIds: [], applyErrors: {} });
 
       const changes = countChanges();
       if (changes === 0) get().toast('success', 'The controller already matches the backup');

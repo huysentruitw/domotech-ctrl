@@ -31,6 +31,8 @@ export interface FilterTypeDef {
   inputs: PinDef[];
   outputs: PinDef[];
   settings: SettingDef[];
+  /** The types of filters it can have as members; undefined when it cannot have any */
+  memberTypes?: string[];
 }
 
 export interface ModuleInfo {
@@ -55,6 +57,8 @@ export interface FilterDefinition {
   type: string;
   connections: Mapping[];
   settings: Settings;
+  /** Ids of the filters in a group; undefined for filters without members */
+  members?: string[];
 }
 
 export interface FilterConfig extends FilterDefinition {
@@ -162,12 +166,17 @@ function parseSettingDefs(section: IniSection): SettingDef[] {
   });
 }
 
+const parseList = (text: string): string[] => text.split(',').map((part) => part.trim()).filter((part) => part !== '');
+
 export function parseKnownFilters(text: string): FilterTypeDef[] {
   return parseIni(text)
     .filter((section) => section.name === 'Filter')
     .flatMap((section) => {
       const type = getValue(section, 'Type');
-      return type ? [{ type, ...parsePins(section), settings: parseSettingDefs(section) }] : [];
+      if (!type) return [];
+
+      const memberTypes = getValue(section, 'Members');
+      return [{ type, ...parsePins(section), settings: parseSettingDefs(section), ...(memberTypes !== undefined && { memberTypes: parseList(memberTypes) }) }];
     });
 }
 
@@ -218,7 +227,9 @@ export function parseFiltersFile(text: string): FilterConfig[] {
       const type = getValue(section, 'Type');
       const connections = parseConnections(getValue(section, 'Connections') ?? '');
       if (!id || !type || !connections || connections.length === 0) return [];
-      return [{ id, name, type, connections, settings: parseSettings(getValue(section, 'Settings') ?? '') }];
+
+      const members = getValue(section, 'Members');
+      return [{ id, name, type, connections, settings: parseSettings(getValue(section, 'Settings') ?? ''), ...(members !== undefined && { members: parseList(members) }) }];
     });
 }
 
@@ -229,6 +240,7 @@ export function filterToIni(filter: FilterDefinition): IniSection {
     ['Connections', formatConnections(filter.connections)],
   ];
   if (Object.keys(filter.settings).length > 0) entries.push(['Settings', formatSettings(filter.settings)]);
+  if (filter.members) entries.push(['Members', filter.members.join(',')]); // Also when empty: without it, a group keeps its members
   return { name: 'Filter', entries };
 }
 

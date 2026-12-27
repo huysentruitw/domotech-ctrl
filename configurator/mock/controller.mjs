@@ -29,6 +29,7 @@ const FILTER_TYPES = {
     ],
   },
   TemperatureSensor: { inputs: [['Temperature', 'TemperatureValue']], outputs: [] },
+  Group: { inputs: [['Off', 'DigitalValue']], outputs: [['Any on', 'DigitalValue']], members: ['Switch', 'Light', 'Dimmer'] },
 };
 
 function resolveSettings(typeName, text) {
@@ -123,6 +124,22 @@ export function createMockController({ restartMs = 2000 } = {}) {
     return sections;
   }
 
+  const parseMembers = (text) => [...new Set(text.split(',').map((id) => id.trim()).filter(Boolean))];
+
+  function validateMembers(typeName, members) {
+    const allowed = FILTER_TYPES[typeName].members;
+    if (members.length > 0 && !allowed) return 'This type of filter cannot have members';
+    const isValid = (id) => filters.some((f) => f.id === id && allowed.includes(f.type));
+    return members.every(isValid) ? null : 'A member does not exist or cannot be in a group';
+  }
+
+  function removeFilters(shouldRemove) {
+    const removed = new Set(filters.filter(shouldRemove).map((f) => f.id));
+    filters = filters
+      .filter((f) => !removed.has(f.id))
+      .map((f) => (f.members ? { ...f, members: parseMembers(f.members).filter((id) => !removed.has(id)).join(',') } : f));
+  }
+
   function parseMappings(connections) {
     const mappings = [];
     for (const part of connections.split(',')) {
@@ -164,10 +181,11 @@ export function createMockController({ restartMs = 2000 } = {}) {
 
   const knownFilters = () =>
     Object.entries(FILTER_TYPES)
-      .map(([type, { inputs, outputs, settings = [] }]) => {
+      .map(([type, { inputs, outputs, settings = [], members }]) => {
         const lines = ['[Filter]', `Type=${type}`];
         describePins(lines, inputs, outputs, (pin) => pin[0]);
         for (const [name, unit, ...numbers] of settings) lines.push(`Setting.${name}=${unit},${numbers.join(',')}`);
+        if (members) lines.push(`Members=${members.join(',')}`);
         return lines.join('\n') + '\n';
       })
       .join('\n');
@@ -184,7 +202,7 @@ export function createMockController({ restartMs = 2000 } = {}) {
 
   const filterFile = () =>
     filters
-      .map((f) => `[Filter]\nId=${f.id}\nName=${f.name}\nType=${f.type}\nConnections=${f.connections}\n${f.settings ? `Settings=${f.settings}\n` : ''}`)
+      .map((f) => `[Filter]\nId=${f.id}\nName=${f.name}\nType=${f.type}\nConnections=${f.connections}\n${f.settings ? `Settings=${f.settings}\n` : ''}${f.members ? `Members=${f.members}\n` : ''}`)
       .join('\n');
   const modulesFile = () =>
     modules
@@ -269,7 +287,7 @@ export function createMockController({ restartMs = 2000 } = {}) {
       const address = Number(query.get('address'));
       if (!modules.some((m) => m.address === address)) return [404, 'Unknown module'];
       modules = modules.filter((m) => m.address !== address);
-      filters = filters.filter((f) => !(parseMappings(f.connections) ?? []).some((m) => m.address === address));
+      removeFilters((f) => (parseMappings(f.connections) ?? []).some((m) => m.address === address));
       return [200, 'Module forgotten'];
     },
     'POST /configuration/forget-everything': () => {
@@ -280,13 +298,14 @@ export function createMockController({ restartMs = 2000 } = {}) {
     'POST /configuration/filter': (_query, body) => {
       const sections = parseIniSections(body).filter((s) => s.name === 'Filter');
       if (sections.length !== 1) return [400, 'Expected exactly one [Filter] section'];
-      const { Name: name = '', Type: type = '', Connections: connections, Settings: requested = '' } = sections[0].values;
+      const { Name: name = '', Type: type = '', Connections: connections, Settings: requested = '', Members: memberIds = '' } = sections[0].values;
       if (!connections) return [400, 'Missing connections'];
       if (!isValidName(name)) return [400, 'Invalid name'];
       const settings = resolveSettings(type, requested);
       if (settings === null) return [400, 'Invalid settings'];
-      const filter = { id: generateId(), name, type, connections, settings };
-      const error = validateFilter(filter);
+      const members = parseMembers(memberIds);
+      const filter = { id: generateId(), name, type, connections, settings, members: members.join(',') };
+      const error = validateFilter(filter) ?? validateMembers(type, members);
       if (error) return [400, error];
       filters.push(filter);
       return [200, filter.id];
@@ -298,7 +317,7 @@ export function createMockController({ restartMs = 2000 } = {}) {
       if (index < 0) return [404, 'Unknown filter'];
       const sections = parseIniSections(body).filter((s) => s.name === 'Filter');
       if (sections.length !== 1) return [400, 'Expected exactly one [Filter] section'];
-      const { Name: name, Type: type, Connections: connections, Settings: requested } = sections[0].values;
+      const { Name: name, Type: type, Connections: connections, Settings: requested, Members: memberIds } = sections[0].values;
       if (!connections) return [400, 'Missing connections'];
       const existing = filters[index];
       if (type && type !== existing.type) return [400, 'The type of a filter cannot change'];
@@ -306,8 +325,9 @@ export function createMockController({ restartMs = 2000 } = {}) {
       if (!isValidName(replacementName)) return [400, 'Invalid name'];
       const settings = requested !== undefined ? resolveSettings(existing.type, requested) : existing.settings;
       if (settings === null) return [400, 'Invalid settings'];
-      const replacement = { id, name: replacementName, type: existing.type, connections, settings };
-      const error = validateFilter(replacement);
+      const members = parseMembers(memberIds ?? existing.members ?? '');
+      const replacement = { id, name: replacementName, type: existing.type, connections, settings, members: members.join(',') };
+      const error = validateFilter(replacement) ?? (memberIds === undefined ? null : validateMembers(existing.type, members));
       if (error) return [400, error];
       filters[index] = replacement;
       return [200, 'Filter updated'];
@@ -316,7 +336,7 @@ export function createMockController({ restartMs = 2000 } = {}) {
       const id = query.get('id');
       if (!id) return [400, 'Missing id'];
       if (!filters.some((f) => f.id === id)) return [404, 'Unknown filter'];
-      filters = filters.filter((f) => f.id !== id);
+      removeFilters((f) => f.id === id);
       return [200, 'Filter removed'];
     },
     'POST /reset': () => {

@@ -65,9 +65,12 @@ RS-485 bus <-> Module <-pins-> Filter <-pins-> Device <-> MQTT <-> Home Assistan
 - **Module** (`lib/Module`): a physical device at bus address 1-127, polled from `Tick`. Modules that do not answer are
   polled less and less often. Unconfirmed output commands are sent again (`UpdateOutput` / `SendOutput`).
 - **Filter** (`lib/Filtering`): the logic, for example a light with a toggle button and a timer. Time only comes from
-  `Every100Ms()`. Filters connect to modules only, never to each other.
+  `Every100Ms()`. Filters connect to modules only, never to each other,
+  except a `Group`: it has other filters as members, by id, and `Manager::LinkGroups` connects it to their pins. Link again
+  after anything that replaces a filter object, as `UpdateFilter` does.
 - **Device** (`lib/HomeAssistant/src/Devices`): the Home Assistant side of one filter. It listens through its own input pin
-  connected to the filter (`m_tap`) and sends commands by calling the filter. `HeatingSource` has no device on purpose.
+  connected to the filter (`m_tap`) and sends commands by calling the filter. `HeatingSource` and `Group` have no device on
+  purpose.
 - **Manager** (`lib/Application`): owns the modules and filters and is the entry point for everything the HTTP API does.
 - `src/` holds what only exists on the device: `main.cpp`, the web servers, NVS secrets (`KeyVault.h`), OTA and rollback.
 
@@ -99,6 +102,8 @@ Installed controllers keep these files across firmware updates, so treat them as
 - Connections refer to pins **by index** (`I0=A13:O3` is filter input 0 to output 3 of the module at address 13). Add new
   pins at the end; never reorder or remove existing ones.
 - Filter and module type names, setting names and state keys are stored as text. Do not rename them.
+- `Members` of a group are filter ids. An unknown one is ignored when loading, and removing a filter takes it out of its
+  groups.
 - When a stored setting is unknown or out of range, the filter loads with **all** its settings at their defaults. So
   removing a setting or narrowing its range resets the filter's other settings too.
 - The filter id is also the Home Assistant `unique_id` and part of the MQTT topics. It never changes; the name can.

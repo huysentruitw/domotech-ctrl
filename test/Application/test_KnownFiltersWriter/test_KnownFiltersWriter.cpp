@@ -88,7 +88,13 @@ void KnownFiltersWriter_Write_SendsDescriptorOfEveryKnownFilter()
         "\n"
         "[Filter]\n"
         "Type=TemperatureSensor\n"
-        "Input.0=Temperature,TemperatureValue\n";
+        "Input.0=Temperature,TemperatureValue\n"
+        "\n"
+        "[Filter]\n"
+        "Type=Group\n"
+        "Input.0=Off,DigitalValue\n"
+        "Output.0=Any on,DigitalValue\n"
+        "Members=Switch,Light,Dimmer\n";
     std::string sent;
 
     // Act
@@ -116,7 +122,7 @@ void KnownFiltersWriter_Write_SendsEachFilterAsItsOwnChunk()
     });
 
     // Assert
-    TEST_ASSERT_EQUAL(15, chunks.size());
+    TEST_ASSERT_EQUAL(17, chunks.size());
     for (size_t i = 0; i < chunks.size(); i++)
     {
         if (i % 2 == 0)

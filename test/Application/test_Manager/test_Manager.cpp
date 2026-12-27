@@ -721,12 +721,303 @@ void Start_DimmerThatWasOn_IsOnAgain()
     TEST_ASSERT_EQUAL(60, dimmer->GetControlOutputPin().lock()->GetStateAs<DimmerControlValue>().GetPercentage());
 }
 
+namespace
+{
+    // Pressed by button 8 of the push buttons, with output 8 of the teleruptors as its LED
+    constexpr char GroupConnections[] = "I0=A3:O7,O0=A5:I7";
+
+    std::shared_ptr<LightFilter> LightById(std::string_view id)
+    {
+        return std::static_pointer_cast<LightFilter>(RegisteredFilter(id));
+    }
+
+    // Without feedback from the module, so the tests can switch it on themselves
+    std::string CreateLight(std::string_view name, std::string_view connections = "O0=A5:I2")
+    {
+        const auto result = manager->CreateFilter(name, "Light", connections);
+        TEST_ASSERT_EQUAL(CreateFilterStatus::NoError, result.Status);
+        return result.Id;
+    }
+
+    std::string CreateGroup(std::string_view name, std::string_view members)
+    {
+        const auto result = manager->CreateFilter(name, "Group", GroupConnections, {}, members);
+        TEST_ASSERT_EQUAL(CreateFilterStatus::NoError, result.Status);
+        return result.Id;
+    }
+
+    std::shared_ptr<Pin> ConnectedPin(const std::string& id, PinDirection direction)
+    {
+        return RegisteredFilter(id)->GetPin(direction, 0).lock()->GetConnectedPins()[0].lock();
+    }
+
+    void PressGroupButton(const std::string& groupId)
+    {
+        const auto button = ConnectedPin(groupId, PinDirection::Input);
+        button->SetState(DigitalValue(true));
+        button->SetState(DigitalValue(false));
+    }
+
+    bool IsGroupLedOn(const std::string& groupId)
+    {
+        return ConnectedPin(groupId, PinDirection::Output)->GetStateAs<DigitalValue>();
+    }
+
+    bool IsLightOn(std::string_view id)
+    {
+        return LightById(id)->GetControlOutputPin().lock()->GetStateAs<DigitalValue>();
+    }
+
+    void AssertGroupWorks(const std::string& groupId, std::string_view lightId)
+    {
+        TEST_ASSERT_FALSE(IsGroupLedOn(groupId));
+        LightById(lightId)->SetState(DigitalValue(true));
+        TEST_ASSERT_TRUE(IsGroupLedOn(groupId));
+        PressGroupButton(groupId);
+        TEST_ASSERT_FALSE(IsLightOn(lightId));
+        TEST_ASSERT_FALSE(IsGroupLedOn(groupId));
+    }
+}
+
+void CreateFilter_Group_StoresAndLinksItsMembers()
+{
+    // Arrange
+    const auto hall = CreateLight("Hall", "O0=A5:I2");
+    const auto stairs = CreateLight("Stairs", "O0=A5:I3");
+
+    // Act
+    const auto group = CreateGroup("Downstairs", hall + "," + stairs);
+
+    // Assert
+    TEST_ASSERT_TRUE(Contains(ReadFile("Filter.ini"), "Members=" + hall + "," + stairs + "\n"));
+    AssertGroupWorks(group, hall);
+    AssertGroupWorks(group, stairs);
+}
+
+void CreateFilter_GroupWithInvalidMember_Fails()
+{
+    // Arrange
+    const auto hall = CreateLight("Hall");
+    const auto group = CreateGroup("Downstairs", hall);
+    const auto passthrough = manager->CreateFilter("Sensor", "DigitalPassthrough", "I0=A3:O6");
+    const std::string before = ReadFile("Filter.ini");
+
+    // Act & Assert
+    for (const std::string& member : { std::string("ffffffff"), group, passthrough.Id })
+    {
+        const auto result = manager->CreateFilter("House", "Group", GroupConnections, {}, hall + "," + member);
+        TEST_ASSERT_EQUAL(CreateFilterStatus::InvalidMember, result.Status);
+    }
+    TEST_ASSERT_EQUAL_STRING(before.c_str(), ReadFile("Filter.ini").c_str());
+}
+
+void CreateFilter_LightWithMembers_Fails()
+{
+    TEST_ASSERT_EQUAL(CreateFilterStatus::MembersNotSupported, manager->CreateFilter("Hall", "Light", "O0=A5:I2", {}, LampId).Status);
+    TEST_ASSERT_EQUAL_STRING(Filters, ReadFile("Filter.ini").c_str());
+}
+
+void Start_GroupBeforeItsMembers_LinksThem()
+{
+    // Arrange
+    manager.reset();
+    storage->WriteFile("Filter.ini",
+        "[Filter]\nId=0000000e\nName=Downstairs\nType=Group\nConnections=I0=A3:O7,O0=A5:I7\nMembers=0000000c\n\n"
+        "[Filter]\nId=0000000c\nName=Hall\nType=Light\nConnections=O0=A5:I2\n");
+
+    // Act
+    manager = std::make_unique<Manager>(*storage, *bridge);
+    manager->Start();
+
+    // Assert
+    AssertGroupWorks("0000000e", "0000000c");
+}
+
+void Start_GroupWithUnknownMember_LinksTheOthers()
+{
+    // Arrange
+    manager.reset();
+    storage->WriteFile("Filter.ini",
+        "[Filter]\nId=0000000c\nName=Hall\nType=Light\nConnections=O0=A5:I2\n\n"
+        "[Filter]\nId=0000000e\nName=Downstairs\nType=Group\nConnections=I0=A3:O7,O0=A5:I7\nMembers=ffffffff,0000000c\n");
+
+    // Act
+    manager = std::make_unique<Manager>(*storage, *bridge);
+    manager->Start();
+
+    // Assert
+    AssertGroupWorks("0000000e", "0000000c");
+}
+
+void UpdateFilter_MemberOfAGroup_StaysInTheGroup()
+{
+    // Arrange
+    const auto hall = CreateLight("Hall");
+    const auto group = CreateGroup("Downstairs", hall);
+
+    // Act
+    const auto result = manager->UpdateFilter(hall, "Hallway", "", "O0=A5:I4");
+
+    // Assert
+    TEST_ASSERT_EQUAL(UpdateFilterStatus::NoError, result.Status);
+    AssertGroupWorks(group, hall);
+}
+
+void UpdateFilter_MemberOfAGroup_Fails_StaysInTheGroup()
+{
+    // Arrange
+    const auto hall = CreateLight("Hall");
+    const auto group = CreateGroup("Downstairs", hall);
+
+    // Act: the same wire twice
+    const auto result = manager->UpdateFilter(hall, "", "", "O0=A5:I4,O0=A5:I4");
+
+    // Assert
+    TEST_ASSERT_EQUAL(UpdateFilterStatus::InvalidReplacement, result.Status);
+    AssertGroupWorks(group, hall);
+}
+
+void UpdateFilter_GroupWithoutMembers_KeepsThem()
+{
+    // Arrange
+    const auto hall = CreateLight("Hall");
+    const auto group = CreateGroup("Downstairs", hall);
+
+    // Act
+    const auto result = manager->UpdateFilter(group, "Ground floor", "", GroupConnections);
+
+    // Assert
+    TEST_ASSERT_EQUAL(UpdateFilterStatus::NoError, result.Status);
+    TEST_ASSERT_TRUE(Contains(ReadFile("Filter.ini"), "Members=" + hall + "\n"));
+    AssertGroupWorks(group, hall);
+}
+
+void UpdateFilter_GroupWithOtherMembers_ReplacesThem()
+{
+    // Arrange
+    const auto hall = CreateLight("Hall", "O0=A5:I2");
+    const auto stairs = CreateLight("Stairs", "O0=A5:I3");
+    const auto group = CreateGroup("Downstairs", hall);
+
+    // Act
+    const auto result = manager->UpdateFilter(group, "", "", GroupConnections, std::nullopt, stairs);
+
+    // Assert
+    TEST_ASSERT_EQUAL(UpdateFilterStatus::NoError, result.Status);
+    AssertGroupWorks(group, stairs);
+    LightById(hall)->SetState(DigitalValue(true));
+    TEST_ASSERT_FALSE(IsGroupLedOn(group));
+    PressGroupButton(group);
+    TEST_ASSERT_TRUE(IsLightOn(hall));
+}
+
+void UpdateFilter_GroupWithEmptyMembers_ClearsThem()
+{
+    // Arrange
+    const auto hall = CreateLight("Hall");
+    const auto group = CreateGroup("Downstairs", hall);
+
+    // Act
+    const auto result = manager->UpdateFilter(group, "", "", GroupConnections, std::nullopt, "");
+
+    // Assert
+    TEST_ASSERT_EQUAL(UpdateFilterStatus::NoError, result.Status);
+    TEST_ASSERT_FALSE(Contains(ReadFile("Filter.ini"), "Members="));
+    TEST_ASSERT_FALSE(LightById(hall)->GetOffInputPin().lock()->IsConnected());
+}
+
+void UpdateFilter_GroupWithInvalidMember_KeepsTheGroupAsItWas()
+{
+    // Arrange
+    const auto hall = CreateLight("Hall");
+    const auto group = CreateGroup("Downstairs", hall);
+    const std::string before = ReadFile("Filter.ini");
+
+    // Act
+    const auto result = manager->UpdateFilter(group, "", "", GroupConnections, std::nullopt, group);
+
+    // Assert
+    TEST_ASSERT_EQUAL(UpdateFilterStatus::InvalidReplacement, result.Status);
+    TEST_ASSERT_EQUAL(CreateFilterStatus::InvalidMember, result.Replacement.Status);
+    TEST_ASSERT_EQUAL_STRING(before.c_str(), ReadFile("Filter.ini").c_str());
+    AssertGroupWorks(group, hall);
+}
+
+void RemoveFilter_MemberOfGroups_LeavesEveryGroup()
+{
+    // Arrange
+    const auto hall = CreateLight("Hall", "O0=A5:I2");
+    const auto stairs = CreateLight("Stairs", "O0=A5:I3");
+    const auto downstairs = CreateGroup("Downstairs", hall + "," + stairs);
+    CreateGroup("House", hall);
+
+    // Act
+    TEST_ASSERT_EQUAL(RemoveFilterStatus::NoError, manager->RemoveFilter(hall));
+
+    // Assert
+    const std::string file = ReadFile("Filter.ini");
+    TEST_ASSERT_FALSE(Contains(file, hall));
+    TEST_ASSERT_TRUE(Contains(file, "Members=" + stairs + "\n"));
+    TEST_ASSERT_TRUE(Contains(file, "Name=House"));
+    AssertGroupWorks(downstairs, stairs);
+}
+
+void RemoveFilter_NotInAGroup_KeepsTheMembersInTheFile()
+{
+    // Arrange
+    const auto hall = CreateLight("Hall");
+    CreateGroup("Downstairs", hall);
+
+    // Act
+    TEST_ASSERT_EQUAL(RemoveFilterStatus::NoError, manager->RemoveFilter(LampId));
+
+    // Assert
+    TEST_ASSERT_TRUE(Contains(ReadFile("Filter.ini"), "Members=" + hall + "\n"));
+}
+
+void ForgetModule_RemovesItsFiltersFromTheGroups()
+{
+    // Arrange
+    manager.reset();
+    storage->WriteFile("Modules.ini", std::string(Modules) + "\n[Module]\nType=Teleruptor\nAddress=6\nInitialData=0008\n");
+    manager = std::make_unique<Manager>(*storage, *bridge);
+    manager->Start();
+    const auto hall = CreateLight("Hall", "O0=A6:I0");
+    const auto stairs = CreateLight("Stairs", "O0=A5:I3");
+    const auto group = CreateGroup("Downstairs", hall + "," + stairs);
+
+    // Act
+    TEST_ASSERT_TRUE(manager->ForgetModule(6));
+
+    // Assert
+    const std::string file = ReadFile("Filter.ini");
+    TEST_ASSERT_FALSE(Contains(file, hall));
+    TEST_ASSERT_TRUE(Contains(file, "Members=" + stairs + "\n"));
+    AssertGroupWorks(group, stairs);
+}
+
 int main(int argc, char** argv)
 {
     UNITY_BEGIN();
 
     RUN_TEST(Start_RestoresTheClimateState);
     RUN_TEST(Start_DimmerThatWasOn_IsOnAgain);
+
+    RUN_TEST(CreateFilter_Group_StoresAndLinksItsMembers);
+    RUN_TEST(CreateFilter_GroupWithInvalidMember_Fails);
+    RUN_TEST(CreateFilter_LightWithMembers_Fails);
+    RUN_TEST(Start_GroupBeforeItsMembers_LinksThem);
+    RUN_TEST(Start_GroupWithUnknownMember_LinksTheOthers);
+    RUN_TEST(UpdateFilter_MemberOfAGroup_StaysInTheGroup);
+    RUN_TEST(UpdateFilter_MemberOfAGroup_Fails_StaysInTheGroup);
+    RUN_TEST(UpdateFilter_GroupWithoutMembers_KeepsThem);
+    RUN_TEST(UpdateFilter_GroupWithOtherMembers_ReplacesThem);
+    RUN_TEST(UpdateFilter_GroupWithEmptyMembers_ClearsThem);
+    RUN_TEST(UpdateFilter_GroupWithInvalidMember_KeepsTheGroupAsItWas);
+    RUN_TEST(RemoveFilter_MemberOfGroups_LeavesEveryGroup);
+    RUN_TEST(RemoveFilter_NotInAGroup_KeepsTheMembersInTheFile);
+    RUN_TEST(ForgetModule_RemovesItsFiltersFromTheGroups);
+
     RUN_TEST(RunningTimer_SurvivesAnUpdateAndARestart);
     RUN_TEST(Start_ClimateFilterBeforeOthers_RestoresItsState);
     RUN_TEST(UpdateFilter_KeepsTheClimateState);

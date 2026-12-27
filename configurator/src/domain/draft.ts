@@ -22,6 +22,8 @@ export interface DraftFilter {
   type: string;
   connections: Mapping[];
   settings: Settings;
+  /** Keys of the filters in a group, as these also exist for filters that are not on the controller yet */
+  members?: string[];
   deviceId?: string;
 }
 
@@ -29,12 +31,14 @@ let nextKey = 1;
 export const newKey = (): string => `k${Date.now().toString(36)}${(nextKey++).toString(36)}`;
 
 export function draftFromDevice(filters: FilterConfig[]): DraftFilter[] {
+  const keys = new Map(filters.map((filter) => [filter.id, newKey()]));
   return filters.map((filter) => ({
-    key: newKey(),
+    key: keys.get(filter.id)!,
     name: filter.name,
     type: filter.type,
     connections: [...filter.connections],
     settings: { ...filter.settings },
+    ...(filter.members && { members: filter.members.flatMap((id) => keys.get(id) ?? []) }),
     deviceId: filter.id,
   }));
 }
@@ -150,6 +154,29 @@ export function changeType(filter: DraftFilter, newType: FilterTypeDef, oldType:
   return { filter: { ...filter, type: newType.type, connections, settings: defaultSettings(newType) }, dropped: filter.connections.length - connections.length };
 }
 
+export const possibleMembers = (type: FilterTypeDef | undefined, draft: DraftFilter[]): DraftFilter[] =>
+  draft.filter((filter) => type?.memberTypes?.includes(filter.type));
+
+export function setMember(draft: DraftFilter[], groupKey: string, memberKey: string, isMember: boolean): DraftFilter[] {
+  return draft.map((filter) => {
+    if (filter.key !== groupKey) return filter;
+    const others = (filter.members ?? []).filter((key) => key !== memberKey);
+    return { ...filter, members: isMember ? [...others, memberKey] : others };
+  });
+}
+
+/** Takes filters that are gone, or that got a type that cannot be a member, out of their groups */
+export function pruneMembers(draft: DraftFilter[], types: FilterTypeDef[]): DraftFilter[] {
+  return draft.map((filter) => {
+    const type = types.find((t) => t.type === filter.type);
+    if (!filter.members || !type) return filter;
+
+    const possible = new Set(possibleMembers(type, draft).map((f) => f.key));
+    const members = filter.members.filter((key) => possible.has(key));
+    return members.length === filter.members.length ? filter : { ...filter, members };
+  });
+}
+
 export const defaultSettings = (type: FilterTypeDef | undefined): Settings =>
   Object.fromEntries((type?.settings ?? []).map((s) => [s.name, s.default]));
 
@@ -237,16 +264,26 @@ export type FilterChange =
 
 const connectionSet = (mappings: Mapping[]) => new Set(mappings.map(formatMapping));
 
-export function describeUpdate(original: FilterConfig, filter: DraftFilter): string[] {
+/** By id on the controller, or by key when it still has to be created there: also after a change of type, which gives a new id */
+function memberIds(filter: DraftFilter, draft: DraftFilter[], device: FilterConfig[]): Set<string> {
+  return new Set((filter.members ?? []).map((key) => {
+    const member = draft.find((f) => f.key === key);
+    return device.find((d) => d.id === member?.deviceId && d.type === member.type)?.id ?? key;
+  }));
+}
+
+export function describeUpdate(original: FilterConfig, filter: DraftFilter, draft: DraftFilter[], device: FilterConfig[]): string[] {
   const details: string[] = [];
   if (original.name !== filter.name) details.push(`renamed from "${original.name}"`);
 
-  const before = connectionSet(original.connections);
-  const after = connectionSet(filter.connections);
-  const added = [...after].filter((m) => !before.has(m)).length;
-  const removed = [...before].filter((m) => !after.has(m)).length;
-  if (added) details.push(`+${added} wire${added === 1 ? '' : 's'}`);
-  if (removed) details.push(`−${removed} wire${removed === 1 ? '' : 's'}`);
+  const compare = (before: Set<string>, after: Set<string>, what: string) => {
+    const added = [...after].filter((m) => !before.has(m)).length;
+    const removed = [...before].filter((m) => !after.has(m)).length;
+    if (added) details.push(`+${added} ${what}${added === 1 ? '' : 's'}`);
+    if (removed) details.push(`−${removed} ${what}${removed === 1 ? '' : 's'}`);
+  };
+  compare(connectionSet(original.connections), connectionSet(filter.connections), 'wire');
+  compare(new Set(original.members?.filter((id) => device.some((d) => d.id === id))), memberIds(filter, draft, device), 'member');
   if (!sameSettings(original.settings, filter.settings)) details.push('settings');
   return details;
 }
@@ -264,7 +301,7 @@ export function computeChanges(device: FilterConfig[], draft: DraftFilter[]): Fi
     }
 
     kept.add(original.id);
-    const details = describeUpdate(original, filter);
+    const details = describeUpdate(original, filter, draft, device);
     if (details.length > 0) changes.push({ kind: 'update', filter, original, details });
   }
 
@@ -280,11 +317,12 @@ export function isMappingApplied(device: FilterConfig[], filter: DraftFilter, ma
   return original !== undefined && original.connections.some((m) => sameMapping(m, mapping));
 }
 
-export const toFilterDefinition = (filter: DraftFilter): FilterDefinition => ({
+export const toFilterDefinition = (filter: DraftFilter, type: FilterTypeDef | undefined, idOfMember: (key: string) => string): FilterDefinition => ({
   name: filter.name,
   type: filter.type,
   connections: filter.connections,
   settings: filter.settings,
+  ...(type?.memberTypes && { members: (filter.members ?? []).map(idOfMember) }),
 });
 
 // Only names that differ from the controller: "4" → "Fuse box" for a module, "4:I0" → "Living" for a pin; "" clears a name

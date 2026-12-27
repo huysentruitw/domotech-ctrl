@@ -72,6 +72,9 @@ export function formatDuration(seconds: number): string {
   return rest === 0 ? `${minutes} min` : `${minutes} min ${rest} s`;
 }
 
+/** The controller does not show these to Home Assistant */
+export const isInHomeAssistant = (type: string): boolean => type !== 'Group' && type !== 'HeatingSource';
+
 export function filterTypeHint(type: string): string {
   switch (type) {
     case 'Switch': return 'A switch in Home Assistant, toggled by a button';
@@ -82,6 +85,7 @@ export function filterTypeHint(type: string): string {
     case 'HeatingSource': return 'Runs the boiler and circulation pump while any valve is open';
     case 'DigitalPassthrough': return 'Copies an input straight to an output';
     case 'TemperatureSensor': return 'A temperature sensor in Home Assistant, with history graphs';
+    case 'Group': return 'Switches off all its lights with one button; wire Any on to the LED of that button';
     default: return '';
   }
 }

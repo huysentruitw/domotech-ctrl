@@ -3,6 +3,7 @@
 #include "ConnectionsParser.h"
 
 #include <FilterFactory.h>
+#include <Filters/GroupFilter.h>
 #include <IniWriter.h>
 #include <LockGuard.h>
 #include <ModuleFactory.h>
@@ -48,6 +49,8 @@ void Manager::Start() noexcept
 
             return filter;
         });
+
+    LinkGroups();
 
     for (auto& filter : m_filters)
         m_bridge.RegisterAsDevice(filter);
@@ -161,7 +164,7 @@ void Manager::ForgetEverything() noexcept
     m_modules.Clear();
 }
 
-CreateFilterResult Manager::CreateFilter(std::string_view name, std::string_view typeName, std::string_view connections, std::string_view settings) noexcept
+CreateFilterResult Manager::CreateFilter(std::string_view name, std::string_view typeName, std::string_view connections, std::string_view settings, std::string_view members) noexcept
 {
     LockGuard guard(m_syncRoot);
 
@@ -170,9 +173,14 @@ CreateFilterResult Manager::CreateFilter(std::string_view name, std::string_view
     if (result.Status != CreateFilterStatus::NoError)
         return result;
 
+    if (const auto status = TrySetMembers(*filter, members); status != CreateFilterStatus::NoError)
+        return CreateFilterResult { .Status = status };
+
     auto storedFilter = m_filters.AddFilter(std::move(filter), connections);
     if (!storedFilter)
         return CreateFilterResult { .Status = CreateFilterStatus::FailedToStoreFilter };
+
+    LinkGroups();
 
     m_bridge.RegisterAsDevice(storedFilter);
     return CreateFilterResult { .Status = CreateFilterStatus::NoError, .Id = storedFilter->GetId() };
@@ -222,7 +230,7 @@ namespace
     }
 }
 
-UpdateFilterResult Manager::UpdateFilter(std::string_view id, std::string_view name, std::string_view typeName, std::string_view connections, std::optional<std::string_view> settings) noexcept
+UpdateFilterResult Manager::UpdateFilter(std::string_view id, std::string_view name, std::string_view typeName, std::string_view connections, std::optional<std::string_view> settings, std::optional<std::string_view> members) noexcept
 {
     LockGuard guard(m_syncRoot);
 
@@ -250,6 +258,16 @@ UpdateFilterResult Manager::UpdateFilter(std::string_view id, std::string_view n
         return result;
     }
 
+    // Members it keeps are not checked: one that no longer exists must not stop every other change
+    if (!members)
+        replacement->TrySetMembers(existing->FormatMembers());
+    else if (const auto status = TrySetMembers(*replacement, *members); status != CreateFilterStatus::NoError)
+    {
+        replacement.reset(); // Disconnects its pins
+        Reconnect(previousConnections);
+        return { .Status = UpdateFilterStatus::InvalidReplacement, .Replacement = { .Status = status } };
+    }
+
     // On failure, this destroys the replacement, which disconnects its pins again
     const auto storedReplacement = m_filters.ReplaceFilter(std::move(replacement), connections);
     if (!storedReplacement)
@@ -259,6 +277,7 @@ UpdateFilterResult Manager::UpdateFilter(std::string_view id, std::string_view n
         return result;
     }
 
+    LinkGroups(); // Also when it is not a group: the groups it is in were linked to the filter it replaces
     m_bridge.RegisterAsDevice(storedReplacement);
     return result;
 }
@@ -278,6 +297,38 @@ RemoveFilterStatus Manager::RemoveFilter(std::string_view id) noexcept
     m_filterStates.RemoveState(filter->GetId());
 
     return stored ? RemoveFilterStatus::NoError : RemoveFilterStatus::FailedToStoreFilters;
+}
+
+CreateFilterStatus Manager::TrySetMembers(Filter& filter, std::string_view members) const noexcept
+{
+    if (!filter.TrySetMembers(members))
+        return CreateFilterStatus::MembersNotSupported;
+
+    const auto types = filter.GetMemberTypes();
+    for (const auto& id : filter.GetMembers())
+    {
+        const auto member = m_filters.TryGetFilterById(id);
+        if (!member || std::find(types.begin(), types.end(), member->GetType()) == types.end())
+            return CreateFilterStatus::InvalidMember;
+    }
+
+    return CreateFilterStatus::NoError;
+}
+
+void Manager::LinkGroups() noexcept
+{
+    for (const auto& filter : m_filters)
+    {
+        if (filter->GetType() != FilterType::Group)
+            continue;
+
+        auto& group = static_cast<GroupFilter&>(*filter);
+        for (const auto& id : group.GetMembers())
+        {
+            if (const auto member = m_filters.TryGetFilterById(id))
+                group.LinkMember(*member);
+        }
+    }
 }
 
 std::unique_ptr<Filter> Manager::CreateAndConnectFilter(std::string_view id, std::string_view name, std::string_view typeName, std::string_view connections, std::string_view settings, CreateFilterResult& result) noexcept

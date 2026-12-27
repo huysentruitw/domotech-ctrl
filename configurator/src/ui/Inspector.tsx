@@ -1,12 +1,12 @@
 import { Trash2, Unplug, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
-import { MAX_MAPPINGS_PER_FILTER, formatMapping, isValidSetting, pinKey, type Mapping, type SettingDef } from '../api/model';
-import { findPin, parseNodeId, validateName, type DraftFilter } from '../domain/draft';
+import { MAX_MAPPINGS_PER_FILTER, formatMapping, isValidSetting, pinKey, type FilterTypeDef, type Mapping, type SettingDef } from '../api/model';
+import { findPin, parseNodeId, possibleMembers, validateName, type DraftFilter } from '../domain/draft';
 import { orderModulePins } from '../domain/layout';
 import { useStore } from '../state/store';
 import { useFilterStatus, useModule, useProblems } from './hooks';
-import { filterTypeHint, filterTypeLabel, formatDuration, moduleLabel, modulePinLabel, settingHint, settingLabel, unitLabel, valueTypeClass } from './labels';
+import { filterTypeHint, filterTypeLabel, formatDuration, isInHomeAssistant, moduleLabel, modulePinLabel, settingHint, settingLabel, unitLabel, valueTypeClass } from './labels';
 import { ModuleNameField, PinNameField } from './ModuleNames';
 import { filterIcon, moduleIcon } from './nodes';
 
@@ -35,7 +35,7 @@ function NameField({ filter }: { filter: DraftFilter }) {
         spellCheck={false}
       />
       {problem && value !== filter.name && <span className="field-error">{problem}</span>}
-      <span className="field-hint">Also the device name in Home Assistant.</span>
+      {isInHomeAssistant(filter.type) && <span className="field-hint">Also the device name in Home Assistant.</span>}
     </label>
   );
 }
@@ -101,11 +101,38 @@ function SettingField({ filter, def }: { filter: DraftFilter; def: SettingDef })
   );
 }
 
+function MembersField({ group, type }: { group: DraftFilter; type: FilterTypeDef }) {
+  const draft = useStore((s) => s.draft);
+  const setGroupMember = useStore((s) => s.setGroupMember);
+  const candidates = possibleMembers(type, draft).sort((a, b) => a.name.localeCompare(b.name));
+  const members = new Set(group.members);
+
+  return (
+    <div className="field">
+      <span className="field-label">Members <span className="count">{members.size}/{candidates.length}</span></span>
+      {members.size === 0 && <p className="hint">Pick what this group switches off.</p>}
+      <ul className="member-list">
+        {candidates.map((filter) => (
+          <li key={filter.key}>
+            <label>
+              <input type="checkbox" checked={members.has(filter.key)} onChange={(event) => setGroupMember(group.key, filter.key, event.target.checked)} />
+              {filter.name}
+              <span className="muted">{filterTypeLabel(filter.type)}</span>
+            </label>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function FilterInspector({ filter }: { filter: DraftFilter }) {
   const filterTypes = useStore((s) => s.filterTypes);
   const changeFilterType = useStore((s) => s.changeFilterType);
   const removeFilter = useStore((s) => s.removeFilter);
   const applyError = useStore((s) => s.applyErrors[filter.key]);
+  const draft = useStore((s) => s.draft);
+  const groupNames = draft.filter((f) => f.members?.includes(filter.key)).map((f) => f.name);
   const problems = useProblems().get(filter.key) ?? [];
   const status = useFilterStatus(filter.key);
   const Icon = filterIcon(filter.type);
@@ -156,6 +183,15 @@ function FilterInspector({ filter }: { filter: DraftFilter }) {
               <SettingField key={`${filter.key}:${def.name}`} filter={filter} def={def} />
             ))}
           </div>
+        </div>
+      )}
+
+      {filterType?.memberTypes && <MembersField group={filter} type={filterType} />}
+
+      {groupNames.length > 0 && (
+        <div className="field">
+          <span className="field-label">In groups</span>
+          <p className="hint">{groupNames.join(', ')}</p>
         </div>
       )}
 

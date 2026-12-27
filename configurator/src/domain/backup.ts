@@ -12,7 +12,9 @@ import { filterNodeId, findPin, moduleNodeId, newKey, setModuleName, setPinName,
 import { filterLayoutKey, moduleLayoutKey, type XY } from './layout';
 
 export const BACKUP_FORMAT = 'domotech-configurator-backup';
-export const BACKUP_VERSION = 1;
+export const BACKUP_VERSION = 2;
+/** Of a backup without groups, which an older configurator can still restore */
+const BACKUP_VERSION_WITHOUT_MEMBERS = 1;
 
 export interface BackupModule {
   address: number;
@@ -28,6 +30,8 @@ export interface BackupFilter {
   type: string;
   connections: Mapping[];
   settings: Settings;
+  /** Positions of the filters in a group in the list of filters, as a backup has no ids */
+  members?: number[];
   position?: XY;
 }
 
@@ -52,6 +56,7 @@ export function createBackup(modules: ModuleInfo[], filters: FilterConfig[], lay
       type: filter.type,
       connections: [...filter.connections],
       settings: { ...filter.settings },
+      ...(filter.members && { members: filter.members.map((id) => filters.findIndex((f) => f.id === id)).filter((index) => index >= 0) }),
       position: layout[filterLayoutKey(filter.id)],
     })),
   };
@@ -59,7 +64,8 @@ export function createBackup(modules: ModuleInfo[], filters: FilterConfig[], lay
 
 export function serializeBackup(backup: Backup): string {
   const filters = backup.filters.map((filter) => ({ ...filter, connections: formatConnections(filter.connections) }));
-  return JSON.stringify({ format: BACKUP_FORMAT, version: BACKUP_VERSION, ...backup, filters }, null, 2);
+  const version = filters.some((filter) => filter.members) ? BACKUP_VERSION : BACKUP_VERSION_WITHOUT_MEMBERS;
+  return JSON.stringify({ format: BACKUP_FORMAT, version, ...backup, filters }, null, 2);
 }
 
 export function backupFileName(host: string, date: Date): string {
@@ -88,14 +94,25 @@ function readModule(value: unknown): BackupModule | null {
   return { address: value.address as number, type: value.type, name: value.name, pinNames: pinNames as Record<string, string>, position: readPosition(value.position) };
 }
 
-function readFilter(value: unknown): BackupFilter | null {
+function readFilter(value: unknown, _index: number, all: unknown[]): BackupFilter | null {
   if (!isRecord(value) || !isString(value.name) || !isString(value.type) || !isString(value.connections)) return null;
 
   const connections = parseConnections(value.connections);
   const settings = value.settings ?? {};
   if (!connections || !isRecord(settings) || !Object.values(settings).every(isNumber)) return null;
 
-  return { name: value.name, type: value.type, connections, settings: settings as Settings, position: readPosition(value.position) };
+  const members = value.members;
+  const isIndex = (index: unknown) => Number.isInteger(index) && (index as number) >= 0 && (index as number) < all.length;
+  if (members !== undefined && !(Array.isArray(members) && members.every(isIndex))) return null;
+
+  return {
+    name: value.name,
+    type: value.type,
+    connections,
+    settings: settings as Settings,
+    ...(members !== undefined && { members: members as number[] }),
+    position: readPosition(value.position),
+  };
 }
 
 export function parseBackup(text: string): ParsedBackup {
@@ -110,7 +127,7 @@ export function parseBackup(text: string): ParsedBackup {
 
   if (!isRecord(json) || json.format !== BACKUP_FORMAT) return fail('The file is not a configurator backup');
   if (isNumber(json.version) && json.version > BACKUP_VERSION) return fail('The backup comes from a newer version of the configurator');
-  if (json.version !== BACKUP_VERSION || !isString(json.createdAt) || !Array.isArray(json.modules) || !Array.isArray(json.filters)) {
+  if ((json.version !== BACKUP_VERSION && json.version !== BACKUP_VERSION_WITHOUT_MEMBERS) || !isString(json.createdAt) || !Array.isArray(json.modules) || !Array.isArray(json.filters)) {
     return fail('The backup is damaged');
   }
 
@@ -134,10 +151,19 @@ export interface RestoredBackup {
 
 function restoreFilters(backup: Backup, device: FilterConfig[]): DraftFilter[] {
   const unmatched = [...device];
-  return backup.filters.map((filter) => {
+  const keys = backup.filters.map(() => newKey());
+  return backup.filters.map((filter, position) => {
     const index = unmatched.findIndex((original) => original.name === filter.name && original.type === filter.type);
     const original = index >= 0 ? unmatched.splice(index, 1)[0] : undefined;
-    return { key: newKey(), name: filter.name, type: filter.type, connections: [...filter.connections], settings: { ...filter.settings }, deviceId: original?.id };
+    return {
+      key: keys[position],
+      name: filter.name,
+      type: filter.type,
+      connections: [...filter.connections],
+      settings: { ...filter.settings },
+      ...(filter.members && { members: filter.members.map((member) => keys[member]) }),
+      deviceId: original?.id,
+    };
   });
 }
 

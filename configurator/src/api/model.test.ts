@@ -239,3 +239,21 @@ describe('operation results', () => {
     expect(parseDetectedModules('Found 3 new module(s)')).toBe(3);
   });
 });
+
+describe('members of a group', () => {
+  it('reads which types can be members', () => {
+    const types = parseKnownFilters('[Filter]\nType=Group\nInput.0=Off,DigitalValue\nOutput.0=Any on,DigitalValue\nMembers=Switch,Light,Dimmer\n\n[Filter]\nType=Light\n');
+    expect(types[0].memberTypes).toEqual(['Switch', 'Light', 'Dimmer']);
+    expect(types[0].outputs[0].name).toBe('Any on');
+    expect(types[1].memberTypes).toBeUndefined();
+  });
+
+  it('reads and writes the members', () => {
+    const [group, light] = parseFiltersFile('[Filter]\nId=1\nName=Downstairs\nType=Group\nConnections=I0=A3:O1\nMembers=2,3\n\n[Filter]\nId=2\nName=Hall\nType=Light\nConnections=I0=A3:O2\n');
+    expect(group.members).toEqual(['2', '3']);
+    expect(light.members).toBeUndefined();
+    expect(writeIni([filterToIni(group)])).toContain('Members=2,3\n');
+    expect(writeIni([filterToIni({ ...group, members: [] })])).toContain('Members=\n');
+    expect(writeIni([filterToIni(light)])).not.toContain('Members');
+  });
+});

@@ -11,12 +11,15 @@ import {
   edgeId,
   isMappingApplied,
   parseEdgeId,
+  pruneMembers,
   pruneNames,
   resolveConnection,
+  setMember,
   setModuleName,
   setPinName,
   settingValue,
   suggestName,
+  toFilterDefinition,
   validateDraft,
   validateName,
   validatePinName,
@@ -480,5 +483,56 @@ describe('layout', () => {
     expect(side([a, b, c])).toBe('right');
     expect(side([a, b])).toBeUndefined();
     expect(side([light('b', 'I0=A3:O0')])).toBeUndefined();
+  });
+});
+
+describe('groups', () => {
+  const types: FilterTypeDef[] = [...TYPES, { type: 'Group', inputs: [], outputs: [], settings: [], memberTypes: ['Light', 'Dimmer'] }];
+  const onDevice: FilterConfig[] = [
+    { ...device('g', 'Downstairs', 'Group', 'I0=A3:O7'), members: ['a', 'b'] },
+    device('a', 'Hall', 'Light', 'O0=A5:I1'),
+    device('b', 'Living', 'Dimmer', 'O0=A4:I1'),
+    device('c', 'Kitchen', 'Light', 'O0=A5:I2'),
+  ];
+  const load = () => draftFromDevice(onDevice);
+  const details = (draft: DraftFilter[]) => computeChanges(onDevice, draft).map((c) => (c.kind === 'update' ? c.details : c.kind));
+
+  it('refers to its members by key', () => {
+    const draft = load();
+    expect(draft[0].members).toEqual([draft[1].key, draft[2].key]);
+    expect(details(draft)).toEqual([]);
+  });
+
+  it('ignores a member that no longer exists', () => {
+    const stale = [{ ...onDevice[0], members: ['a', 'x'] }, ...onDevice.slice(1)];
+    expect(computeChanges(stale, draftFromDevice(stale))).toEqual([]);
+  });
+
+  it('counts added and removed members, whatever their order', () => {
+    const draft = load();
+    const [group, hall, , kitchen] = draft;
+    expect(details(setMember(draft, group.key, kitchen.key, true))).toEqual([['+1 member']]);
+    expect(details(setMember(draft, group.key, hall.key, false))).toEqual([['−1 member']]);
+    expect(details(setMember(setMember(draft, group.key, hall.key, false), group.key, hall.key, true))).toEqual([]);
+  });
+
+  it('changes when a member gets another type, as that gives it a new id', () => {
+    const draft = load().map((f) => (f.name === 'Hall' ? { ...f, type: 'Dimmer' } : f));
+    expect(computeChanges(onDevice, draft).map((c) => c.kind)).toEqual(['update', 'create', 'remove']);
+  });
+
+  it('drops members that are gone or cannot be one any more', () => {
+    const draft = load();
+    const [, hall, living] = draft;
+    expect(pruneMembers(draft, types)[0]).toBe(draft[0]);
+    expect(pruneMembers(draft.filter((f) => f !== hall), types)[0].members).toEqual([living.key]);
+    expect(pruneMembers(draft.map((f) => (f === living ? { ...f, type: 'Shutter' } : f)), types)[0].members).toEqual([hall.key]);
+  });
+
+  it('sends members only for a type that has them', () => {
+    const [group, hall] = load();
+    expect(toFilterDefinition(group, types[2], (key) => `id of ${key}`).members).toEqual(group.members!.map((key) => `id of ${key}`));
+    expect(toFilterDefinition({ ...group, members: undefined }, types[2], (key) => key).members).toEqual([]);
+    expect(toFilterDefinition(hall, types[0], (key) => key).members).toBeUndefined();
   });
 });

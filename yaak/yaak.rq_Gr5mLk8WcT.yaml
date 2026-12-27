@@ -1,0 +1,28 @@
+type: http_request
+model: http_request
+id: rq_Gr5mLk8WcT
+createdAt: 2026-12-27T12:00:00
+updatedAt: 2026-12-27T12:00:00
+workspaceId: wk_u8HifqEVo2
+folderId: null
+authentication: {}
+authenticationType: null
+body:
+  text: |
+    [Filter]
+    Name=Downstairs
+    Type=Group
+    Connections=I0=A13:O2,O0=A13:I2
+    Members=1a2b3c4d,5e6f7a8b
+bodyType: other
+description: ''
+headers:
+- enabled: true
+  name: Content-Type
+  value: text/plain
+  id: Gr5mLk8WcH
+method: POST
+name: Add Group Filter
+sortPriority: 9600.0
+url: ${[ api_uri ]}/configuration/filter
+urlParameters: []

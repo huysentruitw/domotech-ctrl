@@ -78,13 +78,17 @@ which the configurator reports as an error.
 Edits to filters (adding, wiring, renaming, retyping, removing) and the names of modules and their pins stay local until
 you **Apply** (<kbd>Ctrl</kbd>+<kbd>S</kbd>). The changes bar lists what will happen; wires that are not on the controller
 yet are dashed, renamed modules and pins are marked. Applying sets those names first, then removes filters, updates, and
-creates, and retries changes that depended on another one (a wire moving between filters). What the controller refuses
+creates, with groups last because they need the ids of the filters in them, and retries changes that depended on another one
+(a wire moving between filters). What the controller refuses
 stays in the draft, with its reason.
 
 Modules and their pins are named by double-clicking them on the canvas (for a module, its title), or in the inspector after
 selecting the module. The controller stores the names in `Modules.ini` (`Name=Fuse box`, `Input.0=Living`). An unnamed module
 shows its type, an unnamed pin a default label such as "Channel 1". Older firmware cannot name modules, only pins. Names are
 at most 32 characters, without commas or line breaks.
+
+The members of a group are picked in the inspector after selecting the group; the canvas shows how many there are, not
+wires to them.
 
 Module operations (detect, forget) act on the controller right away and reload the configuration.
 
@@ -96,7 +100,7 @@ them.
 ## Backups
 
 The device panel saves a backup: one JSON file with the names of the modules and their pins (per address, with the module
-type), the filters (name, type, connections, settings; not their ids) and the node positions. It holds what the controller
+type), the filters (name, type, connections, settings, members of a group; not their ids) and the node positions. It holds what the controller
 has, not the unapplied changes.
 
 Restoring a backup does not touch the controller: it replaces the draft and the names with the backup's, as unapplied

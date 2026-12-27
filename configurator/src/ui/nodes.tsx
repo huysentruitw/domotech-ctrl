@@ -1,5 +1,5 @@
 import { Handle, Position, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
-import { AlertTriangle, Blinds, CircuitBoard, Flame, Gauge, Lightbulb, Power, Repeat, SlidersHorizontal, Thermometer, ToggleLeft, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, Blinds, CircuitBoard, Flame, Gauge, Layers, Lightbulb, Power, Repeat, SlidersHorizontal, Thermometer, ToggleLeft, type LucideIcon } from 'lucide-react';
 import { useEffect, useMemo } from 'react';
 
 import { pinKey, type PinDef } from '../api/model';
@@ -26,6 +26,7 @@ export function filterIcon(type: string): LucideIcon {
     case 'HeatingSource': return Flame;
     case 'DigitalPassthrough': return Repeat;
     case 'TemperatureSensor': return Gauge;
+    case 'Group': return Layers;
     default: return ToggleLeft;
   }
 }
@@ -144,7 +145,10 @@ export function FilterNodeView({ data, selected }: NodeProps<FilterNode>) {
         <span className="node-title" title={filter.name}>{filter.name}</span>
         {status !== 'applied' && <span className={`status-chip ${status}`}>{status === 'new' ? 'new' : 'edited'}</span>}
       </header>
-      <div className="filter-type-line">{filterTypeLabel(filter.type)}</div>
+      <div className="filter-type-line">
+        {filterTypeLabel(filter.type)}
+        {type?.memberTypes && ` · ${filter.members?.length ?? 0} member${filter.members?.length === 1 ? '' : 's'}`}
+      </div>
       <div className="filter-pins">
         {rows === 0 && <div className="pin-empty">No pins</div>}
         {Array.from({ length: rows }, (_, i) => (

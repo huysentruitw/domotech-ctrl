@@ -41,8 +41,8 @@ public:
     bool ForgetModule(uint8_t address) noexcept;
     void ForgetEverything() noexcept;
 
-    CreateFilterResult CreateFilter(std::string_view name, std::string_view typeName, std::string_view connections, std::string_view settings = {}) noexcept;
-    UpdateFilterResult UpdateFilter(std::string_view id, std::string_view name, std::string_view typeName, std::string_view connections, std::optional<std::string_view> settings = std::nullopt) noexcept;
+    CreateFilterResult CreateFilter(std::string_view name, std::string_view typeName, std::string_view connections, std::string_view settings = {}, std::string_view members = {}) noexcept;
+    UpdateFilterResult UpdateFilter(std::string_view id, std::string_view name, std::string_view typeName, std::string_view connections, std::optional<std::string_view> settings = std::nullopt, std::optional<std::string_view> members = std::nullopt) noexcept;
     RemoveFilterStatus RemoveFilter(std::string_view id) noexcept;
 
     void RunWithGraphLocked(FunctionRef<void()> action) noexcept override;
@@ -61,4 +61,6 @@ private:
     ScanLed m_scanLed;
 
     std::unique_ptr<Filter> CreateAndConnectFilter(std::string_view id, std::string_view name, std::string_view typeName, std::string_view connections, std::string_view settings, CreateFilterResult& result) noexcept;
+    CreateFilterStatus TrySetMembers(Filter& filter, std::string_view members) const noexcept;
+    void LinkGroups() noexcept;
 };

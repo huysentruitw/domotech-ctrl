@@ -36,7 +36,7 @@ Everything above, and:
 1. `FilterType.h` and the names in `FilterType.cpp`, with a new number
 2. Both `KnownFilterTypes` in `FilterFactory.h` and `TryCreateFilter` in `FilterFactory.cpp`
 3. A device and its case in `HomeAssistantBridge::RegisterAsDevice`, unless Home Assistant should not see it (like
-   `HeatingSource`)
+   `HeatingSource` and `Group`)
 4. The icon in `configurator/src/ui/nodes.tsx`, and `filterTypeLabel` and `filterTypeHint` in `labels.ts`
 5. Tests: the filter, its device, `test_FilterType`, `test_FilterFactory` and `test_HomeAssistantBridge`
 

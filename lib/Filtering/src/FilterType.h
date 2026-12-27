@@ -13,6 +13,7 @@ enum class FilterType
     DigitalPassthrough = 6,
     HeatingSource = 7,
     TemperatureSensor = 8,
+    Group = 9,
 };
 
 std::string_view GetFilterTypeName(FilterType filterType) noexcept;

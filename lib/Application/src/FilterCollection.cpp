@@ -37,17 +37,19 @@ namespace
         std::string typeName;
         std::string connections;
         std::string settings;
+        std::string members;
 
         auto finalizeFilter = [&]()
         {
             if (!id.empty() && !typeName.empty() && !connections.empty())
-                onFilter({ .Id = id, .Name = name, .TypeName = typeName, .Connections = connections, .Settings = settings });
+                onFilter({ .Id = id, .Name = name, .TypeName = typeName, .Connections = connections, .Settings = settings, .Members = members });
 
             id.clear();
             name.clear();
             typeName.clear();
             connections.clear();
             settings.clear();
+            members.clear();
         };
 
         iniReader.OnSection([&](std::string_view)
@@ -65,6 +67,7 @@ namespace
             else if (key == "Type") typeName = value;
             else if (key == "Connections") connections = value;
             else if (key == "Settings") settings = value;
+            else if (key == "Members") members = value;
         });
 
         if (!storage.ReadFileInChunks(
@@ -92,6 +95,8 @@ namespace
         iniWriter.WriteKeyValue("Connections", section.Connections);
         if (!section.Settings.empty())
             iniWriter.WriteKeyValue("Settings", section.Settings);
+        if (!section.Members.empty())
+            iniWriter.WriteKeyValue("Members", section.Members);
     }
 
     bool IsConnectedTo(std::string_view connections, uint8_t moduleAddress) noexcept
@@ -122,6 +127,7 @@ bool FilterCollection::LoadFromFile(FilterFactoryFn factory) noexcept
         std::string TypeName;
         std::string Connections;
         std::string Settings;
+        std::string Members;
     };
 
     // Read the whole file before creating any filter: a filter may read its own state file while it is created, and
@@ -136,6 +142,7 @@ bool FilterCollection::LoadFromFile(FilterFactoryFn factory) noexcept
                 .TypeName = std::string(section.TypeName),
                 .Connections = std::string(section.Connections),
                 .Settings = std::string(section.Settings),
+                .Members = std::string(section.Members),
             });
         });
 
@@ -147,7 +154,10 @@ bool FilterCollection::LoadFromFile(FilterFactoryFn factory) noexcept
     for (const auto& stored : storedFilters)
     {
         if (auto filter = factory(stored.Id, stored.Name, stored.TypeName, stored.Connections, stored.Settings))
+        {
+            filter->TrySetMembers(stored.Members); // A filter that cannot have members ignores them
             pendingFilters.push_back(std::move(filter));
+        }
     }
 
     m_filters.clear();
@@ -203,7 +213,10 @@ bool FilterCollection::RemoveFilter(std::string_view id) noexcept
     const bool removedFromFile = RemoveFromFile(
         [&](std::string_view filterId, std::string_view) { return filterId == id; });
 
+    // Keeps `id` valid, as it may point into the filter
+    const auto removedFilter = std::move(it->second);
     m_filters.erase(it);
+    RemoveFromMembers(id);
     return removedFromFile;
 }
 
@@ -226,7 +239,33 @@ std::vector<std::shared_ptr<Filter>> FilterCollection::RemoveFiltersConnectedTo(
             return true;
         });
 
+    for (const auto& filter : removedFilters)
+        RemoveFromMembers(filter->GetId());
+
     return removedFilters;
+}
+
+void FilterCollection::RemoveFromMembers(std::string_view id) noexcept
+{
+    bool wasMember = false;
+    for (const auto& [_, filter] : m_filters)
+        wasMember |= filter->RemoveMember(id);
+
+    if (!wasMember)
+        return;
+
+    // Not a problem when this fails: a member that does not exist is ignored
+    RewriteFile(
+        [&](IniWriter& iniWriter, const FilterSection& section)
+        {
+            const auto filter = TryGetFilterById(section.Id);
+            const std::string members = filter ? filter->FormatMembers() : std::string(section.Members);
+
+            FilterSection updated = section;
+            updated.Members = members;
+            WriteFilterSection(iniWriter, updated);
+            return members != section.Members;
+        });
 }
 
 std::shared_ptr<Filter> FilterCollection::TryGetFilterById(std::string_view id) const noexcept
@@ -246,6 +285,7 @@ std::shared_ptr<Filter> FilterCollection::ReplaceFilter(std::unique_ptr<Filter> 
         return nullptr;
 
     const std::string replacementSettings = replacement->FormatSettings();
+    const std::string replacementMembers = replacement->FormatMembers();
     bool replacedInFile = false;
     const bool rewritten = RewriteFile(
         [&](IniWriter& iniWriter, const FilterSection& section)
@@ -262,6 +302,7 @@ std::shared_ptr<Filter> FilterCollection::ReplaceFilter(std::unique_ptr<Filter> 
                 .TypeName = GetFilterTypeName(replacement->GetType()),
                 .Connections = connections,
                 .Settings = replacementSettings,
+                .Members = replacementMembers,
             });
             replacedInFile = true;
             return true;
@@ -323,6 +364,7 @@ bool FilterCollection::RewriteFile(FilterRewriteFn rewrite) const noexcept
 bool FilterCollection::AppendFilterToFile(std::string_view fileName, const Filter& filter, std::string_view connections) const noexcept
 {
     const std::string settings = filter.FormatSettings();
+    const std::string members = filter.FormatMembers();
 
     IniWriter iniWriter;
     WriteFilterSection(iniWriter, {
@@ -331,6 +373,7 @@ bool FilterCollection::AppendFilterToFile(std::string_view fileName, const Filte
         .TypeName = GetFilterTypeName(filter.GetType()),
         .Connections = connections,
         .Settings = settings,
+        .Members = members,
     });
 
     std::string content = iniWriter.GetContent();

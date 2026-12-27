@@ -13,6 +13,7 @@ import {
   type ModuleInfo,
   type PinDef,
   type PinRef,
+  type SettingUnit,
   type Settings,
 } from '../api/model';
 
@@ -379,6 +380,37 @@ export function pruneNames(names: NameDraft, modules: ModuleInfo[]): NameDraft {
   return next;
 }
 
+// Only settings that differ from the controller: "11:TemperatureOffset" → -1.5
+export type ModuleSettingsDraft = Record<string, number>;
+
+const moduleSettingKey = (address: number, name: string): string => `${address}:${name}`;
+
+export function applyModuleSettings(modules: ModuleInfo[], draft: ModuleSettingsDraft): ModuleInfo[] {
+  if (Object.keys(draft).length === 0) return modules;
+  return modules.map((module) => {
+    if (!module.settings) return module;
+    const settings = Object.entries(module.settings).map(([name, value]) => [name, draft[moduleSettingKey(module.address, name)] ?? value]);
+    return { ...module, settings: Object.fromEntries(settings) };
+  });
+}
+
+export function setModuleSetting(draft: ModuleSettingsDraft, modules: ModuleInfo[], address: number, name: string, value: number): ModuleSettingsDraft {
+  return pruneModuleSettings({ ...draft, [moduleSettingKey(address, name)]: value }, modules);
+}
+
+/** Leaves out what the controller already has or cannot store */
+export function pruneModuleSettings(draft: ModuleSettingsDraft, modules: ModuleInfo[]): ModuleSettingsDraft {
+  const next: ModuleSettingsDraft = {};
+  for (const module of modules) {
+    for (const def of module.settingDefs ?? []) {
+      const key = moduleSettingKey(module.address, def.name);
+      const value = draft[key];
+      if (value !== undefined && value !== module.settings?.[def.name] && isValidSetting(def, value)) next[key] = value;
+    }
+  }
+  return next;
+}
+
 export interface PinRename {
   pin: PinRef;
   from: string;
@@ -391,9 +423,11 @@ export interface ModuleChange {
   moduleType: string;
   rename?: { from: string; to: string };
   renames: PinRename[];
+  settings?: Array<{ name: string; unit: SettingUnit; to: number }>;
 }
 
-export function computeModuleChanges(modules: ModuleInfo[], names: NameDraft): ModuleChange[] {
+export function computeModuleChanges(modules: ModuleInfo[], names: NameDraft, settingsDraft: ModuleSettingsDraft): ModuleChange[] {
+  const changedSettings = pruneModuleSettings(settingsDraft, modules);
   const changes: ModuleChange[] = [];
   for (const module of modules) {
     const renames: PinRename[] = [];
@@ -404,7 +438,15 @@ export function computeModuleChanges(modules: ModuleInfo[], names: NameDraft): M
 
     const name = names[moduleNameKey(module.address)];
     const rename = name !== undefined && name !== (module.name ?? '') ? { from: module.name ?? '', to: name } : undefined;
-    if (rename || renames.length > 0) changes.push({ kind: 'module', address: module.address, moduleType: module.type, ...(rename && { rename }), renames });
+
+    const settings = (module.settingDefs ?? []).flatMap(({ name, unit }) => {
+      const to = changedSettings[moduleSettingKey(module.address, name)];
+      return to === undefined ? [] : [{ name, unit, to }];
+    });
+
+    if (rename || renames.length > 0 || settings.length > 0) {
+      changes.push({ kind: 'module', address: module.address, moduleType: module.type, ...(rename && { rename }), renames, ...(settings.length > 0 && { settings }) });
+    }
   }
   return changes;
 }

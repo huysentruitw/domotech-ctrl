@@ -1,10 +1,13 @@
 #pragma once
 
 #include "Pin.h"
+#include "SettingDescriptor.h"
 
 #include <cstddef>
 #include <memory>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 class Node
@@ -25,6 +28,12 @@ public:
         return index < pins.size() ? pins[index] : nullptr;
     }
 
+    std::span<const SettingDescriptor> GetSettingDescriptors() const noexcept;
+
+    // E.g. "StartDelay:60,PumpOverrun:120", all or nothing. Settings that are left out keep their value.
+    bool TryApplySettings(std::string_view settings) noexcept;
+    std::string FormatSettings() const noexcept;
+
 protected:
     std::vector<std::shared_ptr<Pin>> m_inputPins;
     std::vector<std::shared_ptr<Pin>> m_outputPins;
@@ -34,8 +43,16 @@ protected:
         m_id = std::string(id);
     }
 
+    void DefineSettings(std::span<const SettingDescriptor> descriptors) noexcept;
+    float GetSetting(size_t index) const noexcept;
+
+    // Called after settings were applied; for nodes that do not read them again by themselves
+    virtual void OnSettingsChanged() noexcept {}
+
 private:
     std::string m_id;
+    std::span<const SettingDescriptor> m_settingDescriptors;
+    std::vector<float> m_settingValues;
 
     const std::vector<std::shared_ptr<Pin>>& Pins(PinDirection direction) const noexcept
     {

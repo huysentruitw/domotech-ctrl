@@ -444,7 +444,8 @@ esp_err_t configuration_update_filter_handler(httpd_req_t *req)
 }
 
 // Body: a single [Module] section naming the module ("Name=Fuse box") and its pins ("Input.0=Living", "Output.3=Hall");
-// an empty value clears a name. What is not listed keeps its name. All or nothing: on failure no name changes.
+// an empty value clears a name. "Settings=TemperatureOffset:-1.5" changes the settings of modules that have them. What is
+// not listed stays as it is. All or nothing: on failure nothing changes.
 esp_err_t configuration_update_module_handler(httpd_req_t *req)
 {
     const auto* context = (WebServerContext*)req->user_ctx;
@@ -458,6 +459,7 @@ esp_err_t configuration_update_module_handler(httpd_req_t *req)
     size_t numberOfModuleSections = 0;
     std::optional<std::string> name;
     std::vector<PinNameUpdate> pinNames;
+    std::string settings;
     std::string unknownKey;
 
     IniReader reader;
@@ -477,6 +479,8 @@ esp_err_t configuration_update_module_handler(httpd_req_t *req)
             pinNames.push_back({ .Direction = pinNameKey->Direction, .Index = pinNameKey->Index, .Name = std::string(value) });
         else if (key == "Name")
             name = value;
+        else if (key == "Settings")
+            settings = value;
         else if (key != "Address" && key != "Id" && key != "Type" && unknownKey.empty())
             unknownKey = key;
     });
@@ -498,7 +502,7 @@ esp_err_t configuration_update_module_handler(httpd_req_t *req)
         return ESP_FAIL;
     }
 
-    switch (context->manager->UpdateModule(*address, name, pinNames))
+    switch (context->manager->UpdateModule(*address, name, pinNames, settings))
     {
         case UpdateModuleStatus::NoError:
             break;
@@ -519,8 +523,12 @@ esp_err_t configuration_update_module_handler(httpd_req_t *req)
             httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid pin name: at most 32 characters, no commas, line breaks or surrounding spaces");
             return ESP_FAIL;
 
+        case UpdateModuleStatus::InvalidSettings:
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid settings");
+            return ESP_FAIL;
+
         case UpdateModuleStatus::FailedToStoreModules:
-            httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to update the modules file, the names were left unchanged");
+            httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to update the modules file, the module was left unchanged");
             return ESP_FAIL;
     }
 

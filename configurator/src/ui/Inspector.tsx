@@ -1,7 +1,7 @@
 import { Trash2, Unplug, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
-import { MAX_MAPPINGS_PER_FILTER, formatMapping, isValidSetting, pinKey, type FilterTypeDef, type Mapping, type SettingDef } from '../api/model';
+import { MAX_MAPPINGS_PER_FILTER, formatMapping, isValidSetting, pinKey, type FilterTypeDef, type Mapping, type SettingDef, type Settings } from '../api/model';
 import { findPin, parseNodeId, possibleMembers, validateName, type DraftFilter } from '../domain/draft';
 import { orderModulePins } from '../domain/layout';
 import { useStore } from '../state/store';
@@ -64,16 +64,14 @@ function MappingRow({ filter, mapping }: { filter: DraftFilter; mapping: Mapping
   );
 }
 
-function SettingField({ filter, def }: { filter: DraftFilter; def: SettingDef }) {
-  const setFilterSetting = useStore((s) => s.setFilterSetting);
-  const stored = filter.settings[def.name] ?? def.default;
+function SettingField({ def, value: stored, onChange }: { def: SettingDef; value: number; onChange: (value: number) => void }) {
   const [value, setValue] = useState(String(stored));
   useEffect(() => setValue(String(stored)), [stored]);
 
   const parsed = Number(value);
   const valid = value.trim() !== '' && isValidSetting(def, parsed);
   const commit = () => {
-    if (valid && parsed !== stored) setFilterSetting(filter.key, def.name, parsed);
+    if (valid && parsed !== stored) onChange(parsed);
     else if (!valid) setValue(String(stored));
   };
 
@@ -98,6 +96,28 @@ function SettingField({ filter, def }: { filter: DraftFilter; def: SettingDef })
       {def.unit === 'Seconds' && valid && parsed >= 60 && <span className="field-hint">{formatDuration(parsed)}</span>}
       {settingHint(def.name) && <span className="field-hint wide">{settingHint(def.name)}</span>}
     </label>
+  );
+}
+
+interface SettingsFieldProps {
+  /** Of the filter or module, so that what was typed for one does not show up at another */
+  owner: string;
+  defs: SettingDef[];
+  values: Settings;
+  onChange: (name: string, value: number) => void;
+}
+
+function SettingsField({ owner, defs, values, onChange }: SettingsFieldProps) {
+  if (defs.length === 0) return null;
+  return (
+    <div className="field">
+      <span className="field-label">Settings</span>
+      <div className="settings">
+        {defs.map((def) => (
+          <SettingField key={`${owner}:${def.name}`} def={def} value={values[def.name] ?? def.default} onChange={(value) => onChange(def.name, value)} />
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -129,6 +149,7 @@ function MembersField({ group, type }: { group: DraftFilter; type: FilterTypeDef
 function FilterInspector({ filter }: { filter: DraftFilter }) {
   const filterTypes = useStore((s) => s.filterTypes);
   const changeFilterType = useStore((s) => s.changeFilterType);
+  const setFilterSetting = useStore((s) => s.setFilterSetting);
   const removeFilter = useStore((s) => s.removeFilter);
   const applyError = useStore((s) => s.applyErrors[filter.key]);
   const draft = useStore((s) => s.draft);
@@ -175,16 +196,7 @@ function FilterInspector({ filter }: { filter: DraftFilter }) {
         <span className="field-hint">{filterTypeHint(filter.type)}</span>
       </label>
 
-      {filterType && filterType.settings.length > 0 && (
-        <div className="field">
-          <span className="field-label">Settings</span>
-          <div className="settings">
-            {filterType.settings.map((def) => (
-              <SettingField key={`${filter.key}:${def.name}`} filter={filter} def={def} />
-            ))}
-          </div>
-        </div>
-      )}
+      <SettingsField owner={filter.key} defs={filterType?.settings ?? []} values={filter.settings} onChange={(name, value) => setFilterSetting(filter.key, name, value)} />
 
       {filterType?.memberTypes && <MembersField group={filter} type={filterType} />}
 
@@ -217,6 +229,7 @@ function ModuleInspector({ address }: { address: number }) {
   const module = useModule(address);
   const applyError = useStore((s) => s.applyErrors[`module:${address}`]);
   const draft = useStore((s) => s.draft);
+  const setModuleSetting = useStore((s) => s.setModuleSetting);
   const forgetModule = useStore((s) => s.forgetModule);
   const busy = useStore((s) => s.busy);
   if (!module) return null;
@@ -241,6 +254,8 @@ function ModuleInspector({ address }: { address: number }) {
       )}
 
       <ModuleNameField key={address} module={module} />
+
+      <SettingsField owner={module.id} defs={module.settingDefs ?? []} values={module.settings ?? {}} onChange={(name, value) => setModuleSetting(address, name, value)} />
 
       <div className="field">
         <span className="field-label">Pin names <span className="count">{module.inputs.length + module.outputs.length}</span></span>

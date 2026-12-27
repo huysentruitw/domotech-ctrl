@@ -317,6 +317,70 @@ void PushButtonTemperatureModule_MissesASinglePoll_KeepsTheTemperature()
     TEST_ASSERT_TRUE(temperaturePin->GetStateAs<TemperatureValue>().IsKnown());
 }
 
+void PushButtonTemperatureModule_TemperatureOffset_CorrectsReadings()
+{
+    // Arrange
+    MockBus bus;
+    PushButtonTemperatureModule module(bus, 0x20, NumberOfButtons);
+    const auto temperaturePin = module.GetPin(PinDirection::Output, NumberOfButtons).lock();
+
+    // Act: nothing measured yet, so there is nothing to correct
+    TEST_ASSERT_TRUE(module.TryApplySettings("TemperatureOffset:-1.5"));
+
+    // Assert
+    TEST_ASSERT_FALSE(temperaturePin->GetStateAs<TemperatureValue>().IsKnown());
+
+    // Act
+    bus.QueueResponse(NoButtonsPressed);
+    bus.QueueResponse(Measured(42)); // 21 degrees
+    module.Process();
+
+    // Assert
+    TEST_ASSERT_EQUAL_FLOAT(19.5f, (float)temperaturePin->GetStateAs<TemperatureValue>());
+}
+
+void PushButtonTemperatureModule_TemperatureOffsetChanges_CorrectsTheLastReading()
+{
+    // Arrange
+    MockBus bus;
+    PushButtonTemperatureModule module(bus, 0x20, NumberOfButtons);
+    ClimateFilter thermostat;
+    Pin::Connect(thermostat.GetPin(PinDirection::Input, 0), module.GetPin(PinDirection::Output, NumberOfButtons));
+
+    bus.QueueResponse(NoButtonsPressed);
+    bus.QueueResponse(Measured(42)); // 21 degrees
+    module.Process();
+    TEST_ASSERT_EQUAL_FLOAT(21.0f, *thermostat.GetCurrentTemperature());
+    TEST_ASSERT_FALSE(thermostat.IsHeating());
+
+    // Act & Assert: without a new reading, and always from the measured temperature
+    TEST_ASSERT_TRUE(module.TryApplySettings("TemperatureOffset:-1.5"));
+    TEST_ASSERT_EQUAL_FLOAT(19.5f, *thermostat.GetCurrentTemperature());
+    TEST_ASSERT_TRUE(thermostat.IsHeating());
+
+    TEST_ASSERT_TRUE(module.TryApplySettings("TemperatureOffset:1"));
+    TEST_ASSERT_EQUAL_FLOAT(22.0f, *thermostat.GetCurrentTemperature());
+}
+
+void PushButtonTemperatureModule_TemperatureOffset_StaysUnknownWhenNotAnswering()
+{
+    // Arrange
+    MockBus bus;
+    PushButtonTemperatureModule module(bus, 0x20, NumberOfButtons);
+    const auto temperaturePin = module.GetPin(PinDirection::Output, NumberOfButtons).lock();
+
+    bus.QueueResponse(NoButtonsPressed);
+    bus.QueueResponse(Measured(42));
+    module.Process();
+    StopAnswering(module);
+
+    // Act
+    module.TryApplySettings("TemperatureOffset:2");
+
+    // Assert
+    TEST_ASSERT_FALSE(temperaturePin->GetStateAs<TemperatureValue>().IsKnown());
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -331,6 +395,9 @@ int main()
     RUN_TEST(PushButtonTemperatureModule_AnswersAgain_ReportsAnUnchangedTemperature);
     RUN_TEST(PushButtonTemperatureModule_FirstTemperatureRequestFails_AsksAgain);
     RUN_TEST(PushButtonTemperatureModule_MissesASinglePoll_KeepsTheTemperature);
+    RUN_TEST(PushButtonTemperatureModule_TemperatureOffset_CorrectsReadings);
+    RUN_TEST(PushButtonTemperatureModule_TemperatureOffsetChanges_CorrectsTheLastReading);
+    RUN_TEST(PushButtonTemperatureModule_TemperatureOffset_StaysUnknownWhenNotAnswering);
 
     return UNITY_END();
 }

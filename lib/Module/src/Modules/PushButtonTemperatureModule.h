@@ -18,13 +18,18 @@ public:
 
 protected:
     void OnStoppedAnswering() noexcept override;
+    void OnSettingsChanged() noexcept override;
 
 private:
     const uint8_t m_numberOfButtons;
     bool m_stateInSync = false;
     bool m_hasPressedButtons = false;
+    TemperatureValue m_measuredTemperature; // Without the offset
 
     const std::shared_ptr<Pin>& TemperaturePin() const noexcept { return m_outputPins[m_numberOfButtons]; }
+
+    void SetMeasuredTemperature(TemperatureValue temperature) noexcept;
+    void UpdateTemperaturePin() noexcept;
 
     std::optional<TemperatureValue> TryRequestTemperature(bool forceDataExchange) noexcept;
     DigitalValue MapButtonState(const uint8_t buttonIndex, const uint16_t data) const noexcept;

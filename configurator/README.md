@@ -51,8 +51,8 @@ and in the configurator.
 | --- | --- |
 | `GET /` | Status in the top bar, refreshed every 30 seconds, including whether a password is set and the firmware version and partition; never needs the password |
 | `GET /known-filters` | The filter palette and filter pins |
-| `GET /configuration/modules` | Modules, their pins, and the names of both |
-| `POST /configuration/update-module?address=` | Naming a module and its pins, all or nothing |
+| `GET /configuration/modules` | Modules, their pins, the names of both, and the settings of modules that have them |
+| `POST /configuration/update-module?address=` | Naming a module and its pins and changing its settings, all or nothing; what is left out stays as it is |
 | `GET /files/Filter.ini` | The filters on the controller |
 | `POST /configuration/filter` | Creating a filter; answers with the id it got |
 | `POST /configuration/update-filter?id=` | Changing a filter's wires, settings or name, all or nothing; not its type |
@@ -75,9 +75,9 @@ which the configurator reports as an error.
 
 ## Editing model
 
-Edits to filters (adding, wiring, renaming, retyping, removing) and the names of modules and their pins stay local until
-you **Apply** (<kbd>Ctrl</kbd>+<kbd>S</kbd>). The changes bar lists what will happen; wires that are not on the controller
-yet are dashed, renamed modules and pins are marked. Applying sets those names first, then removes filters, updates, and
+Edits to filters (adding, wiring, renaming, retyping, removing), the settings of modules and the names of modules and their
+pins stay local until you **Apply** (<kbd>Ctrl</kbd>+<kbd>S</kbd>). The changes bar lists what will happen; wires that are not on the controller
+yet are dashed, renamed modules and pins are marked. Applying updates the modules first, then removes filters, updates, and
 creates, with groups last because they need the ids of the filters in them, and retries changes that depended on another one
 (a wire moving between filters). What the controller refuses
 stays in the draft, with its reason.
@@ -86,6 +86,10 @@ Modules and their pins are named by double-clicking them on the canvas (for a mo
 selecting the module. The controller stores the names in `Modules.ini` (`Name=Fuse box`, `Input.0=Living`). An unnamed module
 shows its type, an unnamed pin a default label such as "Channel 1". Older firmware cannot name modules, only pins. Names are
 at most 32 characters, without commas or line breaks.
+
+A module with a temperature sensor has a temperature offset in the inspector, which the controller adds to what the sensor
+measures. Everything wired to the sensor gets the corrected temperature. It is stored in `Modules.ini` too
+(`Settings=TemperatureOffset:-1.5`). The field is missing when the firmware is too old to have it.
 
 The members of a group are picked in the inspector after selecting the group; the canvas shows how many there are, not
 wires to them.
@@ -99,11 +103,11 @@ them.
 
 ## Backups
 
-The device panel saves a backup: one JSON file with the names of the modules and their pins (per address, with the module
-type), the filters (name, type, connections, settings, members of a group; not their ids) and the node positions. It holds what the controller
+The device panel saves a backup: one JSON file with the names of the modules and their pins and the settings of the modules (per
+address, with the module type), the filters (name, type, connections, settings, members of a group; not their ids) and the node positions. It holds what the controller
 has, not the unapplied changes.
 
-Restoring a backup does not touch the controller: it replaces the draft and the names with the backup's, as unapplied
+Restoring a backup does not touch the controller: it replaces the draft, the names and the module settings with the backup's, as unapplied
 changes to review and Apply. A filter with the same name and type as one on the controller becomes an update of that
 filter; the other filters on the controller are removed. Modules cannot be created, so detect them first: the restore
 lists modules that are missing or of another type, and wires to a missing module block Apply until they are removed.

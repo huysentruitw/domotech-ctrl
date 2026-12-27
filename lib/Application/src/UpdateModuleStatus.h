@@ -9,4 +9,5 @@ enum class UpdateModuleStatus
     InvalidPinName = 3,
     FailedToStoreModules = 4,
     InvalidModuleName = 5,
+    InvalidSettings = 6,
 };

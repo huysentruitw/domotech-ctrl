@@ -26,6 +26,9 @@ Start from `TeleruptorModule` for a module with outputs and feedback, or `InputM
   is an output pin.
 - `CreateFromInitialData` creates the pins from the 16 bits that the module reports during detection. `GenerateInitialData`
   must return a value from which it recreates the same pins: `Modules.ini` stores it, and it is used at every start.
+- Settings work like those of a filter: describe them with `DefineSettings` in the constructor, read them with `GetSetting`,
+  and override `OnSettingsChanged` to apply a change right away. `Modules.ini` stores them, so do not rename or narrow them.
+  Add them to `MODULE_SETTINGS` in the mock controller, and a hint to `settingHint` in `labels.ts`.
 - Filters connect by pin index, so never reorder the pins of an existing module.
 - `Process` is one poll. Return `Success = false` when the exchange failed, so that the module is polled less often, and
   `BoostPriority = true` to be polled on every tick for a while.

@@ -213,7 +213,7 @@ Modules are the physical devices found on the RS-485 bus:
 - **Input**: Digital inputs
 - **Push Button**: Momentary push buttons
 - **Push Button with LED**: Push buttons with controllable LEDs
-- **Push Button with Temperature**: Push buttons combined with a temperature sensor
+- **Push Button with Temperature**: Push buttons combined with a temperature sensor, with a setting to correct what the sensor measures by up to 5 °C
 - **Relais**: Relay outputs with feedback
 - **Teleruptor**: Toggle relay outputs
 

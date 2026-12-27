@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 
 import type { ModuleInfo } from '../api/model';
-import { applyNames, computeChanges, computeModuleChanges, describeUpdate, validateDraft, type Change } from '../domain/draft';
+import { applyModuleSettings, applyNames, computeChanges, computeModuleChanges, describeUpdate, validateDraft, type Change } from '../domain/draft';
 import { useStore } from '../state/store';
 
 export function useProblems(): Map<string, string[]> {
@@ -16,16 +16,18 @@ export function useChanges(): Change[] {
   const deviceFilters = useStore((s) => s.deviceFilters);
   const modules = useStore((s) => s.modules);
   const names = useStore((s) => s.names);
+  const moduleSettings = useStore((s) => s.moduleSettings);
   return useMemo(
-    () => [...computeModuleChanges(modules, names), ...computeChanges(deviceFilters, draft)],
-    [draft, deviceFilters, modules, names],
+    () => [...computeModuleChanges(modules, names, moduleSettings), ...computeChanges(deviceFilters, draft)],
+    [draft, deviceFilters, modules, names, moduleSettings],
   );
 }
 
 export function useModules(): ModuleInfo[] {
   const modules = useStore((s) => s.modules);
   const names = useStore((s) => s.names);
-  return useMemo(() => applyNames(modules, names), [modules, names]);
+  const moduleSettings = useStore((s) => s.moduleSettings);
+  return useMemo(() => applyModuleSettings(applyNames(modules, names), moduleSettings), [modules, names, moduleSettings]);
 }
 
 export function useModule(address: number): ModuleInfo | undefined {

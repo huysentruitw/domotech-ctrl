@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { pinKey } from '../api/model';
 import { changeKey, useStore } from '../state/store';
 import { useChanges, useProblems } from './hooks';
-import { filterTypeLabel, moduleTypeLabel } from './labels';
+import { filterTypeLabel, moduleTypeLabel, settingLabel, unitLabel } from './labels';
 
 const describeName = (what: string, name: string): string => `${what} ${name ? `“${name}”` : 'unnamed'}`;
 
@@ -55,15 +55,19 @@ export function ChangesBar() {
             const problem = change.kind === 'create' || change.kind === 'update' ? problems.get(change.filter.key)?.[0] : undefined;
             return (
               <li key={key} className={`change ${change.kind}`}>
-                {change.kind === 'module' && <Tag size={15} />}
+                {change.kind === 'module' && (change.settings ? <PenLine size={15} /> : <Tag size={15} />)}
                 {change.kind === 'create' && <CirclePlus size={15} />}
                 {change.kind === 'update' && <PenLine size={15} />}
                 {change.kind === 'remove' && <CircleMinus size={15} />}
                 <span className="change-text">
                   {change.kind === 'module' && (
                     <>
-                      Name {change.rename ? '' : 'pins of '}<b>{moduleTypeLabel(change.moduleType)} A{change.address}</b>:{' '}
-                      {[...(change.rename ? [describeName('module', change.rename.to)] : []), ...change.renames.map((r) => describeName(pinKey(r.pin), r.to))].join(', ')}
+                      {change.settings ? 'Update ' : change.rename ? 'Name ' : 'Name pins of '}<b>{moduleTypeLabel(change.moduleType)} A{change.address}</b>:{' '}
+                      {[
+                        ...(change.rename ? [describeName('module', change.rename.to)] : []),
+                        ...(change.settings ?? []).map((s) => `${settingLabel(s.name).toLowerCase()} ${s.to} ${unitLabel(s.unit)}`),
+                        ...change.renames.map((r) => describeName(pinKey(r.pin), r.to)),
+                      ].join(', ')}
                     </>
                   )}
                   {change.kind === 'create' && <>Create <b>{change.filter.name}</b> ({filterTypeLabel(change.filter.type)}, {change.filter.connections.length} wire{change.filter.connections.length === 1 ? '' : 's'})</>}

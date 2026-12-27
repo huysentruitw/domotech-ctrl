@@ -327,8 +327,9 @@ UpdateFilterResult Manager::UpdateFilter(std::string_view id, std::string_view n
     const std::string replacementSettings(settings ? *settings : existing->FormatSettings());
     const std::string replacementSchedule(schedule ? *schedule : existing->GetSchedule().Format());
 
-    // Frees the module pins, so the replacement can take over (some of) the same connections
-    const auto previousConnections = DisconnectAllPins(*existing);
+    // The existing filter stays connected until the replacement has taken over, so what is on does not go off in between.
+    // Not a shutter: together, they could switch on both directions
+    const auto previousConnections = existing->GetType() == FilterType::Shutter ? DisconnectAllPins(*existing) : PinConnections {};
 
     UpdateFilterResult result { .Status = UpdateFilterStatus::NoError };
     auto replacement = CreateAndConnectFilter(existing->GetId(), replacementName, existingTypeName, connections, replacementSettings, replacementSchedule, result.Replacement);

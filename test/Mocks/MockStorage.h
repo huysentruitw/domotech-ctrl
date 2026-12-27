@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <string>
 
@@ -18,6 +19,9 @@ public:
 
     // Makes WriteFile fail, to test what happens when the flash is full or broken
     bool FailWrites = false;
+
+    // Called before every read in chunks, to look at something halfway through an operation
+    std::function<void()> OnReadInChunks;
 
     bool WriteFile(std::string_view fileName, std::string_view content) noexcept override
     {
@@ -65,6 +69,9 @@ public:
 
     bool ReadFileInChunks(std::string_view fileName, FunctionRef<bool(const char*, size_t)> onChunk) noexcept override
     {
+        if (OnReadInChunks)
+            OnReadInChunks();
+
         auto it = m_testFiles.find(std::string(fileName));
         if (it == m_testFiles.end())
             return false;

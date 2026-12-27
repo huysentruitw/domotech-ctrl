@@ -268,6 +268,34 @@ void UpdateFilter_Rename_KeepsTheId()
     TEST_ASSERT_TRUE(Contains(ReadFile("Filter.ini"), "Id=0000000b\nName=Lamp keuken\nType=Light\n"));
 }
 
+void UpdateFilter_Rename_KeepsTheRelayOn()
+{
+    // Arrange: the relay reports that it is on
+    const auto relay = ControlledPin(LampId);
+    const auto light = std::static_pointer_cast<LightFilter>(RegisteredFilter(LampId));
+    light->GetFeedbackInputPin().lock()->GetConnectedPins().at(0).lock()->SetState(DigitalValue(true));
+    TEST_ASSERT_TRUE(relay->GetStateAs<DigitalValue>());
+
+    // The replacement reads its saved state before it is connected. Going off for just a moment switches the relay
+    int reads = 0;
+    bool stayedOn = true;
+    storage->OnReadInChunks = [&]
+    {
+        reads++;
+        stayedOn &= relay->GetStateAs<DigitalValue>();
+    };
+
+    // Act
+    const auto result = manager->UpdateFilter(LampId, "Lamp keuken", "", LampConnections);
+    storage->OnReadInChunks = nullptr;
+
+    // Assert
+    TEST_ASSERT_EQUAL(UpdateFilterStatus::NoError, result.Status);
+    TEST_ASSERT_TRUE(reads > 0);
+    TEST_ASSERT_TRUE(stayedOn);
+    TEST_ASSERT_TRUE(relay->GetStateAs<DigitalValue>());
+}
+
 void UpdateFilter_SameType_Succeeds()
 {
     TEST_ASSERT_EQUAL(UpdateFilterStatus::NoError, manager->UpdateFilter(LampId, "", "Light", LampConnections).Status);
@@ -1280,6 +1308,7 @@ int main(int argc, char** argv)
     RUN_TEST(UpdateFilter_NewConnections_RewritesFileAndFreesOldPins);
     RUN_TEST(UpdateFilter_RegistersTheReplacementUnderTheSameId);
     RUN_TEST(UpdateFilter_Rename_KeepsTheId);
+    RUN_TEST(UpdateFilter_Rename_KeepsTheRelayOn);
     RUN_TEST(UpdateFilter_SameType_Succeeds);
     RUN_TEST(UpdateFilter_OtherType_Fails);
     RUN_TEST(UpdateFilter_InvalidName_Fails);

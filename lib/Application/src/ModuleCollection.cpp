@@ -5,9 +5,31 @@
 #include <IniReader.h>
 #include <IniWriter.h>
 #include <LockGuard.h>
+#include <Modules/PushButtonIrModule.h>
 
 #include <algorithm>
 #include <cstdio>
+
+namespace
+{
+    // "RemoteKey.6" -> 6
+    std::optional<uint8_t> TryParseRemoteKeyOutput(std::string_view key) noexcept
+    {
+        constexpr std::string_view Prefix = "RemoteKey.";
+        if (!key.starts_with(Prefix))
+            return std::nullopt;
+
+        const auto output = NumberUtilities::ParseInt(key.substr(Prefix.size()));
+        return output && *output >= 0 && *output <= UINT8_MAX ? std::optional((uint8_t)*output) : std::nullopt;
+    }
+
+    // Also creates the output when there is no code (that is valid), so the filters connected to it can load
+    void ApplyRemoteKey(Module& module, uint8_t output, std::string_view code) noexcept
+    {
+        if (auto* irModule = PushButtonIrModule::TryCast(&module))
+            irModule->SetRemoteKey(output, IrCode::TryParse(code));
+    }
+}
 
 ModuleCollection::ModuleCollection(IStorage& storage, std::string_view fileName) noexcept
     : m_storage(storage)
@@ -28,6 +50,7 @@ bool ModuleCollection::LoadFromFile(ModuleFactoryFn factory) noexcept
     std::string pendingModuleName;
     std::string pendingSettings;
     std::vector<std::pair<PinNameKey, std::string>> pendingPinNames;
+    std::vector<std::pair<uint8_t, std::string>> pendingRemoteKeys;
 
     auto applyModuleName = [](Module& module, std::string_view name)
     {
@@ -50,6 +73,7 @@ bool ModuleCollection::LoadFromFile(ModuleFactoryFn factory) noexcept
         pendingModuleName.clear();
         pendingSettings.clear();
         pendingPinNames.clear();
+        pendingRemoteKeys.clear();
     });
 
     std::vector<std::unique_ptr<Module>> modules;
@@ -78,6 +102,14 @@ bool ModuleCollection::LoadFromFile(ModuleFactoryFn factory) noexcept
                 pendingSettings = value;
             return;
         }
+        else if (const auto output = TryParseRemoteKeyOutput(key))
+        {
+            if (current)
+                ApplyRemoteKey(*current, *output, value);
+            else
+                pendingRemoteKeys.emplace_back(*output, value);
+            return;
+        }
         else if (const auto pinNameKey = TryParsePinNameKey(key))
         {
             if (current)
@@ -94,6 +126,8 @@ bool ModuleCollection::LoadFromFile(ModuleFactoryFn factory) noexcept
                 current = module.get();
                 applyModuleName(*current, pendingModuleName);
                 current->TryApplySettings(pendingSettings);
+                for (const auto& [output, code] : pendingRemoteKeys)
+                    ApplyRemoteKey(*current, output, code);
                 for (const auto& [pinNameKey, name] : pendingPinNames)
                     applyPinName(*current, pinNameKey, name);
                 modules.push_back(std::move(module));
@@ -191,6 +225,17 @@ bool ModuleCollection::SaveToFile() const noexcept
             iniWriter.WriteKeyValue("Settings", settings);
 
         char key[16];
+        if (const auto* irModule = PushButtonIrModule::TryCast(module.get()))
+        {
+            // Before the names of the pins, as these outputs only exist once the keys are loaded
+            for (uint8_t output = PushButtonIrModule::NumberOfButtons; irModule->HasRemoteKey(output); output++)
+            {
+                const auto& code = irModule->GetRemoteKey(output);
+                const int keyLength = snprintf(key, sizeof(key), "RemoteKey.%u", (unsigned)output);
+                iniWriter.WriteKeyValue(std::string_view(key, keyLength), code ? code->Format() : std::string());
+            }
+        }
+
         for (const auto direction : { PinDirection::Input, PinDirection::Output })
         {
             for (size_t i = 0; i < module->GetPinCount(direction); i++)
@@ -259,4 +304,80 @@ UpdateModuleStatus ModuleCollection::Update(uint8_t address, std::optional<std::
     module->TryApplySettings(previousSettings);
 
     return UpdateModuleStatus::FailedToStoreModules;
+}
+
+RemoteKeyResult ModuleCollection::LearnRemoteKey(uint8_t address, std::optional<uint8_t> output) noexcept
+{
+    const auto module = TryGetModuleByAddress(address);
+    if (!module)
+        return { .Status = RemoteKeyStatus::UnknownModule };
+
+    auto* irModule = PushButtonIrModule::TryCast(module.get());
+    if (!irModule)
+        return { .Status = RemoteKeyStatus::NoIrReceiver };
+
+    if (output && !irModule->HasRemoteKey(*output))
+        return { .Status = RemoteKeyStatus::OutputOutOfRange };
+
+    const auto learnedOutput = output ? output : irModule->FindFreeOutput();
+    if (!learnedOutput)
+        return { .Status = RemoteKeyStatus::TooManyKeys };
+
+    const auto code = irModule->GetCapturedCode();
+    if (!code)
+    {
+        irModule->StartLearning();
+        return { .Status = RemoteKeyStatus::WaitingForKey };
+    }
+
+    irModule->StopLearning();
+
+    if (const auto existing = irModule->FindRemoteKey(*code); existing && existing != learnedOutput)
+        return { .Status = RemoteKeyStatus::AlreadyLearned, .Output = *existing };
+
+    const auto previousCode = irModule->GetRemoteKey(*learnedOutput);
+    irModule->SetRemoteKey(*learnedOutput, code);
+    if (SaveToFile())
+        return { .Status = RemoteKeyStatus::NoError, .Output = *learnedOutput };
+
+    irModule->SetRemoteKey(*learnedOutput, previousCode);
+    irModule->RemoveUnusedOutputs();
+    return { .Status = RemoteKeyStatus::FailedToStoreModules };
+}
+
+void ModuleCollection::StopLearning(uint8_t address) noexcept
+{
+    const auto module = TryGetModuleByAddress(address);
+    if (auto* irModule = PushButtonIrModule::TryCast(module.get()))
+        irModule->StopLearning();
+}
+
+RemoteKeyStatus ModuleCollection::ForgetRemoteKey(uint8_t address, uint8_t output) noexcept
+{
+    const auto module = TryGetModuleByAddress(address);
+    if (!module)
+        return RemoteKeyStatus::UnknownModule;
+
+    auto* irModule = PushButtonIrModule::TryCast(module.get());
+    if (!irModule)
+        return RemoteKeyStatus::NoIrReceiver;
+
+    if (!irModule->HasRemoteKey(output))
+        return RemoteKeyStatus::OutputOutOfRange;
+
+    const auto pin = irModule->GetPin(PinDirection::Output, output).lock();
+    if (pin->IsConnected())
+        return RemoteKeyStatus::StillConnected;
+
+    const auto previousCode = irModule->GetRemoteKey(output);
+    const std::string previousName(pin->GetName());
+    irModule->SetRemoteKey(output, std::nullopt);
+    pin->SetName({});
+    irModule->RemoveUnusedOutputs();
+    if (SaveToFile())
+        return RemoteKeyStatus::NoError;
+
+    irModule->SetRemoteKey(output, previousCode);
+    irModule->GetPin(PinDirection::Output, output).lock()->SetName(previousName);
+    return RemoteKeyStatus::FailedToStoreModules;
 }

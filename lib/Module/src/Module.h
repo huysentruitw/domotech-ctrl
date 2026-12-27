@@ -51,6 +51,9 @@ protected:
     // Called when the module stops answering; for modules with values that must not be trusted from then on
     virtual void OnStoppedAnswering() noexcept {}
 
+    // For modules with something to add to their descriptor
+    virtual void WriteTypeDescriptor(IniWriter& iniWriter) const noexcept {}
+
 private:
     const Bus& m_bus;
     const uint8_t m_address;

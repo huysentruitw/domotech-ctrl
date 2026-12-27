@@ -79,6 +79,9 @@ void Manager::Every100Ms() noexcept
     LockGuard guard(m_syncRoot);
     for (const auto& filter : m_filters)
         filter->Every100Ms();
+
+    if (m_learningTimeLeftIn100Ms > 0 && --m_learningTimeLeftIn100Ms == 0)
+        m_modules.StopLearning(m_learningAddress);
 }
 
 DetectModulesResult Manager::DetectModules() noexcept
@@ -148,6 +151,25 @@ bool Manager::ForgetModule(uint8_t address) noexcept
     }
 
     return m_modules.Remove(address);
+}
+
+RemoteKeyResult Manager::LearnRemoteKey(uint8_t address, std::optional<uint8_t> output) noexcept
+{
+    LockGuard guard(m_syncRoot);
+
+    if (address != m_learningAddress)
+        m_modules.StopLearning(m_learningAddress);
+
+    const auto result = m_modules.LearnRemoteKey(address, output);
+    m_learningAddress = address;
+    m_learningTimeLeftIn100Ms = result.Status == RemoteKeyStatus::WaitingForKey ? LearningTimeIn100Ms : 0;
+    return result;
+}
+
+RemoteKeyStatus Manager::ForgetRemoteKey(uint8_t address, uint8_t output) noexcept
+{
+    LockGuard guard(m_syncRoot);
+    return m_modules.ForgetRemoteKey(address, output);
 }
 
 void Manager::ForgetEverything() noexcept

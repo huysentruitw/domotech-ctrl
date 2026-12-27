@@ -52,7 +52,7 @@ const range = (n, valueType) => Array.from({ length: n }, () => valueType);
 
 const MODULE_TYPES = {
   PushButton: (data) => ({ inputs: [], outputs: range((data >> 12) & 0xf, 'DigitalValue') }),
-  PushButtonWithIr: () => ({ inputs: [], outputs: range(6, 'DigitalValue') }), // Always 6 buttons, like the firmware
+  PushButtonWithIr: (_data, { remoteKeys = [] }) => ({ inputs: [], outputs: range(6 + remoteKeys.length, 'DigitalValue') }), // Always 6 buttons, like the firmware
   PushButtonWithTemperature: (data) => ({ inputs: [], outputs: [...range((data >> 12) & 0xf, 'DigitalValue'), 'TemperatureValue'] }),
   Dimmer: () => ({ inputs: range(16, 'DimmerControlValue'), outputs: [] }), // Always 16 channels, like the firmware
   Teleruptor: (data) => ({ inputs: range(data & 0xf, 'DigitalValue'), outputs: range(data & 0xf, 'DigitalValue') }),
@@ -71,7 +71,14 @@ const SAMPLE_MODULES = [
   { type: 'PushButtonWithTemperature', address: 11, data: 0x4000 },
   { type: 'Input', address: 54, data: 0x8000 },
 ];
-const UNDETECTED_MODULES = [{ type: 'Relais', address: 21, data: 0x0004 }];
+const UNDETECTED_MODULES = [
+  { type: 'Relais', address: 21, data: 0x0004 },
+  { type: 'PushButtonWithIr', address: 22, data: 0x0000 },
+];
+
+// A module "receives" a key at this request to learn one
+const REQUESTS_TO_LEARN = 3;
+const MAX_REMOTE_KEYS = 20;
 
 export function createMockController({ restartMs = 2000 } = {}) {
   let modules = structuredClone(SAMPLE_MODULES);
@@ -91,6 +98,7 @@ export function createMockController({ restartMs = 2000 } = {}) {
   const startedAt = Date.now();
   let password = null;
   let firmwareUpdates = 0;
+  let learningRequests = 0;
   let partition = 'app0';
   let restartingUntil = 0;
 
@@ -113,7 +121,7 @@ export function createMockController({ restartMs = 2000 } = {}) {
 
   const isValidName = (name) => name.length > 0 && name.length <= 64 && !/[\x00-\x1f]/.test(name);
 
-  const pinsOf = (module) => MODULE_TYPES[module.type]?.(module.data) ?? { inputs: [], outputs: [] };
+  const pinsOf = (module) => MODULE_TYPES[module.type]?.(module.data, module) ?? { inputs: [], outputs: [] };
 
   // Unlike for a filter, settings that are left out keep their value
   const moduleSettings = (module, changes = '') => resolveSettings(MODULE_SETTINGS[module.type], [module.settings, changes].filter(Boolean).join(','));
@@ -139,6 +147,19 @@ export function createMockController({ restartMs = 2000 } = {}) {
     if (members.length > 0 && !allowed) return 'This type of filter cannot have members';
     const isValid = (id) => filters.some((f) => f.id === id && allowed.includes(f.type));
     return members.every(isValid) ? null : 'A member does not exist or cannot be in a group';
+  }
+
+  const isWired = (module, output) =>
+    filters.some((f) => parseMappings(f.connections).some((m) => m.address === module.address && m.remote.join('') === `O${output}`));
+
+  function findRemoteKeys(query) {
+    if (!query.get('address')) return { error: [400, 'Missing address'] };
+    const module = modules.find((m) => m.address === Number(query.get('address')));
+    if (!module) return { error: [404, 'Unknown module'] };
+    if (module.type !== 'PushButtonWithIr') return { error: [400, 'This module has no IR receiver'] };
+    const output = query.get('output') === null ? undefined : Number(query.get('output'));
+    if (output !== undefined && !(output >= 6 && output < 6 + (module.remoteKeys ?? []).length)) return { error: [400, 'This output is not a remote key'] };
+    return { module, output };
   }
 
   function removeFilters(shouldRemove) {
@@ -210,6 +231,7 @@ export function createMockController({ restartMs = 2000 } = {}) {
         describePins(lines, inputs, outputs, (_pin, direction, index) => module.names?.[`${direction}${index}`] ?? '');
         describeSettings(lines, MODULE_SETTINGS[module.type] ?? []);
         if (moduleSettings(module)) lines.push(`Settings=${moduleSettings(module)}`);
+        if (module.type === 'PushButtonWithIr') lines.push(`RemoteKeys=${(module.remoteKeys ?? []).flatMap((code, i) => (code ? [6 + i] : [])).join(',')}`);
         return lines.join('\n') + '\n';
       })
       .join('\n');
@@ -222,7 +244,8 @@ export function createMockController({ restartMs = 2000 } = {}) {
     modules
       .map((m) => {
         const names = Object.entries(m.names ?? {}).map(([pin, name]) => `${pin[0] === 'I' ? 'Input' : 'Output'}.${pin.slice(1)}=${name}\n`);
-        return `[Module]\nType=${m.type}\nAddress=${m.address}\nInitialData=${m.data.toString(16).padStart(4, '0')}\n${m.name ? `Name=${m.name}\n` : ''}${moduleSettings(m) ? `Settings=${moduleSettings(m)}\n` : ''}${names.join('')}`;
+        const remoteKeys = (m.remoteKeys ?? []).map((code, i) => `RemoteKey.${6 + i}=${code}\n`);
+        return `[Module]\nType=${m.type}\nAddress=${m.address}\nInitialData=${m.data.toString(16).padStart(4, '0')}\n${m.name ? `Name=${m.name}\n` : ''}${moduleSettings(m) ? `Settings=${moduleSettings(m)}\n` : ''}${remoteKeys.join('')}${names.join('')}`;
       })
       .join('\n');
 
@@ -312,6 +335,28 @@ export function createMockController({ restartMs = 2000 } = {}) {
       modules = modules.filter((m) => m.address !== address);
       removeFilters((f) => (parseMappings(f.connections) ?? []).some((m) => m.address === address));
       return [200, 'Module forgotten'];
+    },
+    'POST /configuration/learn-remote-key': (query) => {
+      const { module, output, error } = findRemoteKeys(query);
+      if (error) return error;
+      const keys = (module.remoteKeys ??= []);
+      const free = keys.findIndex((code, i) => !code && !isWired(module, 6 + i));
+      const index = output !== undefined ? output - 6 : free >= 0 ? free : keys.length;
+      if (index >= MAX_REMOTE_KEYS) return [400, 'This module cannot learn more remote keys'];
+      if (++learningRequests < REQUESTS_TO_LEARN) return [200, 'Waiting for a remote key'];
+      learningRequests = 0;
+      keys[index] = `F8${Array.from({ length: 20 }, () => (Math.random() < 0.5 ? '11' : '13')).join('')}`;
+      return [200, `Learned output ${6 + index}`];
+    },
+    'POST /configuration/forget-remote-key': (query) => {
+      const { module, output, error } = findRemoteKeys(query);
+      if (error) return error;
+      if (output === undefined) return [400, 'Missing or invalid output'];
+      if (isWired(module, output)) return [400, 'This remote key is still connected to a filter'];
+      module.remoteKeys[output - 6] = '';
+      delete module.names?.[`O${output}`];
+      while (module.remoteKeys.at(-1) === '' && !isWired(module, 5 + module.remoteKeys.length)) module.remoteKeys.pop();
+      return [200, 'Remote key forgotten'];
     },
     'POST /configuration/forget-everything': () => {
       modules = [];

@@ -1,4 +1,4 @@
-import type { ModuleInfo, PinDef } from '../api/model';
+import { FIRST_REMOTE_KEY_OUTPUT, isRemoteKeyPin, type ModuleInfo, type PinDef } from '../api/model';
 
 export function modulePinLabel(moduleType: string, pin: PinDef): string {
   if (pin.name) return pin.name;
@@ -7,6 +7,7 @@ export function modulePinLabel(moduleType: string, pin: PinDef): string {
   const n = pin.index + 1;
   const input = pin.direction === 'I';
 
+  if (isRemoteKeyPin(moduleType, pin)) return `Remote ${n - FIRST_REMOTE_KEY_OUTPUT}`;
   if (moduleType.startsWith('PushButton')) return input ? `LED ${n}` : `Button ${n}`;
 
   switch (moduleType) {

@@ -1016,6 +1016,34 @@ void ForgetModule_RemovesItsFiltersFromTheGroups()
     AssertGroupWorks(group, stairs);
 }
 
+void Start_FilterOnARemoteKey_IsConnected()
+{
+    manager.reset();
+    storage->WriteFile("Modules.ini", std::string(Modules) + "\n[Module]\nType=PushButtonWithIr\nAddress=9\nInitialData=0000\nRemoteKey.6=\nRemoteKey.7=F8111\nOutput.7=Volume up\n");
+    storage->WriteFile("Filter.ini", "[Filter]\nId=0000000a\nName=Lamp\nType=Switch\nConnections=I0=A9:O7,O0=A5:I0\n");
+    manager = std::make_unique<Manager>(*storage, *bridge);
+    manager->Start();
+
+    std::string descriptors;
+    manager->DescribeModules([&](std::string_view chunk) { descriptors.append(chunk); return true; });
+    TEST_ASSERT_TRUE(Contains(descriptors, "Output.7=Volume up,DigitalValue\nRemoteKeys=7\n"));
+    TEST_ASSERT_EQUAL(RemoteKeyStatus::StillConnected, manager->ForgetRemoteKey(9, 7));
+
+    manager->RemoveFilter("0000000a");
+    TEST_ASSERT_EQUAL(RemoteKeyStatus::NoError, manager->ForgetRemoteKey(9, 7));
+}
+
+void LearnRemoteKey_WaitsForAKey()
+{
+    manager.reset();
+    storage->WriteFile("Modules.ini", "[Module]\nType=PushButtonWithIr\nAddress=9\nInitialData=0000\n");
+    manager = std::make_unique<Manager>(*storage, *bridge);
+    manager->Start();
+
+    TEST_ASSERT_EQUAL(RemoteKeyStatus::WaitingForKey, manager->LearnRemoteKey(9).Status);
+    TEST_ASSERT_EQUAL(RemoteKeyStatus::UnknownModule, manager->LearnRemoteKey(10).Status);
+}
+
 int main(int argc, char** argv)
 {
     UNITY_BEGIN();
@@ -1085,6 +1113,9 @@ int main(int argc, char** argv)
     RUN_TEST(CreateFilter_SeveralButtonsOnOneInput_EachButtonToggles);
     RUN_TEST(UpdateFilter_SeveralButtons_Fails_KeepsEveryButtonConnected);
     RUN_TEST(UpdateFilter_OneButtonLess_FreesOnlyThatButton);
+
+    RUN_TEST(Start_FilterOnARemoteKey_IsConnected);
+    RUN_TEST(LearnRemoteKey_WaitsForAKey);
 
     return UNITY_END();
 }

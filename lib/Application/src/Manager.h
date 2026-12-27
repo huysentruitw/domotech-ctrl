@@ -39,6 +39,11 @@ public:
     std::string DescribeModulesNotAnswering() noexcept;
     UpdateModuleStatus UpdateModule(uint8_t address, std::optional<std::string_view> name, const std::vector<PinNameUpdate>& pinNames, std::string_view settings = {}) noexcept;
     bool ForgetModule(uint8_t address) noexcept;
+
+    // The module only learns while this is called again within a few seconds
+    RemoteKeyResult LearnRemoteKey(uint8_t address, std::optional<uint8_t> output = std::nullopt) noexcept;
+    RemoteKeyStatus ForgetRemoteKey(uint8_t address, uint8_t output) noexcept;
+
     void ForgetEverything() noexcept;
 
     CreateFilterResult CreateFilter(std::string_view name, std::string_view typeName, std::string_view connections, std::string_view settings = {}, std::string_view members = {}) noexcept;
@@ -56,6 +61,10 @@ private:
     ModuleCollection m_modules;
     FilterCollection m_filters;
     FilterStateStore m_filterStates;
+
+    static constexpr uint8_t LearningTimeIn100Ms = 5 * 10;
+    uint8_t m_learningAddress = 0;
+    uint8_t m_learningTimeLeftIn100Ms = 0; // 0 when no module is learning
 
     uint16_t m_tick = 0;
     ScanLed m_scanLed;

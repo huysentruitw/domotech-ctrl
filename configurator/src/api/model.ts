@@ -46,6 +46,8 @@ export interface ModuleInfo {
   /** Undefined when this type of module has no settings */
   settingDefs?: SettingDef[];
   settings?: Settings;
+  /** The outputs that have a key of a remote control; undefined when the module cannot learn any */
+  remoteKeys?: number[];
 }
 
 /** "I0=A13:O3": filter pin I0 to output 3 of module 13 */
@@ -94,6 +96,12 @@ export function validatePassword(password: string): string | null {
   if (password.trim() !== password) return 'No spaces at the start or end';
   return null;
 }
+
+/** NumberOfButtons in the firmware: the outputs after them are for the keys of a remote control */
+export const FIRST_REMOTE_KEY_OUTPUT = 6;
+
+export const isRemoteKeyPin = (moduleType: string, pin: PinRef): boolean =>
+  moduleType === 'PushButtonWithIr' && pin.direction === 'O' && pin.index >= FIRST_REMOTE_KEY_OUTPUT;
 
 export const pinKey = (pin: PinRef): string => `${pin.direction}${pin.index}`;
 
@@ -216,6 +224,7 @@ export function parseModuleDescriptors(text: string): ModuleInfo[] {
       const type = getValue(section, 'Type');
       if (!type || !Number.isInteger(address)) return [];
       const settingDefs = parseSettingDefs(section);
+      const remoteKeys = getValue(section, 'RemoteKeys');
       const settings = { ...Object.fromEntries(settingDefs.map((def) => [def.name, def.default])), ...parseSettings(getValue(section, 'Settings') ?? '') };
       return [{
         id: getValue(section, 'Id') ?? `A${address}`,
@@ -224,6 +233,7 @@ export function parseModuleDescriptors(text: string): ModuleInfo[] {
         name: getValue(section, 'Name') ?? '',
         ...parsePins(section),
         ...(settingDefs.length > 0 && { settingDefs, settings }),
+        ...(remoteKeys !== undefined && { remoteKeys: parseList(remoteKeys).map(Number) }),
       }];
     })
     .sort((a, b) => a.address - b.address);
@@ -302,6 +312,12 @@ export function parseDeviceInfo(text: string): DeviceInfo {
   }
 
   return info;
+}
+
+/** The output of the learned key; null while the controller waits for one */
+export function parseLearnedOutput(text: string): number | null {
+  const match = /Learned output (\d+)/i.exec(text);
+  return match ? Number(match[1]) : null;
 }
 
 export function parseDetectedModules(text: string): number | null {

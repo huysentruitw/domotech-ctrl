@@ -28,7 +28,7 @@ vi.mock('../api/transport', async (importOriginal) => {
   };
 });
 
-const { useStore, RESTART_TIMEOUT_MS } = await import('./store');
+const { useStore, LEARN_TIMEOUT_MS, RESTART_TIMEOUT_MS } = await import('./store');
 const state = () => useStore.getState();
 const filterKey = (name: string) => state().draft.find((f) => f.name === name)!.key;
 const pendingChanges = () => computeChanges(state().deviceFilters, state().draft);
@@ -718,5 +718,83 @@ describe('groups', () => {
     expect(deviceFilter('Downstairs')).toBeUndefined();
     expect(state().applyErrors[group]).toBe('Hall is not on the controller yet');
     expect(state().draft.find((f) => f.key === group)!.members).toHaveLength(2);
+  });
+});
+
+describe('remote keys', () => {
+  const remote = () => state().modules.find((m) => m.address === 22)!;
+  const learn = async (output?: number) => {
+    const learning = state().learnRemoteKey(22, output);
+    await vi.runAllTimersAsync();
+    await learning;
+  };
+
+  beforeEach(async () => {
+    await state().detectModules();
+    vi.useFakeTimers();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('waits for a key, which becomes a pin to wire like a button', async () => {
+    state().renameFilter(filterKey('Garden'), 'Tuin');
+    await learn();
+
+    expect(device.requests.filter((r) => r === 'POST /configuration/learn-remote-key?address=22')).toHaveLength(3);
+    expect(state().learning).toBeNull();
+    expect(remote().remoteKeys).toEqual([6]);
+    expect(filterKey('Tuin')).toBeDefined(); // Unapplied changes stay
+
+    wire([moduleNodeId(22), 'O6'], [filterNodeId(filterKey('Tuin')), 'I0']);
+    await state().applyChanges();
+    expect(state().applyErrors).toEqual({});
+    expect(deviceFilter('Tuin')?.connections).toContain('I0=A22:O6');
+  });
+
+  it('replaces and forgets a key without moving the others', async () => {
+    await learn();
+    await learn();
+    const [first, second] = device.controller!.modules.find((m) => m.address === 22)!.remoteKeys!;
+
+    await learn(6);
+    expect(device.controller!.modules.find((m) => m.address === 22)!.remoteKeys![0]).not.toBe(first);
+
+    await state().forgetRemoteKey(22, 6);
+    expect(remote().remoteKeys).toEqual([7]);
+    expect(remote().outputs).toHaveLength(8);
+    expect(device.controller!.modules.find((m) => m.address === 22)!.remoteKeys).toEqual(['', second]);
+  });
+
+  it('stops when canceled', async () => {
+    const learning = state().learnRemoteKey(22);
+    await vi.advanceTimersByTimeAsync(0);
+    state().cancelLearning();
+    await vi.runAllTimersAsync();
+    await learning;
+
+    expect(device.requests.filter((r) => r.includes('learn-remote-key'))).toHaveLength(1);
+    expect(remote().remoteKeys).toEqual([]);
+  });
+
+  it('gives up when no key arrives', async () => {
+    const controller = device.controller!;
+    device.controller = {
+      ...controller,
+      handle: (method, path, ...rest) => (path.includes('learn-remote-key') ? [200, 'Waiting for a remote key'] : controller.handle(method, path, ...rest)),
+    } as MockController;
+    const startedAt = Date.now();
+    const learning = state().learnRemoteKey(22);
+    await vi.advanceTimersByTimeAsync(LEARN_TIMEOUT_MS + 1_000);
+    await learning;
+
+    expect(state().learning).toBeNull();
+    expect(Date.now() - startedAt).toBeLessThanOrEqual(LEARN_TIMEOUT_MS + 1_000);
+    expect(remote().remoteKeys).toEqual([]);
+  });
+
+  it('shows why the controller refuses', async () => {
+    const learning = state().learnRemoteKey(3);
+    await vi.advanceTimersByTimeAsync(0);
+    await learning;
+    expect(state().toasts.at(-1)?.message).toBe('This module has no IR receiver');
   });
 });

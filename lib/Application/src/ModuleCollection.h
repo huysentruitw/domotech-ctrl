@@ -8,6 +8,7 @@
 #include <FunctionRef.h>
 
 #include "PinNames.h"
+#include "RemoteKeyResult.h"
 #include "UpdateModuleStatus.h"
 
 #include <functional>
@@ -37,6 +38,12 @@ public:
     // Names (or, with an empty name, unnames) a module and its pins, applies settings and saves, all or nothing: on any
     // problem nothing changes. What is left out stays as it is.
     UpdateModuleStatus Update(uint8_t address, std::optional<std::string_view> moduleName, const std::vector<PinNameUpdate>& pinNames, std::string_view settings = {}) noexcept;
+
+    // Learns the next key that is pressed on a remote control. To call until it no longer returns WaitingForKey. With an
+    // output, the key replaces the one of that output.
+    RemoteKeyResult LearnRemoteKey(uint8_t address, std::optional<uint8_t> output = std::nullopt) noexcept;
+    void StopLearning(uint8_t address) noexcept;
+    RemoteKeyStatus ForgetRemoteKey(uint8_t address, uint8_t output) noexcept;
 
     auto begin() const noexcept { return m_modules.begin(); }
     auto end() const noexcept { return m_modules.end(); }

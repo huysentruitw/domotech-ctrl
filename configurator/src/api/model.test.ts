@@ -12,6 +12,7 @@ import {
   parseFiltersFile,
   parseKnownFilters,
   moduleUpdateToIni,
+  parseLearnedOutput,
   parseModuleDescriptors,
   parseSettings,
   validatePassword,
@@ -161,6 +162,21 @@ describe('module and pin names', () => {
     expect(writeIni([moduleUpdateToIni({ pins })])).toBe('[Module]\nInput.0=Living\nOutput.3=\n');
     expect(writeIni([moduleUpdateToIni({ name: 'Fuse box', pins })])).toBe('[Module]\nName=Fuse box\nInput.0=Living\nOutput.3=\n');
     expect(writeIni([moduleUpdateToIni({ name: '', pins: [] })])).toBe('[Module]\nName=\n');
+  });
+});
+
+describe('remote keys', () => {
+  const descriptor = (type: string) => `[Module]\nId=A22\nType=${type}\nAddress=22\nName=\nOutput.0=,DigitalValue\n`;
+
+  it('reads the outputs that have one', () => {
+    expect(parseModuleDescriptors(`${descriptor('PushButtonWithIr')}RemoteKeys=6,8\n`)[0].remoteKeys).toEqual([6, 8]);
+    expect(parseModuleDescriptors(`${descriptor('PushButtonWithIr')}RemoteKeys=\n`)[0].remoteKeys).toEqual([]);
+    expect(parseModuleDescriptors(descriptor('PushButton'))[0].remoteKeys).toBeUndefined();
+  });
+
+  it('reads the answer to a request to learn one', () => {
+    expect(parseLearnedOutput('Waiting for a remote key')).toBeNull();
+    expect(parseLearnedOutput('Learned output 12')).toBe(12);
   });
 });
 

@@ -6,7 +6,6 @@ import type { DeviceInfo, FilterConfig, FilterTypeDef, Mapping, ModuleInfo, PinR
 import { createBackup, parseBackup, restoreBackup, serializeBackup } from '../domain/backup';
 import { DeviceError } from '../api/transport';
 import {
-  changeType,
   computeChanges,
   computeModuleChanges,
   connect,
@@ -129,7 +128,6 @@ interface Actions {
 
   addFilter(type: string, position: XY): void;
   renameFilter(key: string, name: string): void;
-  changeFilterType(key: string, type: string): void;
   removeFilter(key: string): void;
   removeMapping(key: string, mapping: Mapping): void;
   setFilterSetting(key: string, name: string, value: number): void;
@@ -465,19 +463,6 @@ export const useStore = create<Store>()((set, get) => {
       setDraft(get().draft.map((f) => (f.key === key ? { ...f, name } : f)));
     },
 
-    changeFilterType(key, type) {
-      const { draft, filterTypes } = get();
-      const filter = draft.find((f) => f.key === key);
-      const newType = filterTypes.find((t) => t.type === type);
-      if (!filter || !newType || filter.type === type) return;
-
-      const result = changeType(filter, newType, filterTypes.find((t) => t.type === filter.type));
-      if (result.dropped > 0) {
-        get().toast('info', `${result.dropped} wire${result.dropped === 1 ? '' : 's'} did not fit the ${type} filter and ${result.dropped === 1 ? 'was' : 'were'} removed`);
-      }
-      setDraft(draft.map((f) => (f.key === key ? result.filter : f)));
-    },
-
     removeFilter(key) {
       setDraft(get().draft.filter((f) => f.key !== key));
     },
@@ -537,7 +522,7 @@ export const useStore = create<Store>()((set, get) => {
         return;
       }
 
-      // Removals go first, so a filter that gets another type never runs next to its replacement. Groups go last, as they need the ids of the filters in them
+      // Removals go first, so a filter never runs next to the one that replaces it. Groups go last, as they need the ids of the filters in them
       const order: Record<Change['kind'], number> = { module: 0, remove: 1, update: 2, create: 3 };
       const rank = (change: Change) => ((change.kind === 'update' || change.kind === 'create') && change.filter.members?.length ? 4 : order[change.kind]);
       const pending: Change[] = [...computeModuleChanges(modules, names, moduleSettings), ...computeChanges(deviceFilters, draft)].sort((a, b) => rank(a) - rank(b));
@@ -549,10 +534,9 @@ export const useStore = create<Store>()((set, get) => {
       const markCreated = (key: string, deviceId: string) =>
         set({ draft: get().draft.map((f) => (f.key === key ? { ...f, deviceId } : f)) });
 
-      const notCreated = new Set(pending.flatMap((change) => (change.kind === 'create' ? [change.filter.key] : [])));
       const idOfMember = (key: string): string => {
         const member = get().draft.find((f) => f.key === key);
-        if (!member?.deviceId || notCreated.has(key)) throw new Error(`${member?.name ?? 'A member'} is not on the controller yet`);
+        if (!member?.deviceId) throw new Error(`${member?.name ?? 'A member'} is not on the controller yet`);
         return member.deviceId;
       };
       const definitionOf = (filter: DraftFilter) => toFilterDefinition(filter, filterTypes.find((t) => t.type === filter.type), idOfMember);
@@ -583,7 +567,6 @@ export const useStore = create<Store>()((set, get) => {
             break;
           case 'create':
             markCreated(change.filter.key, await device.createFilter(definitionOf(change.filter)));
-            notCreated.delete(change.filter.key);
             break;
         }
       };

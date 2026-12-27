@@ -149,7 +149,6 @@ function MembersField({ group, type }: { group: DraftFilter; type: FilterTypeDef
 
 function FilterInspector({ filter }: { filter: DraftFilter }) {
   const filterTypes = useStore((s) => s.filterTypes);
-  const changeFilterType = useStore((s) => s.changeFilterType);
   const setFilterSetting = useStore((s) => s.setFilterSetting);
   const removeFilter = useStore((s) => s.removeFilter);
   const applyError = useStore((s) => s.applyErrors[filter.key]);
@@ -183,19 +182,11 @@ function FilterInspector({ filter }: { filter: DraftFilter }) {
         </ul>
       )}
 
-      <NameField filter={filter} />
+      <div className="field">
+        <p className="hint">{filterTypeHint(filter.type)}</p>
+      </div>
 
-      <label className="field">
-        <span className="field-label">Type</span>
-        <select value={filter.type} onChange={(event) => changeFilterType(filter.key, event.target.value)}>
-          {filterTypes.map((type) => (
-            <option key={type.type} value={type.type} disabled={type.inputs.length + type.outputs.length === 0}>
-              {filterTypeLabel(type.type)}
-            </option>
-          ))}
-        </select>
-        <span className="field-hint">{filterTypeHint(filter.type)}</span>
-      </label>
+      <NameField filter={filter} />
 
       <SettingsField owner={filter.key} defs={filterType?.settings ?? []} values={filter.settings} onChange={(name, value) => setFilterSetting(filter.key, name, value)} />
 

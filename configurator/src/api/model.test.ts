@@ -184,7 +184,7 @@ describe('IR codes', () => {
   });
 
   it('leaves out the outputs without a learned code, and names the others', () => {
-    const [module] = withIrCodes(parseModuleDescriptors(descriptor('PushButtonWithIr', 46)), [{ number: 1, name: 'Mute' }, { number: 3, name: '' }]);
+    const [module] = withIrCodes(parseModuleDescriptors(descriptor('PushButtonWithIr', 26)), [{ number: 1, name: 'Mute' }, { number: 3, name: '' }]);
     expect(module.outputs.map((pin) => [pin.index, pin.name])).toEqual([[0, 'Door'], [1, ''], [2, ''], [3, ''], [4, ''], [5, ''], [6, 'Mute'], [8, '']]);
     expect(module.hasIrCodes).toBe(true);
   });

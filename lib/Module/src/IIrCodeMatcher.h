@@ -10,7 +10,7 @@ class IIrCodeMatcher
 {
 public:
     // Every module with an IR receiver has an output for each of them, so do not lower it
-    static constexpr uint8_t MaxCodes = 40;
+    static constexpr uint8_t MaxCodes = 20;
 
     virtual ~IIrCodeMatcher() = default;
 

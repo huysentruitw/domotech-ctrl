@@ -97,7 +97,7 @@ measures. Everything wired to the sensor gets the corrected temperature. It is s
 A push button module with an IR receiver can learn the keys of a remote control. Select the module, choose **Learn an IR
 code**, point the remote at the module and press the key. The code becomes an output pin, after the six buttons, of every
 module with an IR receiver, so learn a key once and wire it on each module to what it has to do there. The controller keeps
-up to 40 codes, with their names, in `IrCodes.ini`.
+up to 20 codes, with their names, in `IrCodes.ini`.
 
 A pin is on for as long as the key is held, but some remotes only send their code once, so do not count on holding a key to
 dim. When a key only works every other time, the remote alternates between two codes: learn the key a second time and wire

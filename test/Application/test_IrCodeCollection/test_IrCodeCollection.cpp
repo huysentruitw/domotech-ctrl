@@ -79,17 +79,17 @@ void IrCodeCollection_LoadFromFile_SkipsWhatItCannotUse()
         "[Other]\nNumber=9\nCode=F8111\n"
         "[IrCode]\nCode=F8111\n"
         "[IrCode]\nNumber=0\nCode=F8111\n"
-        "[IrCode]\nNumber=41\nCode=F8111\n"
+        "[IrCode]\nNumber=21\nCode=F8111\n"
         "[IrCode]\nNumber=257\nCode=F8111\n"
         "[IrCode]\nNumber=2\nCode=damaged\n"
         "[IrCode]\nNumber=4\n"
-        "[IrCode]\nCode=F8333\nFuture=1\nName=a,b\nNumber=40");
+        "[IrCode]\nCode=F8333\nFuture=1\nName=a,b\nNumber=20");
 
     for (int number = 0; number <= 255; number++)
-        TEST_ASSERT_EQUAL(number == 40, fixture.Codes.Contains(number));
+        TEST_ASSERT_EQUAL(number == 20, fixture.Codes.Contains(number));
 
     TEST_ASSERT_TRUE(fixture.Codes.Set(1, Code("F8111")));
-    TEST_ASSERT_EQUAL_STRING("[IrCode]\nNumber=1\nCode=F8111\n\n[IrCode]\nNumber=40\nCode=F8333\n", ReadFile(fixture.Storage).c_str());
+    TEST_ASSERT_EQUAL_STRING("[IrCode]\nNumber=1\nCode=F8111\n\n[IrCode]\nNumber=20\nCode=F8333\n", ReadFile(fixture.Storage).c_str());
 }
 
 void IrCodeCollection_Set_AddsAndReplaces()

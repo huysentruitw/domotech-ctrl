@@ -39,7 +39,7 @@ namespace
     constexpr uint8_t VolumeUpNumber = 1;
     constexpr uint8_t VolumeDownNumber = IIrCodeMatcher::MaxCodes;
     constexpr uint8_t VolumeUpOutput = 6;
-    constexpr uint8_t VolumeDownOutput = 45;
+    constexpr uint8_t VolumeDownOutput = 25;
     constexpr std::string_view VolumeUp = "F811131311131113131113";
     constexpr std::string_view VolumeDown = "F811131311131113131131";
     constexpr std::string_view OtherRemote = "F833111113131113131113";

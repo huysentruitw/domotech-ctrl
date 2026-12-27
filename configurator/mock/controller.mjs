@@ -50,7 +50,7 @@ function resolveSettings(definitions = [], text) {
 
 const range = (n, valueType) => Array.from({ length: n }, () => valueType);
 
-const MAX_IR_CODES = 40;
+const MAX_IR_CODES = 20;
 
 const MODULE_TYPES = {
   PushButton: (data) => ({ inputs: [], outputs: range((data >> 12) & 0xf, 'DigitalValue') }),

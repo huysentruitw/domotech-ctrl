@@ -1,5 +1,4 @@
 #include "ModuleScanner.h"
-#include "ModuleFactory.h"
 
 #include <memory>
 
@@ -7,13 +6,12 @@
     #include "freertos/FreeRTOS.h"
 #endif
 
-ModuleScanner::ModuleScanner(Bus& bus, const IIrCodeMatcher& irCodes) noexcept
+ModuleScanner::ModuleScanner(Bus& bus) noexcept
     : m_bus(bus)
-    , m_irCodes(irCodes)
 {
 }
 
-std::vector<std::unique_ptr<Module>> ModuleScanner::DetectModules(FunctionRef<bool(uint8_t /*address*/)> skipAddress) const noexcept
+std::vector<std::unique_ptr<Module>> ModuleScanner::DetectModules(ModuleFactoryFn factory, FunctionRef<bool(uint8_t /*address*/)> skipAddress) const noexcept
 {
     std::vector<std::unique_ptr<Module>> foundModules;
     
@@ -27,7 +25,7 @@ std::vector<std::unique_ptr<Module>> ModuleScanner::DetectModules(FunctionRef<bo
         if (!response.Success || !response.RespondedWithTypeAndData)
             continue;
 
-        auto module = ModuleFactory::CreateModule(m_bus, m_irCodes, static_cast<ModuleType>(response.ModuleType), address, response.Data);
+        auto module = factory(static_cast<ModuleType>(response.ModuleType), address, response.Data);
 
         if (module == nullptr)
             continue; // Module type not recognized, skip this address

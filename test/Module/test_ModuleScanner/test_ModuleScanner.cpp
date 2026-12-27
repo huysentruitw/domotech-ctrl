@@ -2,12 +2,25 @@
 #include <memory>
 #include <vector>
 
+#include <ModuleFactory.h>
 #include <ModuleScanner.h>
 #include <ModuleType.h>
 #include <Modules/PushButtonModule.h>
 #include <Modules/TeleruptorModule.h>
 #include "../../Mocks/MockBus.h"
 #include "../../Mocks/MockIrCodeMatcher.h"
+
+namespace
+{
+    auto CreateModulesOn(MockBus& bus)
+    {
+        return [&](ModuleType type, uint8_t address, uint16_t initialData)
+        {
+            static const MockIrCodeMatcher irCodes;
+            return ModuleFactory::CreateModule(bus, irCodes, type, address, initialData);
+        };
+    }
+}
 
 void setUp(void)
 {
@@ -23,11 +36,10 @@ void ModuleScanner_DetectModules_NoModulesFound()
 {
     // Arrange
     MockBus bus;
-    const MockIrCodeMatcher irCodes;
-    ModuleScanner scanner(bus, irCodes);
+    ModuleScanner scanner(bus);
     
     // Act
-    auto modules = scanner.DetectModules();
+    auto modules = scanner.DetectModules(CreateModulesOn(bus));
     
     // Assert
     TEST_ASSERT_EQUAL(0, modules.size());
@@ -42,8 +54,7 @@ void ModuleScanner_DetectModules_OneModuleFound()
 {
     // Arrange
     MockBus bus;
-    const MockIrCodeMatcher irCodes;
-    ModuleScanner scanner(bus, irCodes);
+    ModuleScanner scanner(bus);
     
     // Setup mock response for one module at address 42
     ScanResponse response =
@@ -66,7 +77,7 @@ void ModuleScanner_DetectModules_OneModuleFound()
         bus.QueueResponse({.Success = false});
     
     // Act
-    auto modules = scanner.DetectModules();
+    auto modules = scanner.DetectModules(CreateModulesOn(bus));
     
     // Assert
     TEST_ASSERT_EQUAL(1, modules.size());
@@ -85,8 +96,7 @@ void ModuleScanner_DetectModules_MultipleModulesFound()
 {
     // Arrange
     MockBus bus;
-    const MockIrCodeMatcher irCodes;
-    ModuleScanner scanner(bus, irCodes);
+    ModuleScanner scanner(bus);
     
     // Setup mock responses for modules
     ScanResponse pushButtonResponse =
@@ -124,7 +134,7 @@ void ModuleScanner_DetectModules_MultipleModulesFound()
         bus.QueueResponse({.Success = false});
     
     // Act
-    auto modules = scanner.DetectModules();
+    auto modules = scanner.DetectModules(CreateModulesOn(bus));
     
     // Assert
     TEST_ASSERT_EQUAL(2, modules.size());
@@ -146,8 +156,7 @@ void ModuleScanner_DetectModules_UnknownModuleTypeSkipped()
 {
     // Arrange
     MockBus bus;
-    const MockIrCodeMatcher irCodes;
-    ModuleScanner scanner(bus, irCodes);
+    ModuleScanner scanner(bus);
     
     // Setup mock response for an unknown module type
     ScanResponse unknownResponse =
@@ -176,7 +185,7 @@ void ModuleScanner_DetectModules_UnknownModuleTypeSkipped()
         bus.QueueResponse({.Success = false});
     
     // Act
-    auto modules = scanner.DetectModules();
+    auto modules = scanner.DetectModules(CreateModulesOn(bus));
     
     // Assert
     TEST_ASSERT_EQUAL(1, modules.size());  // Only one valid module should be found
@@ -190,8 +199,7 @@ void ModuleScanner_DetectModules_SkipsKnownAddresses()
 {
     // Arrange
     MockBus bus;
-    const MockIrCodeMatcher irCodes;
-    ModuleScanner scanner(bus, irCodes);
+    ModuleScanner scanner(bus);
     bus.QueueResponse(
     {
         .Success = true,
@@ -201,7 +209,7 @@ void ModuleScanner_DetectModules_SkipsKnownAddresses()
     });
 
     // Act
-    auto modules = scanner.DetectModules([](uint8_t address) { return address != 42; });
+    auto modules = scanner.DetectModules(CreateModulesOn(bus), [](uint8_t address) { return address != 42; });
 
     // Assert
     TEST_ASSERT_EQUAL(1, modules.size());

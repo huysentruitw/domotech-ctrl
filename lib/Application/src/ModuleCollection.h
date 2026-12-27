@@ -4,8 +4,7 @@
 #include <IStorage.h>
 #include <Lock.h>
 #include <Module.h>
-
-#include <FunctionRef.h>
+#include <ModuleFactoryFn.h>
 
 #include "PinNames.h"
 #include "UpdateModuleStatus.h"
@@ -15,8 +14,6 @@
 #include <optional>
 #include <string_view>
 #include <vector>
-
-using ModuleFactoryFn = FunctionRef<std::unique_ptr<Module>(ModuleType /*type*/, uint8_t /*address*/, uint16_t /*initialData*/)>;
 
 class ModuleCollection final
 {

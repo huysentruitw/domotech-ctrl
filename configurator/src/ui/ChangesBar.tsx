@@ -55,17 +55,18 @@ export function ChangesBar() {
             const problem = change.kind === 'create' || change.kind === 'update' ? problems.get(change.filter.key)?.[0] : undefined;
             return (
               <li key={key} className={`change ${change.kind}`}>
-                {change.kind === 'module' && (change.settings ? <PenLine size={15} /> : <Tag size={15} />)}
+                {change.kind === 'module' && (change.settings || change.irCodes ? <PenLine size={15} /> : <Tag size={15} />)}
                 {change.kind === 'create' && <CirclePlus size={15} />}
                 {change.kind === 'update' && <PenLine size={15} />}
                 {change.kind === 'remove' && <CircleMinus size={15} />}
                 <span className="change-text">
                   {change.kind === 'module' && (
                     <>
-                      {change.settings ? 'Update ' : change.rename ? 'Name ' : 'Name pins of '}<b>{moduleTypeLabel(change.moduleType)} A{change.address}</b>:{' '}
+                      {change.settings || change.irCodes ? 'Update ' : change.rename ? 'Name ' : 'Name pins of '}<b>{moduleTypeLabel(change.moduleType)} A{change.address}</b>:{' '}
                       {[
                         ...(change.rename ? [describeName('module', change.rename.to)] : []),
                         ...(change.settings ?? []).map((s) => `${settingLabel(s.name).toLowerCase()} ${s.to} ${unitLabel(s.unit)}`),
+                        ...(change.irCodes ? [`${change.irCodes.length} IR code${change.irCodes.length === 1 ? '' : 's'}`] : []),
                         ...change.renames.map((r) => describeName(pinKey(r.pin), r.to)),
                       ].join(', ')}
                     </>

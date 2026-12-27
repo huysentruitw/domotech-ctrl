@@ -15,11 +15,11 @@ import { LayoutGrid, Maximize } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, type DragEvent } from 'react';
 
 import { pinKey } from '../api/model';
-import { edgeId, filterNodeId, findPin, isMappingApplied, moduleNodeId, resolveConnection, type ConnectionRequest } from '../domain/draft';
+import { applyIrCodes, edgeId, filterNodeId, findPin, isMappingApplied, moduleNodeId, resolveConnection, type ConnectionRequest } from '../domain/draft';
 import { NODE_WIDTH } from '../domain/layout';
 import { highlightConnected, type Highlight } from '../domain/overview';
 import { useStore, type AppNode } from '../state/store';
-import { HighlightContext, useSelectedNodeIds } from './hooks';
+import { HighlightContext, useModulesWithIrCodes, useSelectedNodeIds } from './hooks';
 import { valueTypeClass } from './labels';
 import { nodeTypes } from './nodes';
 
@@ -41,7 +41,7 @@ function useHighlight(): Highlight | null {
 function useEdges(highlight: Highlight | null): Edge[] {
   const draft = useStore((s) => s.draft);
   const deviceFilters = useStore((s) => s.deviceFilters);
-  const modules = useStore((s) => s.modules);
+  const modules = useModulesWithIrCodes();
   const filterTypes = useStore((s) => s.filterTypes);
   const selectedEdgeIds = useStore((s) => s.selectedEdgeIds);
 
@@ -100,8 +100,8 @@ export function Canvas() {
   }, [nodesInitialized, nodes.length, host, fitView]);
 
   const isValidConnection = useCallback((connection: Edge | ConnectionRequest) => {
-    const { draft, modules, filterTypes } = useStore.getState();
-    return resolveConnection(connection as ConnectionRequest, { draft, modules, filterTypes }).ok;
+    const { draft, modules, irCodes, filterTypes } = useStore.getState();
+    return resolveConnection(connection as ConnectionRequest, { draft, modules: applyIrCodes(modules, irCodes), filterTypes }).ok;
   }, []);
 
   const onConnectEnd: OnConnectEnd = useCallback(

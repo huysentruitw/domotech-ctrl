@@ -590,6 +590,7 @@ esp_err_t configuration_update_module_handler(httpd_req_t *req)
     std::optional<std::string> name;
     std::vector<PinNameUpdate> pinNames;
     std::string settings;
+    std::vector<IrCodeUpdate> irCodes;
     std::string unknownKey;
 
     IniReader reader;
@@ -607,6 +608,8 @@ esp_err_t configuration_update_module_handler(httpd_req_t *req)
 
         if (const auto pinNameKey = TryParsePinNameKey(key))
             pinNames.push_back({ .Direction = pinNameKey->Direction, .Index = pinNameKey->Index, .Name = std::string(value) });
+        else if (const auto irCodeOutput = TryParseIrCodeKey(key))
+            irCodes.push_back({ .Output = *irCodeOutput, .Code = std::string(value) });
         else if (key == "Name")
             name = value;
         else if (key == "Settings")
@@ -632,7 +635,7 @@ esp_err_t configuration_update_module_handler(httpd_req_t *req)
         return ESP_FAIL;
     }
 
-    switch (context->manager->UpdateModule(*address, name, pinNames, settings))
+    switch (context->manager->UpdateModule(*address, name, pinNames, settings, irCodes))
     {
         case UpdateModuleStatus::NoError:
             break;
@@ -655,6 +658,18 @@ esp_err_t configuration_update_module_handler(httpd_req_t *req)
 
         case UpdateModuleStatus::InvalidSettings:
             httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid settings");
+            return ESP_FAIL;
+
+        case UpdateModuleStatus::NoIrReceiver:
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "This module has no IR receiver");
+            return ESP_FAIL;
+
+        case UpdateModuleStatus::InvalidIrCode:
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid IR code");
+            return ESP_FAIL;
+
+        case UpdateModuleStatus::DuplicateIrCode:
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "An IR code is already learned as another output, forget that one first");
             return ESP_FAIL;
 
         case UpdateModuleStatus::FailedToStoreModules:

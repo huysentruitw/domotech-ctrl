@@ -2,7 +2,7 @@ import { Radio, RotateCw, Trash2, Unplug, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { MAX_MAPPINGS_PER_FILTER, formatMapping, isValidSetting, pinKey, type FilterTypeDef, type Mapping, type SettingDef, type Settings } from '../api/model';
-import { findPin, parseNodeId, possibleMembers, validateName, type DraftFilter } from '../domain/draft';
+import { draftedIrCodes, findPin, parseNodeId, possibleMembers, validateName, type DraftFilter } from '../domain/draft';
 import { parseIrSignal } from '../domain/irSignal';
 import { orderModulePins } from '../domain/layout';
 import { useStore } from '../state/store';
@@ -226,6 +226,8 @@ function IrCodesField({ address }: { address: number }) {
   const cancelLearning = useStore((s) => s.cancelLearning);
   const busy = useStore((s) => s.busy);
   const isLearning = learning?.address === address;
+  // The controller would put a new code on an output that a restored one is meant for
+  const hasUnapplied = useStore((s) => draftedIrCodes(s.irCodes, address).length > 0);
 
   return (
     <div className="field">
@@ -238,7 +240,7 @@ function IrCodesField({ address }: { address: number }) {
       {isLearning ? (
         <button className="button block" onClick={cancelLearning}><X size={15} /> Cancel</button>
       ) : (
-        <button className="button block" onClick={() => learnIrCode(address)} disabled={!!busy || !!learning}>
+        <button className="button block" onClick={() => learnIrCode(address)} disabled={!!busy || !!learning || hasUnapplied} title={hasUnapplied ? 'Apply or discard the restored IR codes first' : undefined}>
           <Radio size={15} /> Learn an IR code
         </button>
       )}
@@ -249,14 +251,16 @@ function IrCodesField({ address }: { address: number }) {
 function IrCodeButtons({ address, output, isWired }: { address: number; output: number; isWired: boolean }) {
   const learnIrCode = useStore((s) => s.learnIrCode);
   const forgetIrCode = useStore((s) => s.forgetIrCode);
-  const disabled = useStore((s) => !!s.busy || !!s.learning);
+  const isUnapplied = useStore((s) => draftedIrCodes(s.irCodes, address).some((c) => c.output === output));
+  const disabled = useStore((s) => !!s.busy || !!s.learning) || isUnapplied;
+  const unappliedHint = isUnapplied ? 'Apply or discard this restored code first' : undefined;
 
   return (
     <>
-      <button className="icon-button" onClick={() => learnIrCode(address, output)} disabled={disabled} title="Learn this code again, or another key for it">
+      <button className="icon-button" onClick={() => learnIrCode(address, output)} disabled={disabled} title={unappliedHint ?? 'Learn this code again, or another key for it'}>
         <RotateCw size={14} />
       </button>
-      <button className="icon-button" onClick={() => forgetIrCode(address, output)} disabled={disabled || isWired} title={isWired ? 'Unplug its wires first to forget this code' : 'Forget this code'}>
+      <button className="icon-button" onClick={() => forgetIrCode(address, output)} disabled={disabled || isWired} title={unappliedHint ?? (isWired ? 'Unplug its wires first to forget this code' : 'Forget this code')}>
         <Trash2 size={14} />
       </button>
     </>

@@ -154,7 +154,7 @@ function Backup() {
     <section className="panel-section">
       <h2>Backup</h2>
       <p className="hint">
-        Saves the names, module settings and filters the controller has, with their place on the canvas. Restoring a backup turns it into unapplied changes, to review before you Apply.
+        Saves the names, module settings, learned IR codes and filters the controller has, with their place on the canvas. Restoring a backup turns it into unapplied changes, to review before you Apply.
       </p>
       <div className="backup-actions">
         <button className="button" onClick={() => saveFile(backupFileName(host, new Date()), exportBackup())} disabled={!ready || !!busy}>

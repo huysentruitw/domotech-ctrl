@@ -749,6 +749,74 @@ describe('IR codes', () => {
     expect(deviceFilter('Tuin')?.connections).toContain('I0=A22:O6');
   });
 
+  describe('in a backup', () => {
+    const restore = async (text: string) => {
+      const restoring = state().importBackup(text);
+      state().confirmRequest?.resolve(true);
+      await restoring;
+    };
+
+    /** Of a controller with two codes, of which the second is named and wired */
+    const backupWithCodes = async () => {
+      await learn();
+      await learn();
+      state().renameModulePin(22, { direction: 'O', index: 7 }, 'Mute');
+      wire([moduleNodeId(22), 'O7'], [filterNodeId(filterKey('Garden')), 'I0']);
+      await state().applyChanges();
+      return { text: state().exportBackup(), saved: { ...codes() } };
+    };
+
+    const replaceController = async () => {
+      device.controller = createMockController();
+      await state().load();
+      await state().detectModules();
+    };
+
+    it('go to a new controller, with their names and wires', async () => {
+      const { text, saved } = await backupWithCodes();
+      await replaceController();
+      expect(codes()).toEqual({});
+
+      await restore(text);
+      expect(codes()).toEqual({}); // Nothing reaches the controller until Apply
+      state().renameModulePin(22, { direction: 'O', index: 6 }, 'Power'); // The pins can be used already
+
+      await state().applyChanges();
+      expect(state().applyErrors).toEqual({});
+      expect(codes()).toEqual(saved);
+      expect(codePins()).toEqual([[6, 'Power'], [7, 'Mute']]);
+      expect(deviceFilter('Garden')?.connections).toContain('I0=A22:O7');
+      expect(state().irCodes).toEqual({});
+      expect(pendingChanges()).toEqual([]);
+    });
+
+    it('stay unapplied, with the reason, while another output has the same code', async () => {
+      const { text, saved } = await backupWithCodes();
+      await replaceController();
+      device.controller!.handle('POST', '/configuration/update-module?address=22', `[Module]\nIrCode.9=${saved[6]}\n`);
+      await state().load();
+
+      await restore(text);
+      await state().applyChanges();
+      expect(state().applyErrors).toEqual({ 'module:22': 'An IR code is already learned as another output, forget that one first' });
+      expect(codes()).toEqual({ 9: saved[6] });
+
+      await state().forgetIrCode(22, 9);
+      await state().applyChanges();
+      expect(state().applyErrors).toEqual({});
+      expect(codes()).toEqual(saved);
+      expect(codePins()).toEqual([[6, ''], [7, 'Mute']]);
+    });
+
+    it('are dropped with the other changes', async () => {
+      const { text } = await backupWithCodes();
+      await replaceController();
+      await restore(text);
+      await state().discardChanges();
+      expect(state().irCodes).toEqual({});
+    });
+  });
+
   it('replaces and forgets a code without moving the others', async () => {
     await learn();
     await learn();

@@ -6,6 +6,7 @@ import type { DeviceInfo, FilterConfig, FilterTypeDef, Mapping, ModuleInfo, PinR
 import { createBackup, parseBackup, restoreBackup, serializeBackup } from '../domain/backup';
 import { DeviceError } from '../api/transport';
 import {
+  applyIrCodes,
   computeChanges,
   computeModuleChanges,
   connect,
@@ -17,6 +18,7 @@ import {
   newKey,
   parseEdgeId,
   parseNodeId,
+  pruneIrCodes,
   pruneMembers,
   pruneModuleSettings,
   pruneNames,
@@ -34,6 +36,7 @@ import {
   type Change,
   type ConnectionRequest,
   type DraftFilter,
+  type IrCodesDraft,
   type ModuleSettingsDraft,
   type NameDraft,
 } from '../domain/draft';
@@ -99,6 +102,7 @@ interface State {
   draft: DraftFilter[];
   names: NameDraft;
   moduleSettings: ModuleSettingsDraft;
+  irCodes: IrCodesDraft;
   nodes: AppNode[];
   selectedEdgeIds: string[];
 
@@ -273,12 +277,15 @@ export const useStore = create<Store>()((set, get) => {
     return layout;
   };
 
+  /** With the pins of the IR codes that are not on the controller yet */
+  const modulesWithIrCodes = () => applyIrCodes(get().modules, get().irCodes);
+
   const persistLayout = () => saveLayout(get().host, currentLayout());
 
   const setDraft = (changed: DraftFilter[]) => {
-    const { nodes, modules, filterTypes, host } = get();
+    const { nodes, filterTypes, host } = get();
     const draft = pruneSchedules(pruneMembers(changed, filterTypes), filterTypes);
-    set({ draft, nodes: buildNodes(nodes, modules, draft, filterTypes, loadLayout(host)) });
+    set({ draft, nodes: buildNodes(nodes, modulesWithIrCodes(), draft, filterTypes, loadLayout(host)) });
   };
 
   const operate = async (label: string, operation: () => Promise<string | void>, options: { keepDraft?: boolean } = {}) => {
@@ -296,8 +303,8 @@ export const useStore = create<Store>()((set, get) => {
   };
 
   const countChanges = (): number => {
-    const { deviceFilters, draft, modules, names, moduleSettings } = get();
-    return computeChanges(deviceFilters, draft).length + computeModuleChanges(modules, names, moduleSettings).length;
+    const { deviceFilters, draft, modules, names, moduleSettings, irCodes } = get();
+    return computeChanges(deviceFilters, draft).length + computeModuleChanges(modules, names, moduleSettings, irCodes).length;
   };
 
   const confirmDiscard = async (): Promise<boolean> => {
@@ -321,6 +328,7 @@ export const useStore = create<Store>()((set, get) => {
     draft: [],
     names: {},
     moduleSettings: {},
+    irCodes: {},
     nodes: [],
     selectedEdgeIds: [],
     busy: null,
@@ -338,7 +346,7 @@ export const useStore = create<Store>()((set, get) => {
       const trimmed = host.trim();
       if (!trimmed || trimmed === get().host) return;
       saveSetting('host', trimmed);
-      set({ host: trimmed, password: loadPassword(trimmed), nodes: [], draft: [], names: {}, moduleSettings: {}, modules: [], deviceFilters: [], info: undefined, online: null, applyErrors: {}, learning: null });
+      set({ host: trimmed, password: loadPassword(trimmed), nodes: [], draft: [], names: {}, moduleSettings: {}, irCodes: {}, modules: [], deviceFilters: [], info: undefined, online: null, applyErrors: {}, learning: null });
       void get().load();
     },
 
@@ -353,6 +361,8 @@ export const useStore = create<Store>()((set, get) => {
         if (device.host !== get().host) return; // Switched devices meanwhile
 
         const draft = keepDraft ? withCurrentSettings(reconcile(get().draft, deviceFilters), filterTypes) : draftFromDevice(deviceFilters);
+        const irCodes = keepDraft ? pruneIrCodes(get().irCodes, modules) : {};
+        const drafted = applyIrCodes(modules, irCodes);
         set({
           connection: 'ready',
           online: true,
@@ -360,9 +370,10 @@ export const useStore = create<Store>()((set, get) => {
           modules,
           deviceFilters,
           draft,
-          names: keepDraft ? pruneNames(get().names, modules) : {},
+          names: keepDraft ? pruneNames(get().names, drafted) : {},
           moduleSettings: keepDraft ? pruneModuleSettings(get().moduleSettings, modules) : {},
-          nodes: buildNodes(keepDraft ? get().nodes : [], modules, draft, filterTypes, loadLayout(device.host)),
+          irCodes,
+          nodes: buildNodes(keepDraft ? get().nodes : [], drafted, draft, filterTypes, loadLayout(device.host)),
           applyErrors: keepDraft ? get().applyErrors : {},
         });
       } catch (error) {
@@ -424,8 +435,8 @@ export const useStore = create<Store>()((set, get) => {
     },
 
     connect(connection) {
-      const { draft, modules, filterTypes } = get();
-      const resolved = resolveConnection(connection, { draft, modules, filterTypes });
+      const { draft, filterTypes } = get();
+      const resolved = resolveConnection(connection, { draft, modules: modulesWithIrCodes(), filterTypes });
       if (!resolved.ok) {
         get().toast('error', resolved.reason);
         return;
@@ -441,8 +452,8 @@ export const useStore = create<Store>()((set, get) => {
     },
 
     explainRejectedConnection(connection) {
-      const { draft, modules, filterTypes } = get();
-      const resolved = resolveConnection(connection, { draft, modules, filterTypes });
+      const { draft, filterTypes } = get();
+      const resolved = resolveConnection(connection, { draft, modules: modulesWithIrCodes(), filterTypes });
       if (!resolved.ok) get().toast('error', resolved.reason);
     },
 
@@ -497,7 +508,7 @@ export const useStore = create<Store>()((set, get) => {
         get().toast('error', `Pin name: ${problem}`);
         return false;
       }
-      set({ names: setPinName(get().names, get().modules, address, pin, name) });
+      set({ names: setPinName(get().names, modulesWithIrCodes(), address, pin, name) });
       return true;
     },
 
@@ -515,11 +526,11 @@ export const useStore = create<Store>()((set, get) => {
     async discardChanges() {
       const { deviceFilters, nodes, modules, filterTypes, host } = get();
       const draft = draftFromDevice(deviceFilters);
-      set({ draft, names: {}, moduleSettings: {}, applyErrors: {}, nodes: buildNodes(nodes.filter((n) => n.type === 'module'), modules, draft, filterTypes, loadLayout(host)) });
+      set({ draft, names: {}, moduleSettings: {}, irCodes: {}, applyErrors: {}, nodes: buildNodes(nodes.filter((n) => n.type === 'module'), modules, draft, filterTypes, loadLayout(host)) });
     },
 
     async applyChanges() {
-      const { deviceFilters, draft, modules, filterTypes, names, moduleSettings } = get();
+      const { deviceFilters, draft, modules, filterTypes, names, moduleSettings, irCodes } = get();
       if (get().busy) return;
 
       const problems = validateDraft({ draft, modules, filterTypes });
@@ -531,7 +542,7 @@ export const useStore = create<Store>()((set, get) => {
       // Removals go first, so a filter never runs next to the one that replaces it. Groups go last, as they need the ids of the filters in them
       const order: Record<Change['kind'], number> = { module: 0, remove: 1, update: 2, create: 3 };
       const rank = (change: Change) => ((change.kind === 'update' || change.kind === 'create') && change.filter.members?.length ? 4 : order[change.kind]);
-      const pending: Change[] = [...computeModuleChanges(modules, names, moduleSettings), ...computeChanges(deviceFilters, draft)].sort((a, b) => rank(a) - rank(b));
+      const pending: Change[] = [...computeModuleChanges(modules, names, moduleSettings, irCodes), ...computeChanges(deviceFilters, draft)].sort((a, b) => rank(a) - rank(b));
       if (pending.length === 0) return;
 
       const device = client();
@@ -549,7 +560,7 @@ export const useStore = create<Store>()((set, get) => {
 
       const describe = (change: Change): string => {
         switch (change.kind) {
-          case 'module': return change.settings ? `Updating A${change.address}` : `Naming ${change.rename ? '' : 'pins of '}A${change.address}`;
+          case 'module': return change.settings || change.irCodes ? `Updating A${change.address}` : `Naming ${change.rename ? '' : 'pins of '}A${change.address}`;
           case 'remove': return `Removing ${change.original.name}`;
           case 'create': return `Creating ${change.filter.name}`;
           case 'update': return `Updating ${change.filter.name}`;
@@ -563,6 +574,7 @@ export const useStore = create<Store>()((set, get) => {
               name: change.rename?.to,
               pins: change.renames.map((r) => ({ pin: r.pin, name: r.to })),
               settings: change.settings && Object.fromEntries(change.settings.map((s) => [s.name, s.to])),
+              irCodes: change.irCodes && Object.fromEntries(change.irCodes.map((c) => [c.output, c.code])),
             });
             break;
           case 'remove':
@@ -622,16 +634,16 @@ export const useStore = create<Store>()((set, get) => {
       const confirmed = await get().ask({
         title: 'Restore this backup?',
         body:
-          `Its ${filterCount} filter${filterCount === 1 ? '' : 's'}, module names, pin names and module settings replace what is on the canvas, as unapplied changes: nothing reaches the controller until you Apply.` +
+          `Its ${filterCount} filter${filterCount === 1 ? '' : 's'}, module names, pin names, module settings and IR codes replace what is on the canvas, as unapplied changes: nothing reaches the controller until you Apply.` +
           (unapplied > 0 ? ` Your ${unapplied} unapplied change${unapplied === 1 ? ' is' : 's are'} dropped.` : ''),
         details: restored.warnings,
         confirmLabel: 'Restore',
       });
       if (!confirmed) return;
 
-      const placed = buildNodes(nodes.filter((n) => n.type === 'module'), modules, draft, filterTypes, loadLayout(host))
+      const placed = buildNodes(nodes.filter((n) => n.type === 'module'), applyIrCodes(modules, restored.irCodes), draft, filterTypes, loadLayout(host))
         .map((node) => ({ ...node, position: restored.positions[node.id] ?? node.position }));
-      set({ draft, names: restored.names, moduleSettings: restored.moduleSettings, nodes: placed, selectedEdgeIds: [], applyErrors: {} });
+      set({ draft, names: restored.names, moduleSettings: restored.moduleSettings, irCodes: restored.irCodes, nodes: placed, selectedEdgeIds: [], applyErrors: {} });
 
       const changes = countChanges();
       if (changes === 0) get().toast('success', 'The controller already matches the backup');
@@ -830,8 +842,8 @@ export const useStore = create<Store>()((set, get) => {
     },
 
     tidyUp(aspect) {
-      const { modules, draft, filterTypes, nodes } = get();
-      const layout = autoLayout(modules, draft, filterTypes, aspect);
+      const { draft, filterTypes, nodes } = get();
+      const layout = autoLayout(modulesWithIrCodes(), draft, filterTypes, aspect);
       set({ nodes: nodes.map((n) => ({ ...n, position: layout[n.id] ?? n.position })) });
       persistLayout();
     },

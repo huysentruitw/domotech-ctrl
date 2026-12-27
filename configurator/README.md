@@ -52,7 +52,7 @@ and in the configurator.
 | `GET /` | Status in the top bar, refreshed every 30 seconds, including whether a password is set and the firmware version and partition; never needs the password |
 | `GET /known-filters` | The filter palette and filter pins |
 | `GET /configuration/modules` | Modules, their pins, the names of both, the settings of modules that have them, and the learned IR codes |
-| `POST /configuration/update-module?address=` | Naming a module and its pins and changing its settings, all or nothing; what is left out stays as it is |
+| `POST /configuration/update-module?address=` | Naming a module and its pins, changing its settings and restoring its IR codes, all or nothing; what is left out stays as it is |
 | `GET /files/Filter.ini` | The filters on the controller |
 | `POST /configuration/filter` | Creating a filter; answers with the id it got |
 | `POST /configuration/update-filter?id=` | Changing a filter's wires, settings, members, schedule or name, all or nothing; not its type |
@@ -127,16 +127,20 @@ them.
 
 ## Backups
 
-The device panel saves a backup: one JSON file with the names of the modules and their pins and the settings of the modules (per
-address, with the module type), the filters (name, type, connections, settings, members of a group, schedule; not their ids) and the node positions. It holds what the controller
+The device panel saves a backup: one JSON file with the names of the modules and their pins, the settings of the modules and
+their learned IR codes (per address, with the module type), the filters (name, type, connections, settings, members of a group, schedule; not their ids) and the node positions. It holds what the controller
 has, not the unapplied changes.
 
-Restoring a backup does not touch the controller: it replaces the draft, the names and the module settings with the backup's, as unapplied
+Restoring a backup does not touch the controller: it replaces the draft, the names, the module settings and the IR codes with the backup's, as unapplied
 changes to review and Apply. A filter with the same name and type as one on the controller becomes an update of that
 filter; the other filters on the controller are removed. Modules cannot be created, so detect them first: the restore
 lists modules that are missing or of another type, and wires to a missing module block Apply until they are removed.
 
-Learned IR codes are not in the backup. On a new controller, learn them again in the same order before restoring.
+Learned IR codes come back on the same pins, so the wires to them still fit. Codes that the backup does not have stay on
+the controller. When one of those is the same key as a code in the backup, the controller refuses the codes of that module:
+forget it first, then Apply again. Restoring IR codes needs firmware that supports it; older firmware refuses the changes to
+that module with `Unknown key`. A backup without IR codes, made by an older configurator, leaves the codes on the controller
+as they are.
 
 The backup is saved like a browser download, so where it lands depends on the webview (normally the downloads folder).
 

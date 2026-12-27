@@ -1164,6 +1164,61 @@ void DescribeModules_ContainsTheIrCodes()
     TEST_ASSERT_TRUE(Contains(descriptors, "Output.25=,DigitalValue\nIrCode.7=F8333\n"));
 }
 
+void UpdateModule_IrCodes_AreStoredWithTheNames()
+{
+    StartWithIrCodes("IrCode.6=F8111\nIrCode.8=F8555\n");
+
+    TEST_ASSERT_TRUE(manager->UpdateModule(9, "Sofa", { { PinDirection::Output, 7, "Mute" } }, {}, { { 6, "F8999" }, { 7, "F8333" } }) == UpdateModuleStatus::NoError);
+
+    const auto modules = ReadFile("Modules.ini");
+    TEST_ASSERT_TRUE(Contains(modules, "Name=Sofa\nIrCode.6=F8999\nIrCode.7=F8333\nIrCode.8=F8555\nOutput.7=Mute\n"));
+}
+
+void UpdateModule_IrCodes_CanTradePlaces()
+{
+    StartWithIrCodes("IrCode.6=F8111\nIrCode.7=F8333\n");
+
+    TEST_ASSERT_TRUE(manager->UpdateModule(9, std::nullopt, {}, {}, { { 6, "F8333" }, { 7, "F8111" } }) == UpdateModuleStatus::NoError);
+
+    TEST_ASSERT_TRUE(Contains(ReadFile("Modules.ini"), "IrCode.6=F8333\nIrCode.7=F8111\n"));
+}
+
+void UpdateModule_InvalidIrCodes_ChangesNothing()
+{
+    StartWithIrCodes("IrCode.6=F8111\nIrCode.8=F8555\n");
+
+    const auto update = [](uint8_t address, const std::vector<IrCodeUpdate>& irCodes, std::string_view name = "Sofa")
+    {
+        return manager->UpdateModule(address, name, {}, {}, irCodes);
+    };
+
+    TEST_ASSERT_TRUE(update(99, { { 6, "F8333" } }) == UpdateModuleStatus::UnknownModule);
+    TEST_ASSERT_TRUE(update(5, { { 6, "F8333" } }) == UpdateModuleStatus::NoIrReceiver);
+    TEST_ASSERT_TRUE(update(9, { { 6, "F8333" }, { 5, "F8999" } }) == UpdateModuleStatus::InvalidIrCode);
+    TEST_ASSERT_TRUE(update(9, { { 6, "F8333" }, { 26, "F8999" } }) == UpdateModuleStatus::InvalidIrCode);
+    TEST_ASSERT_TRUE(update(9, { { 6, "F8333" }, { 7, "" } }) == UpdateModuleStatus::InvalidIrCode);
+    TEST_ASSERT_TRUE(update(9, { { 6, "F8333" }, { 7, "F80" } }) == UpdateModuleStatus::InvalidIrCode);
+    TEST_ASSERT_TRUE(update(9, { { 6, "F8333" }, { 7, "F8333" } }) == UpdateModuleStatus::DuplicateIrCode);
+    TEST_ASSERT_TRUE(update(9, { { 7, "E8555" } }) == UpdateModuleStatus::DuplicateIrCode); // Almost the one of output 8
+    TEST_ASSERT_TRUE(update(9, { { 6, "F8333" } }, "a,b") == UpdateModuleStatus::InvalidModuleName);
+
+    storage->FailWrites = true;
+    TEST_ASSERT_TRUE(update(9, { { 6, "F8333" } }) == UpdateModuleStatus::FailedToStoreModules);
+
+    std::string descriptors;
+    manager->DescribeModules([&](std::string_view chunk) { descriptors.append(chunk); return true; });
+    TEST_ASSERT_TRUE(Contains(descriptors, "Output.25=,DigitalValue\nIrCode.6=F8111\nIrCode.8=F8555\n"));
+    TEST_ASSERT_FALSE(Contains(descriptors, "Sofa"));
+}
+
+void TryParseIrCodeKey_OnlyAcceptsAnOutput()
+{
+    TEST_ASSERT_EQUAL(6, TryParseIrCodeKey("IrCode.6").value());
+    TEST_ASSERT_EQUAL(25, TryParseIrCodeKey("IrCode.25").value());
+    for (const auto key : { "IrCode.", "IrCode.x", "IrCode.-1", "IrCode.256", "Output.6", "IrCode" })
+        TEST_ASSERT_FALSE(TryParseIrCodeKey(key).has_value());
+}
+
 void LearnIrCode_WaitsForACode()
 {
     StartWithIrCodes("");
@@ -1253,6 +1308,10 @@ int main(int argc, char** argv)
     RUN_TEST(Start_IrCodeIsLost_KeepsTheFilter);
     RUN_TEST(DescribeModules_ContainsTheIrCodes);
     RUN_TEST(LearnIrCode_WaitsForACode);
+    RUN_TEST(UpdateModule_IrCodes_AreStoredWithTheNames);
+    RUN_TEST(UpdateModule_IrCodes_CanTradePlaces);
+    RUN_TEST(UpdateModule_InvalidIrCodes_ChangesNothing);
+    RUN_TEST(TryParseIrCodeKey_OnlyAcceptsAnOutput);
 
     return UNITY_END();
 }

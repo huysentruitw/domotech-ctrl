@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useMemo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 
 import type { ModuleInfo } from '../api/model';
-import { applyModuleSettings, applyNames, computeChanges, computeModuleChanges, describeUpdate, validateDraft, type Change } from '../domain/draft';
+import { applyIrCodes, applyModuleSettings, applyNames, computeChanges, computeModuleChanges, describeUpdate, validateDraft, type Change } from '../domain/draft';
 import type { Highlight } from '../domain/overview';
 import { useStore } from '../state/store';
 
@@ -45,14 +45,22 @@ export function useChanges(): Change[] {
   const modules = useStore((s) => s.modules);
   const names = useStore((s) => s.names);
   const moduleSettings = useStore((s) => s.moduleSettings);
+  const irCodes = useStore((s) => s.irCodes);
   return useMemo(
-    () => [...computeModuleChanges(modules, names, moduleSettings), ...computeChanges(deviceFilters, draft)],
-    [draft, deviceFilters, modules, names, moduleSettings],
+    () => [...computeModuleChanges(modules, names, moduleSettings, irCodes), ...computeChanges(deviceFilters, draft)],
+    [draft, deviceFilters, modules, names, moduleSettings, irCodes],
   );
 }
 
-export function useModules(): ModuleInfo[] {
+/** With the pins of the IR codes that are not on the controller yet */
+export function useModulesWithIrCodes(): ModuleInfo[] {
   const modules = useStore((s) => s.modules);
+  const irCodes = useStore((s) => s.irCodes);
+  return useMemo(() => applyIrCodes(modules, irCodes), [modules, irCodes]);
+}
+
+export function useModules(): ModuleInfo[] {
+  const modules = useModulesWithIrCodes();
   const names = useStore((s) => s.names);
   const moduleSettings = useStore((s) => s.moduleSettings);
   return useMemo(() => applyModuleSettings(applyNames(modules, names), moduleSettings), [modules, names, moduleSettings]);

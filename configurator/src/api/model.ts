@@ -111,6 +111,9 @@ export function validatePassword(password: string): string | null {
   return null;
 }
 
+/** One hexadecimal digit per pulse or pause, see IrCode in the firmware */
+export const isValidIrCode = (code: string): boolean => /^[1-9A-F]{1,52}$/.test(code);
+
 /** NumberOfButtons in the firmware: the outputs after them are for IR codes */
 const FIRST_IR_CODE_OUTPUT = 6;
 
@@ -336,12 +339,15 @@ export interface ModuleUpdate {
   name?: string;
   pins: Array<{ pin: PinRef; name: string }>;
   settings?: Settings;
+  /** By output; other codes stay */
+  irCodes?: Record<number, string>;
 }
 
-export function moduleUpdateToIni({ name, pins, settings }: ModuleUpdate): IniSection {
+export function moduleUpdateToIni({ name, pins, settings, irCodes = {} }: ModuleUpdate): IniSection {
   const entries: IniSection['entries'] = [];
   if (name !== undefined) entries.push(['Name', name]);
   if (settings) entries.push(['Settings', formatSettings(settings)]);
+  for (const [output, code] of Object.entries(irCodes)) entries.push([`IrCode.${output}`, code]);
   for (const p of pins) entries.push([`${p.pin.direction === 'I' ? 'Input' : 'Output'}.${p.pin.index}`, p.name]);
   return { name: 'Module', entries };
 }

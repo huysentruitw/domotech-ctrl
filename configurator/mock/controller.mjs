@@ -312,6 +312,8 @@ export function createMockController({ restartMs = 2000 } = {}) {
       let moduleName = module.name;
       let requestedSettings = '';
       const updates = [];
+      const irCodes = { ...module.irCodes };
+      let irCodeError = null;
       for (const [key, name] of Object.entries(sections[0].values)) {
         if (key === 'Name') {
           if (!isValidPinName(name)) return [400, 'Invalid module name: at most 32 characters, no commas, line breaks or surrounding spaces'];
@@ -320,6 +322,14 @@ export function createMockController({ restartMs = 2000 } = {}) {
         }
         if (key === 'Settings') {
           requestedSettings = name;
+          continue;
+        }
+        const irCodeOutput = /^IrCode\.(\d{1,3})$/.exec(key)?.[1];
+        if (irCodeOutput !== undefined) {
+          const isOutput = Number(irCodeOutput) >= 6 && Number(irCodeOutput) < 6 + MAX_IR_CODES;
+          if (!isOutput || !/^[1-9A-F]{1,52}$/.test(name)) irCodeError ??= 'Invalid IR code';
+          if (module.type !== 'PushButtonWithIr') irCodeError = 'This module has no IR receiver';
+          irCodes[Number(irCodeOutput)] = name;
           continue;
         }
         const match = /^(Input|Output)\.(\d{1,3})$/.exec(key);
@@ -337,8 +347,13 @@ export function createMockController({ restartMs = 2000 } = {}) {
 
       const settings = moduleSettings(module, requestedSettings);
       if (settings === null) return [400, 'Invalid settings'];
+      if (irCodeError) return [400, irCodeError];
+      if (new Set(Object.values(irCodes)).size < Object.keys(irCodes).length) {
+        return [400, 'An IR code is already learned as another output, forget that one first'];
+      }
 
       module.name = moduleName;
+      if (Object.keys(irCodes).length > 0) module.irCodes = irCodes;
       module.settings = settings;
       module.names ??= {};
       for (const [pin, name] of updates) {

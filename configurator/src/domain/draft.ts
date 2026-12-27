@@ -412,6 +412,56 @@ export function pruneModuleSettings(draft: ModuleSettingsDraft, modules: ModuleI
   return next;
 }
 
+// Only IR codes that differ from the controller, which come from a backup: "22:6" → "F811…"
+export type IrCodesDraft = Record<string, string>;
+
+const irCodeKey = (address: number, output: number): string => `${address}:${output}`;
+
+export interface IrCodeChange {
+  output: number;
+  code: string;
+}
+
+export const draftedIrCodes = (draft: IrCodesDraft, address: number): IrCodeChange[] =>
+  Object.entries(draft).flatMap(([key, code]) => {
+    const [module, output] = key.split(':').map(Number);
+    return module === address ? [{ output, code }] : [];
+  });
+
+/** Also adds the pins of codes that the controller does not have yet, so they can be named and wired */
+export function applyIrCodes(modules: ModuleInfo[], draft: IrCodesDraft): ModuleInfo[] {
+  if (Object.keys(draft).length === 0) return modules;
+  return modules.map((module) => {
+    const drafted = draftedIrCodes(draft, module.address);
+    if (!module.irCodes || drafted.length === 0) return module;
+
+    const added = drafted
+      .filter(({ output }) => !module.outputs.some((pin) => pin.index === output))
+      .map(({ output }): PinDef => ({ direction: 'O', index: output, name: '', valueType: 'DigitalValue' }));
+    return {
+      ...module,
+      outputs: [...module.outputs, ...added].sort((a, b) => a.index - b.index),
+      irCodes: { ...module.irCodes, ...Object.fromEntries(drafted.map(({ output, code }) => [output, code])) },
+    };
+  });
+}
+
+export function setIrCode(draft: IrCodesDraft, modules: ModuleInfo[], address: number, output: number, code: string): IrCodesDraft {
+  return pruneIrCodes({ ...draft, [irCodeKey(address, output)]: code }, modules);
+}
+
+/** Leaves out what the controller already has or cannot store */
+export function pruneIrCodes(draft: IrCodesDraft, modules: ModuleInfo[]): IrCodesDraft {
+  const next: IrCodesDraft = {};
+  for (const { address, irCodes } of modules) {
+    if (!irCodes) continue;
+    for (const { output, code } of draftedIrCodes(draft, address)) {
+      if (irCodes[output] !== code) next[irCodeKey(address, output)] = code;
+    }
+  }
+  return next;
+}
+
 export interface PinRename {
   pin: PinRef;
   from: string;
@@ -425,12 +475,14 @@ export interface ModuleChange {
   rename?: { from: string; to: string };
   renames: PinRename[];
   settings?: Array<{ name: string; unit: SettingUnit; to: number }>;
+  irCodes?: IrCodeChange[];
 }
 
-export function computeModuleChanges(modules: ModuleInfo[], names: NameDraft, settingsDraft: ModuleSettingsDraft): ModuleChange[] {
+export function computeModuleChanges(modules: ModuleInfo[], names: NameDraft, settingsDraft: ModuleSettingsDraft, irCodesDraft: IrCodesDraft = {}): ModuleChange[] {
   const changedSettings = pruneModuleSettings(settingsDraft, modules);
+  const changedIrCodes = pruneIrCodes(irCodesDraft, modules);
   const changes: ModuleChange[] = [];
-  for (const module of modules) {
+  for (const module of applyIrCodes(modules, changedIrCodes)) {
     const renames: PinRename[] = [];
     for (const pin of [...module.inputs, ...module.outputs]) {
       const name = names[pinNameKey(module.address, pin)];
@@ -445,8 +497,10 @@ export function computeModuleChanges(modules: ModuleInfo[], names: NameDraft, se
       return to === undefined ? [] : [{ name, unit, to }];
     });
 
-    if (rename || renames.length > 0 || settings.length > 0) {
-      changes.push({ kind: 'module', address: module.address, moduleType: module.type, ...(rename && { rename }), renames, ...(settings.length > 0 && { settings }) });
+    const irCodes = draftedIrCodes(changedIrCodes, module.address);
+
+    if (rename || renames.length > 0 || settings.length > 0 || irCodes.length > 0) {
+      changes.push({ kind: 'module', address: module.address, moduleType: module.type, ...(rename && { rename }), renames, ...(settings.length > 0 && { settings }), ...(irCodes.length > 0 && { irCodes }) });
     }
   }
   return changes;

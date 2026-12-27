@@ -161,7 +161,7 @@ void PushButtonIrModule::StopLearning() noexcept
 
 bool PushButtonIrModule::HasIrCode(uint8_t output) const noexcept
 {
-    return output >= NumberOfButtons && output < m_outputPins.size() && m_irCodes[output - NumberOfButtons];
+    return IsIrCodeOutput(output) && m_irCodes[output - NumberOfButtons];
 }
 
 std::optional<uint8_t> PushButtonIrModule::FindIrCode(const IrCode& received) const noexcept
@@ -178,6 +178,17 @@ std::optional<uint8_t> PushButtonIrModule::FindIrCode(const IrCode& received) co
 void PushButtonIrModule::SetIrCode(uint8_t output, const std::optional<IrCode>& code) noexcept
 {
     m_irCodes[output - NumberOfButtons] = code;
+}
+
+bool PushButtonIrModule::HasDuplicateIrCodes() const noexcept
+{
+    for (uint8_t i = 0; i < MaxIrCodes; i++)
+    {
+        if (m_irCodes[i] && FindIrCode(*m_irCodes[i]) != NumberOfButtons + i)
+            return true;
+    }
+
+    return false;
 }
 
 void PushButtonIrModule::WriteStoredData(IniWriter& iniWriter) const noexcept

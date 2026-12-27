@@ -131,10 +131,51 @@ std::string Manager::DescribeModulesNotAnswering() noexcept
     return m_modules.DescribeNotAnswering();
 }
 
-UpdateModuleStatus Manager::UpdateModule(uint8_t address, std::optional<std::string_view> name, const std::vector<PinNameUpdate>& pinNames, std::string_view settings) noexcept
+namespace
+{
+    // On a problem, some of the codes can be set already
+    UpdateModuleStatus TrySetIrCodes(PushButtonIrModule& module, const std::vector<IrCodeUpdate>& updates) noexcept
+    {
+        for (const auto& update : updates)
+        {
+            const auto code = IrCode::TryParse(update.Code);
+            if (!code || !PushButtonIrModule::IsIrCodeOutput(update.Output))
+                return UpdateModuleStatus::InvalidIrCode;
+
+            module.SetIrCode(update.Output, code);
+        }
+
+        // Only now, as codes can trade places
+        return module.HasDuplicateIrCodes() ? UpdateModuleStatus::DuplicateIrCode : UpdateModuleStatus::NoError;
+    }
+}
+
+UpdateModuleStatus Manager::UpdateModule(uint8_t address, std::optional<std::string_view> name, const std::vector<PinNameUpdate>& pinNames, std::string_view settings, const std::vector<IrCodeUpdate>& irCodes) noexcept
 {
     LockGuard guard(m_syncRoot);
-    return m_modules.Update(address, name, pinNames, settings);
+
+    if (irCodes.empty())
+        return m_modules.Update(address, name, pinNames, settings);
+
+    const auto module = m_modules.TryGetModuleByAddress(address);
+    if (!module)
+        return UpdateModuleStatus::UnknownModule;
+
+    auto* irModule = PushButtonIrModule::TryCast(module.get());
+    if (!irModule)
+        return UpdateModuleStatus::NoIrReceiver;
+
+    // More than a kilobyte, so not on the stack
+    const auto previousCodes = std::make_unique<PushButtonIrModule::IrCodes>(irModule->GetIrCodes());
+
+    auto status = TrySetIrCodes(*irModule, irCodes);
+    if (status == UpdateModuleStatus::NoError)
+        status = m_modules.Update(address, name, pinNames, settings); // Stores the codes too
+
+    if (status != UpdateModuleStatus::NoError)
+        irModule->SetIrCodes(*previousCodes);
+
+    return status;
 }
 
 bool Manager::ForgetModule(uint8_t address) noexcept

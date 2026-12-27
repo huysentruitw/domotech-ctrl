@@ -86,7 +86,7 @@ describe('parseBackup', () => {
   });
 
   it('refuses a backup from a newer configurator', () => {
-    expect(parseBackup(corrupt((json) => (json.version = 4)))).toEqual({ ok: false, reason: 'The backup comes from a newer version of the configurator' });
+    expect(parseBackup(corrupt((json) => (json.version = 5)))).toEqual({ ok: false, reason: 'The backup comes from a newer version of the configurator' });
   });
 
   it('points at the damaged part', () => {
@@ -185,6 +185,52 @@ describe('restoreBackup', () => {
       const json = JSON.parse(serializeBackup(saved(1)));
       json.modules[0].settings = { TemperatureOffset: 'warm' };
       expect(parseBackup(JSON.stringify(json))).toEqual({ ok: false, reason: 'Module 1 in the backup is damaged' });
+    });
+  });
+
+  describe('IR codes', () => {
+    const receiver = (irCodes: Record<number, string>, names: Record<number, string> = {}): ModuleInfo => ({
+      id: 'A22',
+      type: 'PushButtonWithIr',
+      address: 22,
+      name: '',
+      inputs: [],
+      outputs: [...pins('O', 6), ...Object.keys(irCodes).map((o): PinDef => ({ direction: 'O', index: Number(o), name: names[Number(o)] ?? '', valueType: 'DigitalValue' }))],
+      irCodes,
+    });
+    const text = serializeBackup(createBackup([receiver({ 6: 'F8111', 8: 'F8333' }, { 8: 'Mute' })], [], {}, new Date()));
+    const saved = () => {
+      const parsed = parseBackup(text);
+      if (!parsed.ok) throw new Error(parsed.reason);
+      return parsed.backup;
+    };
+
+    it('are in a backup that an older configurator refuses', () => {
+      expect(JSON.parse(text)).toMatchObject({ version: 4, modules: [{ irCodes: { 6: 'F8111', 8: 'F8333' } }] });
+      expect(JSON.parse(serializeBackup(createBackup([receiver({})], [], {}, new Date())))).toMatchObject({ version: 1 });
+    });
+
+    it('come back on the same outputs, with their names', () => {
+      const restored = restoreBackup(saved(), [receiver({})], []);
+      expect(restored).toMatchObject({ irCodes: { '22:6': 'F8111', '22:8': 'F8333' }, names: { '22:O8': 'Mute' }, warnings: [] });
+    });
+
+    it('only replace what differs, and leave codes that were learned later', () => {
+      const restored = restoreBackup(saved(), [receiver({ 6: 'F8111', 8: 'F8555', 9: 'F8777' }, { 8: 'Mute' })], []);
+      expect(restored).toMatchObject({ irCodes: { '22:8': 'F8333' }, names: {}, warnings: [] });
+    });
+
+    it('are reported when the module cannot have them', () => {
+      expect(restoreBackup(saved(), [{ ...receiver({}), irCodes: undefined }], []).warnings).toContain('Module A22 has no IR receiver, so its IR codes are not restored');
+      expect(restoreBackup(saved(), [], []).warnings).toEqual(['Module A22 (PushButtonWithIr) is not on this controller: 1 pin name cannot be restored; 2 IR codes cannot be restored']);
+    });
+
+    it('are refused when damaged', () => {
+      for (const irCodes of [{ 6: 'F80' }, { 6: '' }, { x: 'F8' }, { 6: 5 }, 'F8']) {
+        const json = JSON.parse(text);
+        json.modules[0].irCodes = irCodes;
+        expect(parseBackup(JSON.stringify(json))).toEqual({ ok: false, reason: 'Module 1 in the backup is damaged' });
+      }
     });
   });
 

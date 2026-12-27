@@ -7,6 +7,7 @@
 #include "FilterCollection.h"
 #include "FilterStateStore.h"
 #include "IrCodeLearner.h"
+#include "IrCodeUpdate.h"
 #include "ModuleCollection.h"
 #include "ScanLed.h"
 
@@ -39,7 +40,8 @@ public:
     DetectModulesResult DetectModules() noexcept;
     bool DescribeModules(ChunkSinkFn sendChunk) noexcept;
     std::string DescribeModulesNotAnswering() noexcept;
-    UpdateModuleStatus UpdateModule(uint8_t address, std::optional<std::string_view> name, const std::vector<PinNameUpdate>& pinNames, std::string_view settings = {}) noexcept;
+    // All or nothing. What is left out stays as it is, also the other IR codes
+    UpdateModuleStatus UpdateModule(uint8_t address, std::optional<std::string_view> name, const std::vector<PinNameUpdate>& pinNames, std::string_view settings = {}, const std::vector<IrCodeUpdate>& irCodes = {}) noexcept;
     bool ForgetModule(uint8_t address) noexcept;
     IrCodeResult LearnIrCode(uint8_t address, std::optional<uint8_t> output = std::nullopt) noexcept;
     IrCodeStatus ForgetIrCode(uint8_t address, uint8_t output) noexcept;

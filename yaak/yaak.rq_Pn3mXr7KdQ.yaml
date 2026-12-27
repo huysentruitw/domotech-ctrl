@@ -14,7 +14,7 @@ body:
     Input.0=Living
     Input.1=Kitchen
 bodyType: other
-description: Names a module and its pins. What is not listed stays as it is; an empty value clears a name. A module with a temperature sensor also takes Settings=TemperatureOffset:-1.5. All or nothing.
+description: Names a module and its pins. What is not listed stays as it is; an empty value clears a name. A module with a temperature sensor also takes Settings=TemperatureOffset:-1.5, and one with an IR receiver IrCode.6=F81113 to set the IR code of output 6. All or nothing.
 headers:
 - enabled: true
   name: Content-Type

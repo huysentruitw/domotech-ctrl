@@ -1,6 +1,7 @@
 import {
   formatConnections,
   formatSchedule,
+  isValidIrCode,
   isValidSetting,
   parseConnections,
   parsePinKey,
@@ -13,23 +14,27 @@ import {
   type Settings,
 } from '../api/model';
 import {
+  applyIrCodes,
   filterNodeId,
   findPin,
   moduleNodeId,
   newKey,
+  setIrCode,
   setModuleName,
   setModuleSetting,
   setPinName,
   validatePinName,
   type DraftFilter,
+  type IrCodesDraft,
   type ModuleSettingsDraft,
   type NameDraft,
 } from './draft';
 import { filterLayoutKey, moduleLayoutKey, type XY } from './layout';
 
 export const BACKUP_FORMAT = 'domotech-configurator-backup';
-export const BACKUP_VERSION = 3;
+export const BACKUP_VERSION = 4;
 /** Of backups that an older configurator can still restore, as they do not use what came later */
+const BACKUP_VERSION_WITHOUT_IR_CODES = 3;
 const BACKUP_VERSION_WITHOUT_SCHEDULES = 2;
 const BACKUP_VERSION_WITHOUT_MEMBERS = 1;
 
@@ -41,6 +46,8 @@ export interface BackupModule {
   pinNames: Record<string, string>;
   /** Undefined when the module has none, or in a backup taken before modules had settings */
   settings?: Settings;
+  /** The learned IR codes by output. Undefined when there are none, or in a backup taken before it had them */
+  irCodes?: Record<number, string>;
   position?: XY;
 }
 
@@ -70,6 +77,7 @@ export function createBackup(modules: ModuleInfo[], filters: FilterConfig[], lay
       name: module.name,
       pinNames: Object.fromEntries([...module.inputs, ...module.outputs].filter((pin) => pin.name !== '').map((pin) => [pinKey(pin), pin.name])),
       ...(module.settings && { settings: { ...module.settings } }),
+      ...(Object.keys(module.irCodes ?? {}).length > 0 && { irCodes: { ...module.irCodes } }),
       position: layout[moduleLayoutKey(module.address)],
     })),
     filters: filters.map((filter) => ({
@@ -84,18 +92,21 @@ export function createBackup(modules: ModuleInfo[], filters: FilterConfig[], lay
   };
 }
 
+/** The lowest version that has everything in it */
+function versionOf({ modules, filters }: Backup): number {
+  if (modules.some((module) => module.irCodes)) return BACKUP_VERSION;
+  if (filters.some((filter) => filter.schedule)) return BACKUP_VERSION_WITHOUT_IR_CODES;
+  if (filters.some((filter) => filter.members)) return BACKUP_VERSION_WITHOUT_SCHEDULES;
+  return BACKUP_VERSION_WITHOUT_MEMBERS;
+}
+
 export function serializeBackup(backup: Backup): string {
   const filters = backup.filters.map((filter) => ({
     ...filter,
     connections: formatConnections(filter.connections),
     ...(filter.schedule && { schedule: formatSchedule(filter.schedule) }),
   }));
-  const version = filters.some((filter) => filter.schedule)
-    ? BACKUP_VERSION
-    : filters.some((filter) => filter.members)
-      ? BACKUP_VERSION_WITHOUT_SCHEDULES
-      : BACKUP_VERSION_WITHOUT_MEMBERS;
-  return JSON.stringify({ format: BACKUP_FORMAT, version, ...backup, filters }, null, 2);
+  return JSON.stringify({ format: BACKUP_FORMAT, version: versionOf(backup), ...backup, filters }, null, 2);
 }
 
 export function backupFileName(host: string, date: Date): string {
@@ -124,12 +135,17 @@ function readModule(value: unknown): BackupModule | null {
   const settings = value.settings;
   if (settings !== undefined && !(isRecord(settings) && Object.values(settings).every(isNumber))) return null;
 
+  const irCodes = value.irCodes;
+  const isIrCode = ([output, code]: [string, unknown]) => /^\d+$/.test(output) && isString(code) && isValidIrCode(code);
+  if (irCodes !== undefined && !(isRecord(irCodes) && Object.entries(irCodes).every(isIrCode))) return null;
+
   return {
     address: value.address as number,
     type: value.type,
     name: value.name,
     pinNames: pinNames as Record<string, string>,
     ...(settings !== undefined && { settings: settings as Settings }),
+    ...(irCodes !== undefined && { irCodes: irCodes as Record<number, string> }),
     position: readPosition(value.position),
   };
 }
@@ -190,6 +206,7 @@ export interface RestoredBackup {
   draft: DraftFilter[];
   names: NameDraft;
   moduleSettings: ModuleSettingsDraft;
+  irCodes: IrCodesDraft;
   positions: Record<string, XY>;
   warnings: string[];
 }
@@ -264,6 +281,22 @@ function restoreModuleSettings(backup: Backup, modules: ModuleInfo[]): { moduleS
   return { moduleSettings, warnings };
 }
 
+/** Codes that were learned after the backup stay */
+function restoreIrCodes(backup: Backup, modules: ModuleInfo[]): { irCodes: IrCodesDraft; warnings: string[] } {
+  let irCodes: IrCodesDraft = {};
+  const warnings: string[] = [];
+
+  for (const saved of backup.modules) {
+    const module = modules.find((m) => m.address === saved.address);
+    if (!module || !saved.irCodes) continue;
+
+    if (!module.irCodes) warnings.push(`Module A${module.address} has no IR receiver, so its IR codes are not restored`);
+    else for (const [output, code] of Object.entries(saved.irCodes)) irCodes = setIrCode(irCodes, modules, module.address, Number(output), code);
+  }
+
+  return { irCodes, warnings };
+}
+
 function restorePositions(backup: Backup, draft: DraftFilter[]): Record<string, XY> {
   const positions: Record<string, XY> = {};
   for (const module of backup.modules) {
@@ -283,10 +316,12 @@ function describeMissingModules(backup: Backup, modules: ModuleInfo[]): string[]
   return missing.map((address) => {
     const saved = backup.modules.find((m) => m.address === address);
     const named = Object.keys(saved?.pinNames ?? {}).length;
+    const learned = Object.keys(saved?.irCodes ?? {}).length;
     const wired = backup.filters.filter((f) => f.connections.some((c) => c.address === address)).map((f) => f.name);
 
     const consequences = [
       ...(named > 0 ? [`${named} pin name${named === 1 ? '' : 's'} cannot be restored`] : []),
+      ...(learned > 0 ? [`${learned} IR code${learned === 1 ? '' : 's'} cannot be restored`] : []),
       ...(wired.length > 0 ? [`${wired.join(', ')} ${wired.length === 1 ? 'is' : 'are'} wired to it`] : []),
     ];
     const module = `Module A${address}${saved ? ` (${saved.name ? `${saved.name}, ` : ''}${saved.type})` : ''} is not on this controller`;
@@ -296,13 +331,15 @@ function describeMissingModules(backup: Backup, modules: ModuleInfo[]): string[]
 
 export function restoreBackup(backup: Backup, modules: ModuleInfo[], device: FilterConfig[]): RestoredBackup {
   const draft = restoreFilters(backup, device);
-  const { names, warnings } = restoreNames(backup, modules);
+  const { irCodes, warnings: irCodeWarnings } = restoreIrCodes(backup, modules);
+  const { names, warnings } = restoreNames(backup, applyIrCodes(modules, irCodes));
   const settings = restoreModuleSettings(backup, modules);
   return {
     draft,
     names,
     moduleSettings: settings.moduleSettings,
+    irCodes,
     positions: restorePositions(backup, draft),
-    warnings: [...describeMissingModules(backup, modules), ...warnings, ...settings.warnings],
+    warnings: [...describeMissingModules(backup, modules), ...warnings, ...settings.warnings, ...irCodeWarnings],
   };
 }

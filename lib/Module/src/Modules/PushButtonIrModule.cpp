@@ -111,9 +111,11 @@ void PushButtonIrModule::ProcessIrCode() noexcept
 // Reading a whole code takes the bus for a while, so this stops as soon as it cannot be one of the learned keys
 bool PushButtonIrModule::TryReadIrCode(IrCode& code) const noexcept
 {
+    const auto matchesSoFar = [&](const std::optional<IrCode>& key) { return key && key->StartsWith(code); };
+
     for (uint16_t part = 1; part <= IrCode::MaxLengths / LengthsPerRead; part++)
     {
-        if (!m_isLearning && !CanBeRemoteKey(code))
+        if (!m_isLearning && std::none_of(m_remoteKeys.begin(), m_remoteKeys.end(), matchesSoFar))
             return true;
 
         const auto response = Exchange(ReadIrCode | part, true);
@@ -128,11 +130,6 @@ bool PushButtonIrModule::TryReadIrCode(IrCode& code) const noexcept
     }
 
     return true;
-}
-
-bool PushButtonIrModule::CanBeRemoteKey(const IrCode& start) const noexcept
-{
-    return std::any_of(m_remoteKeys.begin(), m_remoteKeys.end(), [&](const auto& key) { return key && key->StartsWith(start); });
 }
 
 void PushButtonIrModule::ReleaseRemoteKey() noexcept
@@ -159,42 +156,37 @@ void PushButtonIrModule::StopLearning() noexcept
     m_capturedCode.reset();
 }
 
-bool PushButtonIrModule::HasRemoteKey(uint8_t output) const noexcept
-{
-    return output >= NumberOfButtons && output < m_outputPins.size();
-}
-
-const std::optional<IrCode>& PushButtonIrModule::GetRemoteKey(uint8_t output) const noexcept
-{
-    static const std::optional<IrCode> none;
-    return HasRemoteKey(output) ? m_remoteKeys[output - NumberOfButtons] : none;
-}
-
 bool PushButtonIrModule::SetRemoteKey(uint8_t output, const std::optional<IrCode>& code) noexcept
 {
-    if (output < NumberOfButtons || output >= NumberOfButtons + MaxRemoteKeys)
+    if (!TryAddOutputs(output))
         return false;
-
-    while (m_outputPins.size() <= output)
-    {
-        m_outputPins.emplace_back(PinFactory::CreateOutputPin<DigitalValue>());
-        m_remoteKeys.emplace_back();
-    }
 
     if (m_pressedOutput == output)
         ReleaseRemoteKey();
 
     m_remoteKeys[output - NumberOfButtons] = code;
-    return true;
-}
 
-void PushButtonIrModule::RemoveUnusedOutputs() noexcept
-{
     while (!m_remoteKeys.empty() && !m_remoteKeys.back() && !m_outputPins.back()->IsConnected())
     {
         m_remoteKeys.pop_back();
         m_outputPins.pop_back();
     }
+
+    return true;
+}
+
+bool PushButtonIrModule::TryAddOutputs(uint8_t lastOutput) noexcept
+{
+    if (lastOutput < NumberOfButtons || lastOutput >= NumberOfButtons + MaxRemoteKeys)
+        return false;
+
+    while (m_outputPins.size() <= lastOutput)
+    {
+        m_outputPins.emplace_back(PinFactory::CreateOutputPin<DigitalValue>());
+        m_remoteKeys.emplace_back();
+    }
+
+    return true;
 }
 
 std::optional<uint8_t> PushButtonIrModule::FindRemoteKey(const IrCode& code) const noexcept
@@ -206,17 +198,6 @@ std::optional<uint8_t> PushButtonIrModule::FindRemoteKey(const IrCode& code) con
     }
 
     return std::nullopt;
-}
-
-std::optional<uint8_t> PushButtonIrModule::FindFreeOutput() const noexcept
-{
-    for (size_t i = 0; i < m_remoteKeys.size(); i++)
-    {
-        if (!m_remoteKeys[i] && !m_outputPins[NumberOfButtons + i]->IsConnected())
-            return (uint8_t)(NumberOfButtons + i);
-    }
-
-    return m_remoteKeys.size() < MaxRemoteKeys ? std::optional((uint8_t)m_outputPins.size()) : std::nullopt;
 }
 
 void PushButtonIrModule::WriteStoredData(IniWriter& iniWriter) const noexcept
@@ -239,8 +220,12 @@ bool PushButtonIrModule::TryLoadStoredData(std::string_view key, std::string_vie
     if (error != std::errc() || end != key.data() + key.size())
         return false;
 
-    // Also creates the output when there is no (valid) code, so the filters connected to it can load
-    return SetRemoteKey(output, IrCode::TryParse(value));
+    // Also when there is no (valid) code, so the filters connected to the output can load
+    if (!TryAddOutputs(output))
+        return false;
+
+    m_remoteKeys[output - NumberOfButtons] = IrCode::TryParse(value);
+    return true;
 }
 
 void PushButtonIrModule::WriteTypeDescriptor(IniWriter& iniWriter) const noexcept

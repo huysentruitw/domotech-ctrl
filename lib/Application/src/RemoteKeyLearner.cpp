@@ -2,6 +2,32 @@
 
 #include <string>
 
+namespace
+{
+    bool IsRemoteKeyOutput(const PushButtonIrModule& module, uint8_t output) noexcept
+    {
+        return output >= PushButtonIrModule::NumberOfButtons && output < module.GetPinCount(PinDirection::Output);
+    }
+
+    std::optional<uint8_t> FindFreeOutput(const PushButtonIrModule& module) noexcept
+    {
+        const auto& keys = module.GetRemoteKeys();
+        for (uint8_t i = 0; i < PushButtonIrModule::MaxRemoteKeys; i++)
+        {
+            const uint8_t output = PushButtonIrModule::NumberOfButtons + i;
+            if (i == keys.size() || (!keys[i] && !module.GetPin(PinDirection::Output, output).lock()->IsConnected()))
+                return output;
+        }
+
+        return std::nullopt;
+    }
+
+    std::optional<IrCode> GetCode(const PushButtonIrModule& module, uint8_t output) noexcept
+    {
+        return IsRemoteKeyOutput(module, output) ? module.GetRemoteKeys()[output - PushButtonIrModule::NumberOfButtons] : std::nullopt;
+    }
+}
+
 RemoteKeyResult RemoteKeyLearner::Learn(const std::shared_ptr<Module>& module, std::optional<uint8_t> output, SaveFn save) noexcept
 {
     if (m_learningModule.lock() != module)
@@ -23,10 +49,10 @@ RemoteKeyResult RemoteKeyLearner::Learn(const std::shared_ptr<Module>& module, s
 
 RemoteKeyResult RemoteKeyLearner::TryLearn(PushButtonIrModule& module, std::optional<uint8_t> output, SaveFn save) noexcept
 {
-    if (output && !module.HasRemoteKey(*output))
+    if (output && !IsRemoteKeyOutput(module, *output))
         return { .Status = RemoteKeyStatus::OutputOutOfRange };
 
-    const auto learnedOutput = output ? output : module.FindFreeOutput();
+    const auto learnedOutput = output ? output : FindFreeOutput(module);
     if (!learnedOutput)
         return { .Status = RemoteKeyStatus::TooManyKeys };
 
@@ -40,13 +66,12 @@ RemoteKeyResult RemoteKeyLearner::TryLearn(PushButtonIrModule& module, std::opti
     if (const auto existing = module.FindRemoteKey(*code); existing && existing != learnedOutput)
         return { .Status = RemoteKeyStatus::AlreadyLearned, .Output = *existing };
 
-    const auto previousCode = module.GetRemoteKey(*learnedOutput);
+    const auto previousCode = GetCode(module, *learnedOutput);
     module.SetRemoteKey(*learnedOutput, code);
     if (save())
         return { .Status = RemoteKeyStatus::NoError, .Output = *learnedOutput };
 
     module.SetRemoteKey(*learnedOutput, previousCode);
-    module.RemoveUnusedOutputs();
     return { .Status = RemoteKeyStatus::FailedToStoreModules };
 }
 
@@ -56,18 +81,17 @@ RemoteKeyStatus RemoteKeyLearner::Forget(Module& module, uint8_t output, SaveFn 
     if (!irModule)
         return RemoteKeyStatus::NoIrReceiver;
 
-    if (!irModule->HasRemoteKey(output))
+    if (!IsRemoteKeyOutput(*irModule, output))
         return RemoteKeyStatus::OutputOutOfRange;
 
     const auto pin = irModule->GetPin(PinDirection::Output, output).lock();
     if (pin->IsConnected())
         return RemoteKeyStatus::StillConnected;
 
-    const auto previousCode = irModule->GetRemoteKey(output);
+    const auto previousCode = GetCode(*irModule, output);
     const std::string previousName(pin->GetName());
-    irModule->SetRemoteKey(output, std::nullopt);
     pin->SetName({});
-    irModule->RemoveUnusedOutputs();
+    irModule->SetRemoteKey(output, std::nullopt);
     if (save())
         return RemoteKeyStatus::NoError;
 

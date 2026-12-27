@@ -39,7 +39,7 @@ namespace
         std::string PinName(size_t output) const { return std::string(Module->GetPin(PinDirection::Output, output).lock()->GetName()); }
         std::string Key(uint8_t output) const
         {
-            const auto& code = Module->GetRemoteKey(output);
+            const auto& code = Module->GetRemoteKeys().at(output - PushButtonIrModule::NumberOfButtons);
             return code ? code->Format() : "none";
         }
 
@@ -220,6 +220,19 @@ void RemoteKeyLearner_Forget_KeepsTheOutputOfTheOthers()
     TEST_ASSERT_EQUAL(2, fixture.NumberOfSaves);
 }
 
+void RemoteKeyLearner_Learn_AfterForget_UsesTheFreeOutput()
+{
+    Fixture fixture;
+    fixture.AddTwoKeys();
+    fixture.Forget(6);
+    fixture.Learn();
+    fixture.Receive(0x668F, 6);
+
+    TEST_ASSERT_EQUAL(6, fixture.Learn().Output);
+    TEST_ASSERT_EQUAL_STRING("F8666", fixture.Key(6).c_str());
+    TEST_ASSERT_EQUAL_STRING("F8333", fixture.Key(7).c_str());
+}
+
 void RemoteKeyLearner_Forget_Impossible_Fails()
 {
     Fixture fixture;
@@ -262,6 +275,7 @@ int main()
     RUN_TEST(RemoteKeyLearner_Learn_OtherModule_StopsTheFirst);
     RUN_TEST(RemoteKeyLearner_LearningModuleIsForgotten_DoesNotKeepIt);
     RUN_TEST(RemoteKeyLearner_Forget_KeepsTheOutputOfTheOthers);
+    RUN_TEST(RemoteKeyLearner_Learn_AfterForget_UsesTheFreeOutput);
     RUN_TEST(RemoteKeyLearner_Forget_Impossible_Fails);
     RUN_TEST(RemoteKeyLearner_Forget_SaveFails_RestoresTheKey);
 

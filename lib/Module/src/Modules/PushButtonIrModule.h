@@ -32,14 +32,11 @@ public:
     void StopLearning() noexcept;
     const std::optional<IrCode>& GetCapturedCode() const noexcept { return m_capturedCode; }
 
-    // By index of the output. Without a code, the output stays, so that the ones after it keep their index
-    bool HasRemoteKey(uint8_t output) const noexcept;
-    const std::optional<IrCode>& GetRemoteKey(uint8_t output) const noexcept;
-    bool SetRemoteKey(uint8_t output, const std::optional<IrCode>& code) noexcept;
-    void RemoveUnusedOutputs() noexcept;
-
+    // The first one has the output after the buttons. A key without a code only keeps its output, so that the ones after it
+    // keep their index
+    const std::vector<std::optional<IrCode>>& GetRemoteKeys() const noexcept { return m_remoteKeys; }
     std::optional<uint8_t> FindRemoteKey(const IrCode& code) const noexcept;
-    std::optional<uint8_t> FindFreeOutput() const noexcept;
+    bool SetRemoteKey(uint8_t output, const std::optional<IrCode>& code) noexcept;
 
 protected:
     void WriteTypeDescriptor(IniWriter& iniWriter) const noexcept override;
@@ -58,6 +55,6 @@ private:
     void SetButtons(const uint16_t data) noexcept;
     void ProcessIrCode() noexcept;
     bool TryReadIrCode(IrCode& code) const noexcept;
-    bool CanBeRemoteKey(const IrCode& start) const noexcept;
     void ReleaseRemoteKey() noexcept;
+    bool TryAddOutputs(uint8_t lastOutput) noexcept;
 };

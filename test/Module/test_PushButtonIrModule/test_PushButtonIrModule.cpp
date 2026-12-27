@@ -390,16 +390,13 @@ void PushButtonIrModule_RemoteKeys_KeepTheirOutput()
     LearnVolumeKeys(module);
     TEST_ASSERT_EQUAL(8, module.GetPinCount(PinDirection::Output));
 
-    // One in the middle leaves its output free for the next key
+    // One in the middle keeps its output
     module.SetRemoteKey(VolumeUpOutput, std::nullopt);
-    module.RemoveUnusedOutputs();
     TEST_ASSERT_EQUAL(8, module.GetPinCount(PinDirection::Output));
     TEST_ASSERT_EQUAL(VolumeDownOutput, *module.FindRemoteKey(*IrCode::TryParse(VolumeDown)));
-    TEST_ASSERT_EQUAL(VolumeUpOutput, *module.FindFreeOutput());
 
     // The last one takes the unused ones before it along
     module.SetRemoteKey(VolumeDownOutput, std::nullopt);
-    module.RemoveUnusedOutputs();
     TEST_ASSERT_EQUAL(NumberOfButtons, module.GetPinCount(PinDirection::Output));
 }
 

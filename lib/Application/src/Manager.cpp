@@ -14,13 +14,12 @@
 #define MODULES_FILE_NAME "Modules.ini"
 #define FILTERS_FILE_NAME "Filter.ini"
 
-Manager::Manager(IStorage& storage, IBridge& bridge, const ILocalClock& clock) noexcept
+Manager::Manager(Bus& bus, IStorage& storage, IBridge& bridge, const ILocalClock& clock) noexcept
     : m_syncRoot(true)
+    , m_bus(bus)
     , m_storage(storage)
     , m_bridge(bridge)
     , m_clock(clock)
-    , m_busDriver()
-    , m_bus(m_busDriver)
     , m_modules(storage, MODULES_FILE_NAME)
     , m_filters(storage, FILTERS_FILE_NAME)
     , m_filterStates(storage)
@@ -30,8 +29,6 @@ Manager::Manager(IStorage& storage, IBridge& bridge, const ILocalClock& clock) n
 void Manager::Start() noexcept
 {
     LockGuard guard(m_syncRoot);
-
-    m_busDriver.Init();
 
     m_modules.LoadFromFile(
         [&](ModuleType type, uint8_t address, uint16_t initialData)
@@ -69,18 +66,8 @@ void Manager::ProcessNext() noexcept
         m_scanLed.Toggle();
 
     LockGuard guard(m_syncRoot);
-    m_scanHistory.Add(m_bus.TakeCounters()); // Commands sent since the previous poll
-
     for (const auto& module : m_modules)
-    {
-        const bool wasAnswering = module->IsAnswering();
         module->Tick(m_tick);
-
-        auto counters = m_bus.TakeCounters();
-        if (!wasAnswering)
-            counters.Failures = 0; // Already known, and would hide the problems of the other modules
-        m_scanHistory.Add(counters);
-    }
 
     m_tick++;
 }
@@ -92,7 +79,6 @@ void Manager::Every100Ms() noexcept
         filter->Every100Ms();
 
     m_irCodeLearner.Every100Ms();
-    m_scanHistory.Every100Ms();
 }
 
 DetectModulesResult Manager::DetectModules() noexcept
@@ -102,7 +88,6 @@ DetectModulesResult Manager::DetectModules() noexcept
     ModuleScanner scanner(m_bus);
     auto detectedModules = scanner.DetectModules(
         [&](uint8_t address) { return m_modules.TryGetModuleByAddress(address) != nullptr; });
-    m_bus.TakeCounters(); // Not for the history: most addresses have no module, so they do not answer
 
     const auto numberOfDetectedModules = detectedModules.size();
     m_modules.Add(std::move(detectedModules));
@@ -141,18 +126,6 @@ std::string Manager::DescribeModulesNotAnswering() noexcept
 {
     LockGuard guard(m_syncRoot);
     return m_modules.DescribeNotAnswering();
-}
-
-std::string Manager::DescribeScanHistory() noexcept
-{
-    // Writing a full day takes a while, so do that on a copy
-    const auto history = [&]
-    {
-        LockGuard guard(m_syncRoot);
-        return m_scanHistory;
-    }();
-
-    return history.Describe();
 }
 
 namespace

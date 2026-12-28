@@ -2,8 +2,6 @@
 
 #include <LockGuard.h>
 
-#include <utility>
-
 #ifndef NATIVE_BUILD
     #include "esp_rom_sys.h"
     #define REPLY_BACKOFF() esp_rom_delay_us(500)
@@ -11,8 +9,9 @@
     #define REPLY_BACKOFF()
 #endif
 
-Bus::Bus(const BusDriver& driver) noexcept
+Bus::Bus(const BusDriver& driver, IDiagnosticEventListener& diagnosticEventListener) noexcept
     : m_driver(driver)
+    , m_diagnosticEventListener(diagnosticEventListener)
     , m_syncRoot()
 {
 }
@@ -20,7 +19,6 @@ Bus::Bus(const BusDriver& driver) noexcept
 ScanResponse Bus::Exchange(const uint8_t address, const uint16_t data, const bool forceDataExchange, const uint8_t retries) const noexcept
 {
     LockGuard guard(m_syncRoot);
-    m_counters.Scans++;
 
     for (uint8_t i = 0; i <= retries; i++)
     {
@@ -28,19 +26,13 @@ ScanResponse Bus::Exchange(const uint8_t address, const uint16_t data, const boo
 
         if (response.Success)
         {
-            m_counters.Retries += i;
+            m_diagnosticEventListener.OnAnswered(address, i);
             return response;
         }
     }
 
-    m_counters.Failures++;
+    m_diagnosticEventListener.OnNotAnswered(address);
     return ScanResponse { .Success = false };
-}
-
-ScanCounters Bus::TakeCounters() noexcept
-{
-    LockGuard guard(m_syncRoot);
-    return std::exchange(m_counters, {});
 }
 
 ScanResponse Bus::ExchangeInternal(const uint8_t address, const uint16_t data, const bool forceDataExchange) const noexcept

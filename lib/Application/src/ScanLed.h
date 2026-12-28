@@ -8,5 +8,5 @@ public:
     void Toggle() const noexcept;
 
 private:
-    mutable bool m_state = false;
+    mutable bool m_state;    
 };

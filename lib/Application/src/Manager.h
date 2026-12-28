@@ -9,7 +9,6 @@
 #include "IrCodeLearner.h"
 #include "IrCodeUpdate.h"
 #include "ModuleCollection.h"
-#include "ScanHistory.h"
 #include "ScanLed.h"
 
 #include <Filter.h>
@@ -32,7 +31,7 @@ using ChunkSinkFn = FunctionRef<bool(std::string_view chunk)>;
 class Manager final : public IGraphAccess
 {
 public:
-    Manager(IStorage& storage, IBridge& bridge, const ILocalClock& clock) noexcept;
+    Manager(Bus& bus, IStorage& storage, IBridge& bridge, const ILocalClock& clock) noexcept;
 
     void Start() noexcept;
     void ProcessNext() noexcept;
@@ -41,7 +40,6 @@ public:
     DetectModulesResult DetectModules() noexcept;
     bool DescribeModules(ChunkSinkFn sendChunk) noexcept;
     std::string DescribeModulesNotAnswering() noexcept;
-    std::string DescribeScanHistory() noexcept;
     // All or nothing. What is left out stays as it is, also the other IR codes
     UpdateModuleStatus UpdateModule(uint8_t address, std::optional<std::string_view> name, const std::vector<PinNameUpdate>& pinNames, std::string_view settings = {}, const std::vector<IrCodeUpdate>& irCodes = {}) noexcept;
     bool ForgetModule(uint8_t address) noexcept;
@@ -57,11 +55,10 @@ public:
 
 private:
     Lock m_syncRoot;
+    Bus& m_bus;
     IStorage& m_storage;
     IBridge& m_bridge;
     const ILocalClock& m_clock;
-    BusDriver m_busDriver;
-    Bus m_bus;
     ModuleCollection m_modules;
     IrCodeLearner m_irCodeLearner;
     FilterCollection m_filters;
@@ -69,7 +66,6 @@ private:
 
     uint16_t m_tick = 0;
     ScanLed m_scanLed;
-    ScanHistory m_scanHistory;
 
     std::unique_ptr<Filter> CreateAndConnectFilter(std::string_view id, std::string_view name, std::string_view typeName, std::string_view connections, std::string_view settings, std::string_view schedule, CreateFilterResult& result) noexcept;
     CreateFilterStatus TrySetMembers(Filter& filter, std::string_view members) const noexcept;

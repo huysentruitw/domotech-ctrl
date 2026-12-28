@@ -1,6 +1,7 @@
 #include "SystemClock.h"
 
 #include "esp_sntp.h"
+#include "esp_timer.h"
 
 namespace
 {
@@ -37,6 +38,11 @@ std::optional<struct tm> SystemClock::TryGetLocalTime() const noexcept
     struct tm timeInfo;
     localtime_r(&*now, &timeInfo);
     return timeInfo;
+}
+
+uint32_t SystemClock::GetSecondsSinceStart() const noexcept
+{
+    return static_cast<uint32_t>(esp_timer_get_time() / 1000000);
 }
 
 size_t SystemClock::WriteCurrentTime(char* buffer, size_t bufferSize) const noexcept

@@ -4,6 +4,7 @@
 
 #include <Bus.h>
 #include "../../Mocks/MockBusDriver.h"
+#include "../../Mocks/MockDiagnosticEventListener.h"
 
 void setUp(void)
 {
@@ -19,7 +20,8 @@ void Exchange_FlushesInput()
 {
     // Arrange
     MockBusDriver driver;
-    Bus bus(driver);
+    MockDiagnosticEventListener listener;
+    Bus bus(driver, listener);
 
     // Act
     auto response = bus.Exchange(0x01, 0x1234, true);
@@ -32,7 +34,8 @@ void Exchange_NoDataExchange_Successful()
 {
     // Arrange
     MockBusDriver driver;
-    Bus bus(driver);
+    MockDiagnosticEventListener listener;
+    Bus bus(driver, listener);
     uint8_t expectedBytesWritten[] = { 0xC4, 0xF1 };
     driver.BytesToRead = { 0xD5 }; // Simulate a success response from the bus
 
@@ -50,7 +53,8 @@ void Exchange_ForceDataExchange_Successful()
 {
     // Arrange
     MockBusDriver driver;
-    Bus bus(driver);
+    MockDiagnosticEventListener listener;
+    Bus bus(driver, listener);
     uint8_t expectedBytesWritten[] = { 0xC4, 0xE1, 0x94, 0x93, 0x92, 0x91, 0xBC };
     driver.BytesToRead = { 0x84, 0xB5, 0xA8, 0xA7, 0xA6, 0xA5, 0xBC };
 
@@ -66,54 +70,38 @@ void Exchange_ForceDataExchange_Successful()
     TEST_ASSERT_EQUAL_UINT16(0x5678, response.Data); // Response data is 0x5678
 }
 
-void TakeCounters_AnswerAfterRetries_CountsTheRetries()
+void Exchange_Answer_IsReportedWithItsRetries()
 {
     // Arrange
     MockBusDriver driver;
-    Bus bus(driver);
+    MockDiagnosticEventListener listener;
+    Bus bus(driver, listener);
     driver.BytesToRead = { 0xD4, 0xD4, 0xD5, 0xD5 }; // Twice the wrong parity, then two good answers
 
     // Act
     bus.Exchange(0x14, 0x1234, false);
     bus.Exchange(0x14, 0x1234, false);
-    const auto counters = bus.TakeCounters();
 
     // Assert
-    TEST_ASSERT_EQUAL(2, counters.Scans);
-    TEST_ASSERT_EQUAL(2, counters.Retries);
-    TEST_ASSERT_EQUAL(0, counters.Failures);
+    const std::vector<std::pair<uint8_t, uint8_t>> expected = { { 0x14, 2 }, { 0x14, 0 } };
+    TEST_ASSERT_TRUE(listener.Answered == expected);
+    TEST_ASSERT_TRUE(listener.NotAnswered.empty());
 }
 
-void TakeCounters_NoAnswer_CountsOneFailure()
+void Exchange_NoAnswer_IsReportedOnce()
 {
     // Arrange
     MockBusDriver driver;
-    Bus bus(driver);
+    MockDiagnosticEventListener listener;
+    Bus bus(driver, listener);
 
     // Act
     bus.Exchange(0x14, 0x1234, false);
-    const auto counters = bus.TakeCounters();
 
     // Assert
-    TEST_ASSERT_EQUAL(1, counters.Scans);
-    TEST_ASSERT_EQUAL(0, counters.Retries);
-    TEST_ASSERT_EQUAL(1, counters.Failures);
-}
-
-void TakeCounters_CalledAgain_StartsFromZero()
-{
-    // Arrange
-    MockBusDriver driver;
-    Bus bus(driver);
-    bus.Exchange(0x14, 0x1234, false);
-    bus.TakeCounters();
-
-    // Act
-    const auto counters = bus.TakeCounters();
-
-    // Assert
-    TEST_ASSERT_EQUAL(0, counters.Scans);
-    TEST_ASSERT_EQUAL(0, counters.Failures);
+    const std::vector<uint8_t> expected = { 0x14 };
+    TEST_ASSERT_TRUE(listener.NotAnswered == expected);
+    TEST_ASSERT_TRUE(listener.Answered.empty());
 }
 
 int main()
@@ -123,9 +111,8 @@ int main()
     RUN_TEST(Exchange_FlushesInput);
     RUN_TEST(Exchange_NoDataExchange_Successful);
     RUN_TEST(Exchange_ForceDataExchange_Successful);
-    RUN_TEST(TakeCounters_AnswerAfterRetries_CountsTheRetries);
-    RUN_TEST(TakeCounters_NoAnswer_CountsOneFailure);
-    RUN_TEST(TakeCounters_CalledAgain_StartsFromZero);
+    RUN_TEST(Exchange_Answer_IsReportedWithItsRetries);
+    RUN_TEST(Exchange_NoAnswer_IsReportedOnce);
 
     return UNITY_END();
 }

@@ -1,59 +1,83 @@
 #include "ScanHistory.h"
 
-#include <algorithm>
+#include <LockGuard.h>
+
 #include <cstdio>
+#include <utility>
 
-namespace
+ScanHistory::ScanHistory(const IUptimeClock& clock) noexcept
+    : m_clock(clock)
 {
-    uint16_t Clamp(uint32_t count) noexcept
-    {
-        return static_cast<uint16_t>(std::min<uint32_t>(count, UINT16_MAX));
-    }
 }
 
-void ScanHistory::Add(const ScanCounters& counters) noexcept
+void ScanHistory::OnAnswered(uint8_t address, uint8_t retries) noexcept
 {
-    m_current.Scans += counters.Scans;
-    m_current.Retries += counters.Retries;
-    m_current.Failures += counters.Failures;
+    LockGuard guard(m_syncRoot);
+    FinishMinutes(m_clock.GetSecondsSinceStart());
+
+    m_current.Scans++;
+    m_current.Retries += retries;
+    m_failuresToCount[address] = MaxFailuresInARow;
 }
 
-void ScanHistory::Every100Ms() noexcept
+void ScanHistory::OnNotAnswered(uint8_t address) noexcept
 {
-    if (++m_timeIn100Ms < MinuteIn100Ms)
+    LockGuard guard(m_syncRoot);
+    FinishMinutes(m_clock.GetSecondsSinceStart());
+
+    m_current.Scans++;
+    if (m_failuresToCount[address] == 0)
         return;
 
-    const Minute minute =
-    {
-        .Scans = Clamp(m_current.Scans),
-        .Retries = Clamp(m_current.Retries),
-        .Failures = Clamp(m_current.Failures),
-    };
-
-    if (m_minutes.size() < MaxMinutes)
-        m_minutes.push_back(minute);
-    else
-    {
-        m_minutes[m_oldest] = minute;
-        m_oldest = (m_oldest + 1) % MaxMinutes;
-    }
-
-    m_current = {};
-    m_timeIn100Ms = 0;
+    m_failuresToCount[address]--;
+    m_current.Failures++;
 }
 
-std::string ScanHistory::Describe() const noexcept
+void ScanHistory::FinishMinutes(uint32_t secondsSinceStart) noexcept
+{
+    // More than one when there were no scans for a while
+    for (; m_finishedMinutes < secondsSinceStart / 60; m_finishedMinutes++)
+        AddMinute(std::exchange(m_current, {}));
+}
+
+void ScanHistory::AddMinute(const Minute& minute) noexcept
+{
+    if (m_minutes.size() < MaxMinutes)
+    {
+        m_minutes.push_back(minute);
+        return;
+    }
+
+    m_minutes[m_oldest] = minute;
+    m_oldest = (m_oldest + 1) % MaxMinutes;
+}
+
+std::string ScanHistory::Describe() noexcept
 {
     constexpr size_t TypicalLineLength = 20;
 
+    std::vector<Minute> minutes;
+    size_t oldest;
+    size_t secondsSinceLast;
+    {
+        // Writing a full day takes a while, so only copy it while the bus has to wait
+        LockGuard guard(m_syncRoot);
+        const uint32_t secondsSinceStart = m_clock.GetSecondsSinceStart();
+        FinishMinutes(secondsSinceStart);
+
+        minutes = m_minutes;
+        oldest = m_oldest;
+        secondsSinceLast = secondsSinceStart % 60;
+    }
+
     std::string text = "SecondsAgo,Scans,Retries,Failures\n";
-    text.reserve(text.size() + m_minutes.size() * TypicalLineLength);
+    text.reserve(text.size() + minutes.size() * TypicalLineLength);
 
     char line[48];
-    for (size_t i = 0; i < m_minutes.size(); i++)
+    for (size_t i = 0; i < minutes.size(); i++)
     {
-        const auto& minute = m_minutes[(m_oldest + i) % m_minutes.size()];
-        const size_t secondsAgo = (m_minutes.size() - 1 - i) * 60 + m_timeIn100Ms / 10;
+        const auto& minute = minutes[(oldest + i) % minutes.size()];
+        const size_t secondsAgo = (minutes.size() - 1 - i) * 60 + secondsSinceLast;
         const int length = snprintf(line, sizeof(line), "%u,%u,%u,%u\n",
             (unsigned)secondsAgo, (unsigned)minute.Scans, (unsigned)minute.Retries, (unsigned)minute.Failures);
         text.append(line, length);

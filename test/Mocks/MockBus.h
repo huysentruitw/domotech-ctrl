@@ -6,13 +6,14 @@
 
 #include <Bus.h>
 #include "MockBusDriver.h"
+#include "MockDiagnosticEventListener.h"
 #include <ScanResponse.h>
 
 class MockBus : public Bus
 {
 public:
     MockBus() noexcept
-        : Bus(UnusedDriver())
+        : Bus(UnusedDriver(), UnusedListener())
     {
     }
 
@@ -50,6 +51,12 @@ private:
     {
         static const MockBusDriver driver;
         return driver;
+    }
+
+    static IDiagnosticEventListener& UnusedListener() noexcept
+    {
+        static MockDiagnosticEventListener listener;
+        return listener;
     }
 
     ScanResponse GetNextResponse() const noexcept

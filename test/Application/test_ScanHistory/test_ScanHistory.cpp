@@ -2,28 +2,28 @@
 
 #include <ScanHistory.h>
 
+#include "../../Mocks/MockUptimeClock.h"
+
 #include <algorithm>
 #include <string>
 
 namespace
 {
     constexpr char Header[] = "SecondsAgo,Scans,Retries,Failures\n";
+    constexpr uint8_t Address = 11;
+    constexpr uint8_t OtherAddress = 13;
 
-    void PassSeconds(ScanHistory& history, int seconds) noexcept
-    {
-        for (int i = 0; i < seconds * 10; i++)
-            history.Every100Ms();
-    }
+    MockUptimeClock uptimeClock;
 
-    void AddMinute(ScanHistory& history, uint32_t scans) noexcept
+    void ExpectMinutes(const std::string& expected, ScanHistory& history) noexcept
     {
-        history.Add({ .Scans = scans });
-        PassSeconds(history, 60);
+        TEST_ASSERT_EQUAL_STRING((Header + expected).c_str(), history.Describe().c_str());
     }
 }
 
 void setUp(void)
 {
+    uptimeClock.SecondsSinceStart = 0;
 }
 
 void tearDown(void)
@@ -33,60 +33,114 @@ void tearDown(void)
 void ScanHistory_FirstMinuteNotOver_IsEmpty()
 {
     // Arrange
-    ScanHistory history;
-    history.Add({ .Scans = 10 });
+    ScanHistory history(uptimeClock);
+    history.OnAnswered(Address, 0);
 
     // Act
-    PassSeconds(history, 59);
+    uptimeClock.SecondsSinceStart += 59;
 
     // Assert
-    TEST_ASSERT_EQUAL_STRING(Header, history.Describe().c_str());
+    ExpectMinutes("", history);
 }
 
 void ScanHistory_FinishedMinutes_AreListedOldestFirst()
 {
     // Arrange
-    ScanHistory history;
+    ScanHistory history(uptimeClock);
 
     // Act
-    history.Add({ .Scans = 10, .Retries = 1 });
-    history.Add({ .Scans = 20, .Retries = 2, .Failures = 3 });
-    PassSeconds(history, 60);
-    history.Add({ .Scans = 40 });
-    PassSeconds(history, 65);
+    history.OnAnswered(Address, 0);
+    history.OnAnswered(OtherAddress, 2);
+    history.OnNotAnswered(Address);
+    uptimeClock.SecondsSinceStart += 60;
+    history.OnAnswered(Address, 0);
+    uptimeClock.SecondsSinceStart += 65;
 
     // Assert
-    const auto expected = std::string(Header) + "65,30,3,3\n5,40,0,0\n";
-    TEST_ASSERT_EQUAL_STRING(expected.c_str(), history.Describe().c_str());
+    ExpectMinutes("65,3,2,1\n5,1,0,0\n", history);
+}
+
+void ScanHistory_MinutesWithoutScans_AreListedToo()
+{
+    // Arrange
+    ScanHistory history(uptimeClock);
+
+    // Act
+    history.OnAnswered(Address, 0);
+    uptimeClock.SecondsSinceStart = 3 * 60 + 10;
+    history.OnAnswered(Address, 1);
+    uptimeClock.SecondsSinceStart = 4 * 60;
+
+    // Assert
+    ExpectMinutes("180,1,0,0\n120,0,0,0\n60,0,0,0\n0,1,1,0\n", history);
+}
+
+void ScanHistory_ModuleStopsAnswering_CountsOnlyItsFirstFailures()
+{
+    // Arrange
+    ScanHistory history(uptimeClock);
+    history.OnAnswered(Address, 0);
+    history.OnAnswered(OtherAddress, 0);
+
+    // Act
+    for (int i = 0; i < 20; i++)
+        history.OnNotAnswered(Address);
+    history.OnNotAnswered(OtherAddress);
+    uptimeClock.SecondsSinceStart += 60;
+
+    // Assert
+    ExpectMinutes("0,23,0," + std::to_string(ScanHistory::MaxFailuresInARow + 1) + "\n", history);
+}
+
+void ScanHistory_ModuleAnswersAgain_CountsItsFailuresAgain()
+{
+    // Arrange
+    ScanHistory history(uptimeClock);
+    history.OnAnswered(Address, 0);
+    for (int i = 0; i < 20; i++)
+        history.OnNotAnswered(Address);
+    uptimeClock.SecondsSinceStart += 60;
+
+    // Act
+    history.OnAnswered(Address, 0);
+    history.OnNotAnswered(Address);
+    uptimeClock.SecondsSinceStart += 60;
+
+    // Assert
+    ExpectMinutes("60,21,0,5\n0,2,0,1\n", history);
+}
+
+void ScanHistory_AddressThatNeverAnswered_HasNoFailures()
+{
+    // Arrange
+    ScanHistory history(uptimeClock);
+
+    // Act: like when detecting modules
+    for (int address = 1; address < 128; address++)
+        history.OnNotAnswered(address);
+    uptimeClock.SecondsSinceStart += 60;
+
+    // Assert
+    ExpectMinutes("0,127,0,0\n", history);
 }
 
 void ScanHistory_MoreThanADay_ForgetsTheOldestMinutes()
 {
     // Arrange
-    ScanHistory history;
+    ScanHistory history(uptimeClock);
 
-    // Act
+    // Act: the number of retries tells the minutes apart
     for (size_t i = 0; i < ScanHistory::MaxMinutes + 2; i++)
-        AddMinute(history, i);
+    {
+        history.OnAnswered(Address, i % 100);
+        uptimeClock.SecondsSinceStart += 60;
+    }
 
     // Assert
     const auto text = history.Describe();
     TEST_ASSERT_EQUAL(1 + ScanHistory::MaxMinutes, std::count(text.begin(), text.end(), '\n'));
-    TEST_ASSERT_EQUAL(0, text.find(std::string(Header) + "86340,2,0,0\n86280,3,0,0\n"));
-    TEST_ASSERT_TRUE(text.ends_with("\n60,1440,0,0\n0,1441,0,0\n"));
-}
-
-void ScanHistory_CountTooHigh_IsClamped()
-{
-    // Arrange
-    ScanHistory history;
-
-    // Act
-    AddMinute(history, 70000);
-
-    // Assert
-    const auto expected = std::string(Header) + "0,65535,0,0\n";
-    TEST_ASSERT_EQUAL_STRING(expected.c_str(), history.Describe().c_str());
+    TEST_ASSERT_TRUE(text.starts_with(std::string(Header) + "86340,1,2,0\n86280,1,3,0\n"));
+    TEST_ASSERT_TRUE(text.ends_with("\n60,1,40,0\n0,1,41,0\n"));
 }
 
 int main()
@@ -95,8 +149,11 @@ int main()
 
     RUN_TEST(ScanHistory_FirstMinuteNotOver_IsEmpty);
     RUN_TEST(ScanHistory_FinishedMinutes_AreListedOldestFirst);
+    RUN_TEST(ScanHistory_MinutesWithoutScans_AreListedToo);
+    RUN_TEST(ScanHistory_ModuleStopsAnswering_CountsOnlyItsFirstFailures);
+    RUN_TEST(ScanHistory_ModuleAnswersAgain_CountsItsFailuresAgain);
+    RUN_TEST(ScanHistory_AddressThatNeverAnswered_HasNoFailures);
     RUN_TEST(ScanHistory_MoreThanADay_ForgetsTheOldestMinutes);
-    RUN_TEST(ScanHistory_CountTooHigh_IsClamped);
 
     return UNITY_END();
 }

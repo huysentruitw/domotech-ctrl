@@ -83,9 +83,9 @@ modules that do not answer on the bus, and why the controller last restarted.
 
 `GET /diagnostics/scanning` shows how well the modules could be polled, as one line of comma-separated numbers for each
 minute of the last 24 hours since the controller started: how many seconds ago the minute ended, the scans (polls and
-commands), the retries before a module answered, and the scans that got no answer at all. Polls of a module that is listed
-as not answering do not add to the last number. The configurator shows this as charts. Many retries or failures point to a
-bad cable or connector.
+commands), the retries before a module answered, and the scans that got no answer at all. When a module stops answering,
+only its first five failures count. The configurator shows this as charts. Many retries or failures point to a bad cable
+or connector.
 
 A watchdog restarts the controller when the loop that handles the modules and filters hangs for 30 seconds.
 

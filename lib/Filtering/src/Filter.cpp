@@ -125,6 +125,29 @@ std::string Filter::FormatMembers() const noexcept
     return members;
 }
 
+void Filter::CopyConfiguration(const Filter& other) noexcept
+{
+    m_name = other.m_name;
+    m_members = other.m_members;
+    m_schedule = other.m_schedule;
+    TryApplySettings(other.FormatSettings());
+}
+
+void Filter::SetConnections(const PinConnections& connections) noexcept
+{
+    // The old ones first, or a moving shutter could switch on both of its relays when its outputs are swapped
+    for (const auto& [inputPin, outputPin] : m_connections)
+    {
+        if (std::find(connections.begin(), connections.end(), std::pair(inputPin.lock(), outputPin.lock())) == connections.end())
+            Pin::Disconnect(inputPin, outputPin);
+    }
+
+    for (const auto& [inputPin, outputPin] : connections)
+        Pin::Connect(inputPin, outputPin); // Does nothing when they are connected already
+
+    m_connections.assign(connections.begin(), connections.end());
+}
+
 void Filter::WriteConfig(IniWriter& iniWriter) const noexcept
 {
     iniWriter.WriteSection("Filter");

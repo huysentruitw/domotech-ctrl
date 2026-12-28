@@ -66,34 +66,54 @@ void Exchange_ForceDataExchange_Successful()
     TEST_ASSERT_EQUAL_UINT16(0x5678, response.Data); // Response data is 0x5678
 }
 
-void Exchange_AnswerAtFirstAttempt_HasNoRetries()
+void TakeCounters_AnswerAfterRetries_CountsTheRetries()
 {
     // Arrange
     MockBusDriver driver;
     Bus bus(driver);
-    driver.BytesToRead = { 0xD5 };
+    driver.BytesToRead = { 0xD4, 0xD4, 0xD5, 0xD5 }; // Twice the wrong parity, then two good answers
 
     // Act
-    const auto response = bus.Exchange(0x14, 0x1234, false);
+    bus.Exchange(0x14, 0x1234, false);
+    bus.Exchange(0x14, 0x1234, false);
+    const auto counters = bus.TakeCounters();
 
     // Assert
-    TEST_ASSERT_TRUE(response.Success);
-    TEST_ASSERT_EQUAL_UINT8(0, response.Retries);
+    TEST_ASSERT_EQUAL(2, counters.Scans);
+    TEST_ASSERT_EQUAL(2, counters.Retries);
+    TEST_ASSERT_EQUAL(0, counters.Failures);
 }
 
-void Exchange_CorruptAnswers_CountsRetries()
+void TakeCounters_NoAnswer_CountsOneFailure()
 {
     // Arrange
     MockBusDriver driver;
     Bus bus(driver);
-    driver.BytesToRead = { 0xD4, 0xD4, 0xD5 }; // Twice the wrong parity, then a good answer
 
     // Act
-    const auto response = bus.Exchange(0x14, 0x1234, false);
+    bus.Exchange(0x14, 0x1234, false);
+    const auto counters = bus.TakeCounters();
 
     // Assert
-    TEST_ASSERT_TRUE(response.Success);
-    TEST_ASSERT_EQUAL_UINT8(2, response.Retries);
+    TEST_ASSERT_EQUAL(1, counters.Scans);
+    TEST_ASSERT_EQUAL(0, counters.Retries);
+    TEST_ASSERT_EQUAL(1, counters.Failures);
+}
+
+void TakeCounters_CalledAgain_StartsFromZero()
+{
+    // Arrange
+    MockBusDriver driver;
+    Bus bus(driver);
+    bus.Exchange(0x14, 0x1234, false);
+    bus.TakeCounters();
+
+    // Act
+    const auto counters = bus.TakeCounters();
+
+    // Assert
+    TEST_ASSERT_EQUAL(0, counters.Scans);
+    TEST_ASSERT_EQUAL(0, counters.Failures);
 }
 
 int main()
@@ -103,8 +123,9 @@ int main()
     RUN_TEST(Exchange_FlushesInput);
     RUN_TEST(Exchange_NoDataExchange_Successful);
     RUN_TEST(Exchange_ForceDataExchange_Successful);
-    RUN_TEST(Exchange_AnswerAtFirstAttempt_HasNoRetries);
-    RUN_TEST(Exchange_CorruptAnswers_CountsRetries);
+    RUN_TEST(TakeCounters_AnswerAfterRetries_CountsTheRetries);
+    RUN_TEST(TakeCounters_NoAnswer_CountsOneFailure);
+    RUN_TEST(TakeCounters_CalledAgain_StartsFromZero);
 
     return UNITY_END();
 }

@@ -394,10 +394,11 @@ export function parseLearnedOutput(text: string): number | null {
 export interface ScanMinute {
   /** In milliseconds since 1970 */
   endedAt: number;
+  /** Polls and commands, answered or not */
   scans: number;
   /** Extra attempts it took before a module answered */
   retries: number;
-  /** Polls and commands that a module did not answer, not even after the retries */
+  /** Scans without an answer, not even after the retries */
   failures: number;
 }
 

@@ -2,6 +2,8 @@
 
 #include <LockGuard.h>
 
+#include <utility>
+
 #ifndef NATIVE_BUILD
     #include "esp_rom_sys.h"
     #define REPLY_BACKOFF() esp_rom_delay_us(500)
@@ -18,6 +20,7 @@ Bus::Bus(const BusDriver& driver) noexcept
 ScanResponse Bus::Exchange(const uint8_t address, const uint16_t data, const bool forceDataExchange, const uint8_t retries) const noexcept
 {
     LockGuard guard(m_syncRoot);
+    m_counters.Scans++;
 
     for (uint8_t i = 0; i <= retries; i++)
     {
@@ -25,12 +28,19 @@ ScanResponse Bus::Exchange(const uint8_t address, const uint16_t data, const boo
 
         if (response.Success)
         {
-            response.Retries = i;
+            m_counters.Retries += i;
             return response;
         }
     }
 
+    m_counters.Failures++;
     return ScanResponse { .Success = false };
+}
+
+ScanCounters Bus::TakeCounters() noexcept
+{
+    LockGuard guard(m_syncRoot);
+    return std::exchange(m_counters, {});
 }
 
 ScanResponse Bus::ExchangeInternal(const uint8_t address, const uint16_t data, const bool forceDataExchange) const noexcept

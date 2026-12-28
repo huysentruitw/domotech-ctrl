@@ -1,7 +1,5 @@
 #include "Module.h"
 
-#include <utility>
-
 Module::Module(const Bus& bus, const uint8_t address, const ModuleType type, const uint8_t defaultPriority) noexcept
     : m_bus(bus)
     , m_address(address)
@@ -19,7 +17,6 @@ void Module::Tick(uint16_t tick) noexcept
     if ((tick + m_address) % m_priority != 0)
         return;
 
-    m_scanCounters.Scans++;
     auto response = Process();
 
     if (response.Success)
@@ -48,14 +45,7 @@ void Module::Tick(uint16_t tick) noexcept
 
 ScanResponse Module::Exchange(const uint16_t data, const bool forceDataExchange) const noexcept
 {
-    const auto response = m_bus.Exchange(m_address, data, forceDataExchange);
-
-    if (response.Success)
-        m_scanCounters.Retries += response.Retries;
-    else if (IsAnswering())
-        m_scanCounters.Failures++;
-
-    return response;
+    return m_bus.Exchange(m_address, data, forceDataExchange);
 }
 
 void Module::UpdateOutput(const Pin& pin) noexcept
@@ -119,11 +109,6 @@ void Module::SetName(std::string_view name) noexcept
 bool Module::IsAnswering() const noexcept
 {
     return m_priority < LowestPriority;
-}
-
-ScanCounters Module::TakeScanCounters() noexcept
-{
-    return std::exchange(m_scanCounters, {});
 }
 
 void Module::WriteDescriptor(IniWriter& iniWriter) const noexcept

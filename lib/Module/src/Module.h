@@ -5,7 +5,6 @@
 #include <Node.h>
 
 #include "ModuleType.h"
-#include "ScanCounters.h"
 
 #include <cstdint>
 #include <string>
@@ -36,10 +35,6 @@ public:
 
     // False once so many polls in a row failed that the module is polled at the lowest rate
     bool IsAnswering() const noexcept;
-
-    // What was counted since the previous call. Once a module is known not to answer, its failures are left out: they would
-    // hide the problems of the others
-    ScanCounters TakeScanCounters() noexcept;
 
     void WriteDescriptor(IniWriter& iniWriter) const noexcept;
 
@@ -77,8 +72,6 @@ private:
     uint16_t m_unconfirmedOutputs = 0; // One bit per input pin; no module has more than 16
 
     bool m_hasAnswered = false;
-
-    mutable ScanCounters m_scanCounters; // Mutable, as sending a command does not change the module
 
     void MarkConnectedOutputsUnconfirmed() noexcept;
     void ResendUnconfirmedOutputs() noexcept;

@@ -75,50 +75,6 @@ void Module_Tick_ReturnsToItsOwnPriorityAfterAFailedPoll()
     TEST_ASSERT_TRUE(polledAt == expected);
 }
 
-void Module_TakeScanCounters_CountsPollsAndRetriesSinceThePreviousCall()
-{
-    // Arrange
-    MockBus bus;
-    bus.SucceedsWhenQueueIsEmpty = true;
-    bus.QueueResponse({ .Success = true, .Retries = 2 });
-    const auto module = ModuleFactory::CreateModule(bus, ModuleType::Relais, Address, InitialData);
-
-    // Act
-    for (uint16_t tick = 0; tick < 16; tick++)
-        module->Tick(tick);
-    const auto counters = module->TakeScanCounters();
-    const auto countersAfterwards = module->TakeScanCounters();
-
-    // Assert
-    TEST_ASSERT_EQUAL(2, counters.Scans);
-    TEST_ASSERT_EQUAL(2, counters.Retries);
-    TEST_ASSERT_EQUAL(0, counters.Failures);
-    TEST_ASSERT_EQUAL(0, countersAfterwards.Scans);
-    TEST_ASSERT_EQUAL(0, countersAfterwards.Retries);
-}
-
-void Module_TakeScanCounters_LeavesOutFailuresOnceKnownNotToAnswer()
-{
-    // Arrange
-    MockBus bus; // Never answers
-    const auto module = ModuleFactory::CreateModule(bus, ModuleType::Relais, Address, InitialData);
-
-    // Act
-    uint16_t tick = 0;
-    while (module->IsAnswering())
-        module->Tick(tick++);
-    const auto whileStopping = module->TakeScanCounters();
-    for (int i = 0; i < 1024; i++)
-        module->Tick(tick++);
-    const auto whileNotAnswering = module->TakeScanCounters();
-
-    // Assert: polled every 8, 16, 32 and 64 ticks before it is every 128
-    TEST_ASSERT_EQUAL(4, whileStopping.Scans);
-    TEST_ASSERT_EQUAL(4, whileStopping.Failures);
-    TEST_ASSERT_EQUAL(8, whileNotAnswering.Scans);
-    TEST_ASSERT_EQUAL(0, whileNotAnswering.Failures);
-}
-
 int main()
 {
     UNITY_BEGIN();
@@ -126,8 +82,6 @@ int main()
     RUN_TEST(Module_Tick_PollsButtonsAndInputsEveryFourTicks);
     RUN_TEST(Module_Tick_PollsOtherModulesEveryEightTicks);
     RUN_TEST(Module_Tick_ReturnsToItsOwnPriorityAfterAFailedPoll);
-    RUN_TEST(Module_TakeScanCounters_CountsPollsAndRetriesSinceThePreviousCall);
-    RUN_TEST(Module_TakeScanCounters_LeavesOutFailuresOnceKnownNotToAnswer);
 
     return UNITY_END();
 }

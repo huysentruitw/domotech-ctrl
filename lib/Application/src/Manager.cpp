@@ -69,10 +69,17 @@ void Manager::ProcessNext() noexcept
         m_scanLed.Toggle();
 
     LockGuard guard(m_syncRoot);
+    m_scanHistory.Add(m_bus.TakeCounters()); // Commands sent since the previous poll
+
     for (const auto& module : m_modules)
     {
+        const bool wasAnswering = module->IsAnswering();
         module->Tick(m_tick);
-        m_scanHistory.Add(module->TakeScanCounters());
+
+        auto counters = m_bus.TakeCounters();
+        if (!wasAnswering)
+            counters.Failures = 0; // Already known, and would hide the problems of the other modules
+        m_scanHistory.Add(counters);
     }
 
     m_tick++;
@@ -95,6 +102,7 @@ DetectModulesResult Manager::DetectModules() noexcept
     ModuleScanner scanner(m_bus);
     auto detectedModules = scanner.DetectModules(
         [&](uint8_t address) { return m_modules.TryGetModuleByAddress(address) != nullptr; });
+    m_bus.TakeCounters(); // Not for the history: most addresses have no module, so they do not answer
 
     const auto numberOfDetectedModules = detectedModules.size();
     m_modules.Add(std::move(detectedModules));

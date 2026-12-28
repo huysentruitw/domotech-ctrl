@@ -2,7 +2,6 @@
 
 #include <cstdint>
 
-// Never jumps, and is always known, unlike the time of day
 class IUptimeClock
 {
 public:

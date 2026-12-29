@@ -20,6 +20,12 @@ namespace
         const auto expected = "SecondsAgo=" + std::to_string(secondsAgo) + "\nScans,Retries,Failures\n" + minutes;
         TEST_ASSERT_EQUAL_STRING(expected.c_str(), history.Describe().c_str());
     }
+
+    void ExpectModules(const std::string& modules, const ScanHistory& history) noexcept
+    {
+        const auto expected = "Address,Scans,Retries,Failures\n" + modules;
+        TEST_ASSERT_EQUAL_STRING(expected.c_str(), history.DescribeModules().c_str());
+    }
 }
 
 void setUp(void)
@@ -171,6 +177,89 @@ void ScanHistory_NoScansForMoreThanADay_ForgetsTheMinutesBefore()
     expectOnlyZerosBefore("1\n");
 }
 
+void ScanHistory_Modules_HaveTheirOwnCounts()
+{
+    // Arrange
+    ScanHistory history(uptimeClock);
+
+    // Act: in two different hours, and without waiting for the last minute to end
+    history.OnAnswered(OtherAddress, 0);
+    history.OnAnswered(Address, 2);
+    history.OnNotAnswered(Address);
+    uptimeClock.SecondsSinceStart += 60 * 60;
+    history.OnAnswered(Address, 1);
+
+    // Assert
+    ExpectModules("11,3,3,1\n13,1,0,0\n", history);
+}
+
+void ScanHistory_ModuleStopsAnswering_HasNoLineOnceItsFailuresAreForgotten()
+{
+    // Arrange
+    ScanHistory history(uptimeClock);
+    history.OnAnswered(Address, 0);
+
+    // Act & Assert
+    for (int i = 0; i < 20; i++)
+        history.OnNotAnswered(Address);
+    ExpectModules("11,6,0,5\n", history);
+
+    uptimeClock.SecondsSinceStart += ScanHistory::MaxHours * 60 * 60;
+    history.OnNotAnswered(Address);
+    ExpectModules("", history);
+}
+
+void ScanHistory_AddressThatNeverAnswered_HasNoLine()
+{
+    // Arrange
+    ScanHistory history(uptimeClock);
+
+    // Act: like when detecting modules
+    for (int address = 1; address < 128; address++)
+        history.OnNotAnswered(address);
+
+    // Assert
+    ExpectModules("", history);
+}
+
+void ScanHistory_ModuleCounts_AreForgottenAfterADay()
+{
+    // Arrange
+    ScanHistory history(uptimeClock);
+    history.OnAnswered(Address, 2);
+
+    // Act & Assert: the hour of the first scan is the oldest one that counts, and then no longer
+    for (size_t hour = 1; hour < ScanHistory::MaxHours; hour++)
+    {
+        uptimeClock.SecondsSinceStart += 60 * 60;
+        history.OnAnswered(Address, 0);
+    }
+    ExpectModules("11,24,2,0\n", history);
+
+    uptimeClock.SecondsSinceStart += 60 * 60;
+    history.OnAnswered(Address, 0);
+    ExpectModules("11,24,0,0\n", history);
+
+    // The slots are used again by now
+    uptimeClock.SecondsSinceStart += 60 * 60;
+    history.OnAnswered(Address, 1);
+    ExpectModules("11,24,1,0\n", history);
+}
+
+void ScanHistory_NoScansForMoreThanADay_ForgetsTheModules()
+{
+    // Arrange
+    ScanHistory history(uptimeClock);
+    history.OnAnswered(Address, 2);
+
+    // Act & Assert
+    uptimeClock.SecondsSinceStart += (ScanHistory::MaxHours + 5) * 60 * 60;
+    ExpectModules("", history);
+
+    history.OnAnswered(OtherAddress, 0);
+    ExpectModules("13,1,0,0\n", history);
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -183,6 +272,11 @@ int main()
     RUN_TEST(ScanHistory_AddressThatNeverAnswered_HasNoFailures);
     RUN_TEST(ScanHistory_MoreThanADay_ForgetsTheOldestMinutes);
     RUN_TEST(ScanHistory_NoScansForMoreThanADay_ForgetsTheMinutesBefore);
+    RUN_TEST(ScanHistory_Modules_HaveTheirOwnCounts);
+    RUN_TEST(ScanHistory_ModuleStopsAnswering_HasNoLineOnceItsFailuresAreForgotten);
+    RUN_TEST(ScanHistory_AddressThatNeverAnswered_HasNoLine);
+    RUN_TEST(ScanHistory_ModuleCounts_AreForgottenAfterADay);
+    RUN_TEST(ScanHistory_NoScansForMoreThanADay_ForgetsTheModules);
 
     return UNITY_END();
 }

@@ -1,0 +1,18 @@
+type: http_request
+model: http_request
+id: rq_Sm6dTq3XvR
+createdAt: 2026-12-29T12:40:00.000000
+updatedAt: 2026-12-29T12:40:00.000000
+workspaceId: wk_u8HifqEVo2
+folderId: null
+authentication: {}
+authenticationType: null
+body: {}
+bodyType: null
+description: ''
+headers: []
+method: GET
+name: Scans per module
+sortPriority: 1560.0
+url: ${[ api_uri ]}/diagnostics/scanning/modules
+urlParameters: []

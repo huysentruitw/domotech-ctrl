@@ -5,6 +5,7 @@ import { DeviceClient } from '../api/device';
 import { backupFileName } from '../domain/backup';
 import { useStore } from '../state/store';
 import { useDeviceData } from './hooks';
+import { ModuleErrors } from './ModuleErrors';
 import { ScanHistory } from './ScanHistory';
 
 const loadDiagnostics = (client: DeviceClient) => client.getDiagnostics();
@@ -272,6 +273,7 @@ export function DevicePanel() {
           <Info />
           <Diagnostics />
           <ScanHistory />
+          <ModuleErrors />
           <Files />
           <Backup />
           <Password />

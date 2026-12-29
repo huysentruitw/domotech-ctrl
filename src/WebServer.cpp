@@ -791,6 +791,16 @@ esp_err_t scanning_diagnostics_handler(httpd_req_t *req)
     return httpd_resp_send(req, history.data(), history.size());
 }
 
+esp_err_t scanning_modules_diagnostics_handler(httpd_req_t *req)
+{
+    const auto* context = (WebServerContext*)req->user_ctx;
+    httpd_resp_set_hdr(req, "Connection", "close");
+    httpd_resp_set_type(req, "text/plain");
+
+    const std::string modules = context->scanHistory->DescribeModules();
+    return httpd_resp_send(req, modules.data(), modules.size());
+}
+
 // Body: the new password as is, at most ApiPassword::MaxLength printable ASCII characters without surrounding spaces.
 // While no password is set anyone may set one; after that, changing it takes the current one like any other request.
 esp_err_t password_handler(httpd_req_t *req)
@@ -996,7 +1006,7 @@ bool WebServer::Start(std::string_view version, IStorage& storage, Manager& mana
     httpd_handle_t server = NULL;
 
     config.stack_size = 8192;
-    config.max_uri_handlers = 19; // Exactly the handlers registered below; raise when adding one
+    config.max_uri_handlers = 20; // Exactly the handlers registered below; raise when adding one
     config.uri_match_fn = httpd_uri_match_wildcard;
 
     const bool started = httpd_start(&server, &config) == ESP_OK;
@@ -1145,6 +1155,15 @@ bool WebServer::Start(std::string_view version, IStorage& storage, Manager& mana
             .user_ctx  = &context,
         };
         httpd_register_uri_handler(server, &scanning_diagnostics_uri);
+
+        httpd_uri_t scanning_modules_diagnostics_uri =
+        {
+            .uri       = "/diagnostics/scanning/modules",
+            .method    = HTTP_GET,
+            .handler   = RequirePassword<scanning_modules_diagnostics_handler>,
+            .user_ctx  = &context,
+        };
+        httpd_register_uri_handler(server, &scanning_modules_diagnostics_uri);
 
         httpd_uri_t reset_uri =
         {

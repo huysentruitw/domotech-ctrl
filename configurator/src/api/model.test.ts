@@ -287,16 +287,17 @@ describe('password', () => {
 });
 
 describe('the scan history', () => {
-  it('turns how long ago a minute ended into a time', () => {
-    const text = 'SecondsAgo,Scans,Retries,Failures\n65,6200,2,1\n5,6180,0,0\n';
+  it('has a time for each minute, and zeros for what is left out', () => {
+    const text = 'SecondsAgo=5\nScans,Retries,Failures\n6200,2,1\n6190,3\n6180\n';
     expect(parseScanHistory(text, 1_000_000)).toEqual([
-      { endedAt: 935_000, scans: 6200, retries: 2, failures: 1 },
+      { endedAt: 875_000, scans: 6200, retries: 2, failures: 1 },
+      { endedAt: 935_000, scans: 6190, retries: 3, failures: 0 },
       { endedAt: 995_000, scans: 6180, retries: 0, failures: 0 },
     ]);
   });
 
   it('is empty in the first minute', () => {
-    expect(parseScanHistory('SecondsAgo,Scans,Retries,Failures\n', 1_000_000)).toEqual([]);
+    expect(parseScanHistory('SecondsAgo=40\nScans,Retries,Failures\n', 1_000_000)).toEqual([]);
   });
 });
 

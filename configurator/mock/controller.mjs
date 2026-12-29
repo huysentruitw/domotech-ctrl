@@ -298,9 +298,9 @@ export function createMockController({ restartMs = 2000 } = {}) {
       const retries = isBad ? Math.floor(random(minute) * 9) : random(minute) > 0.99 ? 1 : 0;
       const failures = isBad && random(minute + 0.5) > 0.6 ? 2 : 0;
       const scans = 6200 + Math.floor(random(minute + 0.25) * 120) - retries * 40 - failures * 150;
-      return `${(seconds % 60) + minutesAgo * 60},${scans},${retries},${failures}\n`;
+      return `${[scans, retries, failures].join(',').replace(/(,0)+$/, '')}\n`;
     });
-    return `SecondsAgo,Scans,Retries,Failures\n${lines.join('')}`;
+    return `SecondsAgo=${seconds % 60}\nScans,Retries,Failures\n${lines.join('')}`;
   }
 
   const routes = {

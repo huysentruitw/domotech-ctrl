@@ -402,15 +402,14 @@ export interface ScanMinute {
   failures: number;
 }
 
-/** The controller tells how long ago each minute ended, as it may not know the time */
+/** One line per minute, without the zeros at the end. The controller tells how long ago the last one ended, as it may not know the time */
 export function parseScanHistory(text: string, now: number): ScanMinute[] {
-  return text
-    .split(/\r?\n/)
-    .filter((line) => /^\d+(,\d+){3}/.test(line))
-    .map((line) => {
-      const [secondsAgo, scans, retries, failures] = line.split(',').map(Number);
-      return { endedAt: now - secondsAgo * 1000, scans, retries, failures };
-    });
+  const lastEndedAt = now - Number(/^SecondsAgo=(\d+)/m.exec(text)?.[1] ?? 0) * 1000;
+  const lines = text.split(/\r?\n/).filter((line) => /^\d+(,\d+){0,2}$/.test(line));
+  return lines.map((line, i) => {
+    const [scans, retries = 0, failures = 0] = line.split(',').map(Number);
+    return { endedAt: lastEndedAt - (lines.length - 1 - i) * 60_000, scans, retries, failures };
+  });
 }
 
 export function parseDetectedModules(text: string): number | null {

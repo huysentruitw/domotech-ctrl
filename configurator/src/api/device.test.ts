@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createMockController } from '../../mock/controller.mjs';
 import { DeviceClient } from './device';
 import { deviceCall, DeviceError } from './transport';
 
@@ -10,6 +11,14 @@ describe('the scan history', () => {
 
   beforeEach(() => {
     vi.mocked(deviceCall).mockReset();
+  });
+
+  it('has a full day from the mock controller', async () => {
+    vi.mocked(deviceCall).mockImplementation(async (_host, path) => createMockController().handle('GET', path)[1]);
+    const minutes = await client.getScanHistory();
+    expect(minutes).toHaveLength(24 * 60);
+    expect(minutes!.some((minute) => minute.failures > 0)).toBe(true);
+    expect(Math.abs(Date.now() - minutes!.at(-1)!.endedAt)).toBeLessThan(61_000);
   });
 
   it('is null when the firmware does not have it yet', async () => {

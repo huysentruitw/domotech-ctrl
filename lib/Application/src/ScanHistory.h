@@ -26,8 +26,8 @@ public:
     void OnAnswered(uint8_t address, uint8_t retries) noexcept override;
     void OnNotAnswered(uint8_t address) noexcept override;
 
-    // One line per finished minute, the oldest first. Tells how long ago a minute ended instead of the time of day, which
-    // may not be known yet
+    // One line per finished minute, the oldest first and without the zeros at the end. Starts with how long ago the last one
+    // ended instead of the time of day, which may not be known yet
     std::string Describe() noexcept;
 
 private:

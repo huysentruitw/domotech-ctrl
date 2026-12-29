@@ -54,7 +54,7 @@ void ScanHistory::AddMinute(const Minute& minute) noexcept
 
 std::string ScanHistory::Describe() noexcept
 {
-    constexpr size_t TypicalLineLength = 20;
+    constexpr size_t TypicalLineLength = 8;
 
     std::vector<Minute> minutes;
     size_t oldest;
@@ -70,16 +70,15 @@ std::string ScanHistory::Describe() noexcept
         secondsSinceLast = secondsSinceStart % 60;
     }
 
-    std::string text = "SecondsAgo,Scans,Retries,Failures\n";
+    std::string text = "SecondsAgo=" + std::to_string(secondsSinceLast) + "\nScans,Retries,Failures\n";
     text.reserve(text.size() + minutes.size() * TypicalLineLength);
 
-    char line[48];
+    char line[24];
     for (size_t i = 0; i < minutes.size(); i++)
     {
         const auto& minute = minutes[(oldest + i) % minutes.size()];
-        const size_t secondsAgo = (minutes.size() - 1 - i) * 60 + secondsSinceLast;
-        const int length = snprintf(line, sizeof(line), "%u,%u,%u,%u\n",
-            (unsigned)secondsAgo, (unsigned)minute.Scans, (unsigned)minute.Retries, (unsigned)minute.Failures);
+        const char* format = minute.Failures > 0 ? "%u,%u,%u\n" : minute.Retries > 0 ? "%u,%u\n" : "%u\n";
+        const int length = snprintf(line, sizeof(line), format, (unsigned)minute.Scans, (unsigned)minute.Retries, (unsigned)minute.Failures);
         text.append(line, length);
     }
 

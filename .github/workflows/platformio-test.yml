@@ -19,7 +19,7 @@ on:
       - '**.md'
 
 jobs:
-  build-and-test:
+  test-firmware:
     runs-on: ubuntu-latest
 
     steps:
@@ -30,31 +30,6 @@ jobs:
       uses: actions/setup-python@v7
       with:
         python-version: '3.13' # 3.15 has no pydantic-core wheels, which ESP-IDF's Python env needs
-
-    - name: Install PlatformIO
-      run: |
-        python -m pip install --upgrade pip
-        pip install platformio
-
-    - name: Verify platformio installation
-      run: pio --version
-
-    - name: Run PlatformIO tests for native environment
-      run: |
-        # Run the tests only for native environment
-        pio test -e native
-
-  sanitizers:
-    runs-on: ubuntu-latest
-
-    steps:
-    - name: Checkout repository
-      uses: actions/checkout@v7
-
-    - name: Setup Python
-      uses: actions/setup-python@v7
-      with:
-        python-version: '3.13' # Same as the other jobs
 
     - name: Install PlatformIO
       run: |

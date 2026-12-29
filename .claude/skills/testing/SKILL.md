@@ -19,9 +19,10 @@ One test folder: `pio test -e native -f Filtering/test_LightFilter`. Use this wh
 - If `pio` is not on the PATH, it is in `~/.platformio/penv/Scripts` (Windows) or `~/.platformio/penv/bin`. The native tests
   need a host `g++`.
 - `npm run typecheck` leaves an untracked `tsconfig.tsbuildinfo` behind: do not commit it.
-- CI runs all of these, but does not build the Tauri desktop app.
-- `native-sanitizers` runs the same tests under address and undefined behavior sanitizers, on Linux and macOS only. When
-  that CI job fails and the normal tests pass, look for memory errors: the reports are in the step "Show sanitizer reports".
+- CI runs all of these, but does not build the Tauri desktop app. It runs the native tests once, as `native-sanitizers`: the
+  same tests under address and undefined behavior sanitizers, on Linux and macOS only.
+- When the CI job `test-firmware` fails and the native tests pass on your computer, look for memory errors: the reports are
+  in the step "Show sanitizer reports".
 
 ## Writing a firmware test
 

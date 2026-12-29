@@ -8,12 +8,14 @@ import {
   parseKnownFilters,
   parseLearnedOutput,
   parseModuleDescriptors,
+  parseScanHistory,
   type DeviceInfo,
   type FilterConfig,
   type FilterDefinition,
   type FilterTypeDef,
   type ModuleInfo,
   type ModuleUpdate,
+  type ScanMinute,
 } from './model';
 import { DeviceError, deviceCall, type DeviceRequest } from './transport';
 
@@ -90,6 +92,16 @@ export class DeviceClient {
 
   async getDiagnostics(): Promise<string> {
     return this.call('/diagnostics');
+  }
+
+  /** Null when the firmware does not have it yet */
+  async getScanHistory(): Promise<ScanMinute[] | null> {
+    try {
+      return parseScanHistory(await this.call('/diagnostics/scanning'), Date.now());
+    } catch (error) {
+      if (error instanceof DeviceError && error.status === 404) return null;
+      throw error;
+    }
   }
 
   async listFiles(): Promise<string[]> {

@@ -9,8 +9,9 @@
     #define REPLY_BACKOFF()
 #endif
 
-Bus::Bus(const BusDriver& driver) noexcept
+Bus::Bus(const BusDriver& driver, IDiagnosticEventListener& diagnosticEventListener) noexcept
     : m_driver(driver)
+    , m_diagnosticEventListener(diagnosticEventListener)
     , m_syncRoot()
 {
 }
@@ -24,9 +25,13 @@ ScanResponse Bus::Exchange(const uint8_t address, const uint16_t data, const boo
         auto response = ExchangeInternal(address, data, forceDataExchange);
 
         if (response.Success)
+        {
+            m_diagnosticEventListener.OnAnswered(address, i);
             return response;
+        }
     }
 
+    m_diagnosticEventListener.OnNotAnswered(address);
     return ScanResponse { .Success = false };
 }
 

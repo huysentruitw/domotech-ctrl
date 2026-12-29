@@ -81,6 +81,12 @@ The firmware targets the ESP32-S3-DevKitC-1 with an ESP32-S3-WROOM-1 N16R8 modul
 from it. `GET /` and `GET /diagnostics` show internal RAM and PSRAM separately. `GET /diagnostics` also lists the
 modules that do not answer on the bus, and why the controller last restarted.
 
+`GET /diagnostics/scanning` shows how well the modules could be polled in the last 24 hours, since the controller started
+at most. It has one line for each minute, the oldest first: the scans (polls and commands), the retries before a module
+answered, and the scans that got no answer at all. Zeros at the end of a line are left out, and the first line tells how
+many seconds ago the last minute ended. When a module stops answering, only its first five failures count. The
+configurator shows this as charts. Many retries or failures point to a bad cable or connector.
+
 A watchdog restarts the controller when the loop that handles the modules and filters hangs for 30 seconds.
 
 ## Building and Testing

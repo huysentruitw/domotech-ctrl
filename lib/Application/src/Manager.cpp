@@ -14,13 +14,12 @@
 #define MODULES_FILE_NAME "Modules.ini"
 #define FILTERS_FILE_NAME "Filter.ini"
 
-Manager::Manager(IStorage& storage, IBridge& bridge, const ILocalClock& clock) noexcept
+Manager::Manager(Bus& bus, IStorage& storage, IBridge& bridge, const ILocalClock& clock) noexcept
     : m_syncRoot(true)
+    , m_bus(bus)
     , m_storage(storage)
     , m_bridge(bridge)
     , m_clock(clock)
-    , m_busDriver()
-    , m_bus(m_busDriver)
     , m_modules(storage, MODULES_FILE_NAME)
     , m_filters(storage, FILTERS_FILE_NAME)
     , m_filterStates(storage)
@@ -30,8 +29,6 @@ Manager::Manager(IStorage& storage, IBridge& bridge, const ILocalClock& clock) n
 void Manager::Start() noexcept
 {
     LockGuard guard(m_syncRoot);
-
-    m_busDriver.Init();
 
     m_modules.LoadFromFile(
         [&](ModuleType type, uint8_t address, uint16_t initialData)

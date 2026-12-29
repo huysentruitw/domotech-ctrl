@@ -391,6 +391,27 @@ export function parseLearnedOutput(text: string): number | null {
   return match ? Number(match[1]) : null;
 }
 
+export interface ScanMinute {
+  /** In milliseconds since 1970 */
+  endedAt: number;
+  /** Polls and commands, answered or not */
+  scans: number;
+  /** Extra attempts it took before a module answered */
+  retries: number;
+  /** Scans without an answer, not even after the retries */
+  failures: number;
+}
+
+/** One line per minute, without the zeros at the end. The controller tells how long ago the last one ended, as it may not know the time */
+export function parseScanHistory(text: string, now: number): ScanMinute[] {
+  const lastEndedAt = now - Number(/^SecondsAgo=(\d+)/m.exec(text)?.[1] ?? 0) * 1000;
+  const lines = text.split(/\r?\n/).filter((line) => /^\d+(,\d+){0,2}$/.test(line));
+  return lines.map((line, i) => {
+    const [scans, retries = 0, failures = 0] = line.split(',').map(Number);
+    return { endedAt: lastEndedAt - (lines.length - 1 - i) * 60_000, scans, retries, failures };
+  });
+}
+
 export function parseDetectedModules(text: string): number | null {
   const match = /Found\s+(\d+)/i.exec(text);
   return match ? Number(match[1]) : null;

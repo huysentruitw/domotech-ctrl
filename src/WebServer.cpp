@@ -42,6 +42,7 @@ struct WebServerContext
     Wifi* wifi;
     const HomeAssistantBridge* homeAssistantBridge;
     ApiPassword* apiPassword;
+    const ScanHistory* scanHistory;
 };
 
 static std::string ReadAuthorizationHeader(httpd_req_t *req)
@@ -780,6 +781,16 @@ esp_err_t diagnostics_handler(httpd_req_t *req)
     return ESP_OK;
 }
 
+esp_err_t scanning_diagnostics_handler(httpd_req_t *req)
+{
+    const auto* context = (WebServerContext*)req->user_ctx;
+    httpd_resp_set_hdr(req, "Connection", "close");
+    httpd_resp_set_type(req, "text/plain");
+
+    const std::string history = context->scanHistory->Describe();
+    return httpd_resp_send(req, history.data(), history.size());
+}
+
 // Body: the new password as is, at most ApiPassword::MaxLength printable ASCII characters without surrounding spaces.
 // While no password is set anyone may set one; after that, changing it takes the current one like any other request.
 esp_err_t password_handler(httpd_req_t *req)
@@ -967,7 +978,7 @@ esp_err_t reset_handler(httpd_req_t *req)
     return ESP_OK;
 }
 
-bool WebServer::Start(std::string_view version, IStorage& storage, Manager& manager, SystemClock& systemClock, Wifi& wifi, const HomeAssistantBridge& homeAssistantBridge, ApiPassword& apiPassword) noexcept
+bool WebServer::Start(std::string_view version, IStorage& storage, Manager& manager, SystemClock& systemClock, Wifi& wifi, const HomeAssistantBridge& homeAssistantBridge, ApiPassword& apiPassword, const ScanHistory& scanHistory) noexcept
 {
     static WebServerContext context
     {
@@ -978,13 +989,14 @@ bool WebServer::Start(std::string_view version, IStorage& storage, Manager& mana
         .wifi = &wifi,
         .homeAssistantBridge = &homeAssistantBridge,
         .apiPassword = &apiPassword,
+        .scanHistory = &scanHistory,
     };
 
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     httpd_handle_t server = NULL;
 
     config.stack_size = 8192;
-    config.max_uri_handlers = 18; // Exactly the handlers registered below; raise when adding one
+    config.max_uri_handlers = 19; // Exactly the handlers registered below; raise when adding one
     config.uri_match_fn = httpd_uri_match_wildcard;
 
     const bool started = httpd_start(&server, &config) == ESP_OK;
@@ -1124,6 +1136,15 @@ bool WebServer::Start(std::string_view version, IStorage& storage, Manager& mana
             .user_ctx  = &context,
         };
         httpd_register_uri_handler(server, &diagnostics_uri);
+
+        httpd_uri_t scanning_diagnostics_uri =
+        {
+            .uri       = "/diagnostics/scanning",
+            .method    = HTTP_GET,
+            .handler   = RequirePassword<scanning_diagnostics_handler>,
+            .user_ctx  = &context,
+        };
+        httpd_register_uri_handler(server, &scanning_diagnostics_uri);
 
         httpd_uri_t reset_uri =
         {

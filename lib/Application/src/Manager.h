@@ -31,7 +31,7 @@ using ChunkSinkFn = FunctionRef<bool(std::string_view chunk)>;
 class Manager final : public IGraphAccess
 {
 public:
-    Manager(IStorage& storage, IBridge& bridge, const ILocalClock& clock) noexcept;
+    Manager(Bus& bus, IStorage& storage, IBridge& bridge, const ILocalClock& clock) noexcept;
 
     void Start() noexcept;
     void ProcessNext() noexcept;
@@ -55,11 +55,10 @@ public:
 
 private:
     Lock m_syncRoot;
+    Bus& m_bus;
     IStorage& m_storage;
     IBridge& m_bridge;
     const ILocalClock& m_clock;
-    BusDriver m_busDriver;
-    Bus m_bus;
     ModuleCollection m_modules;
     IrCodeLearner m_irCodeLearner;
     FilterCollection m_filters;

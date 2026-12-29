@@ -1,7 +1,8 @@
 import { useReactFlow } from '@xyflow/react';
-import { createContext, useCallback, useContext, useMemo } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 
+import { DeviceClient } from '../api/device';
 import type { ModuleInfo } from '../api/model';
 import { applyIrCodes, applyModuleSettings, applyNames, computeChanges, computeModuleChanges, describeUpdate, validateDraft, type Change } from '../domain/draft';
 import type { Highlight } from '../domain/overview';
@@ -74,6 +75,36 @@ export function useModule(address: number): ModuleInfo | undefined {
 /** The key of a module or pin, see NameDraft */
 export function useNameEdited(key: string): boolean {
   return useStore((s) => s.names[key] !== undefined);
+}
+
+/** Loads something from the controller that is not part of the store. Pass a `load` that stays the same function */
+export function useDeviceData<T>(load: (client: DeviceClient) => Promise<T>, autoRefreshMs?: number) {
+  const host = useStore((s) => s.host);
+  const password = useStore((s) => s.password);
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    try {
+      setData(await load(new DeviceClient(host, password)));
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
+    }
+  }, [host, password, load]);
+
+  useEffect(() => {
+    void refresh();
+    if (!autoRefreshMs) return;
+    const timer = setInterval(() => void refresh(), autoRefreshMs);
+    return () => clearInterval(timer);
+  }, [refresh, autoRefreshMs]);
+
+  return { data, error, loading, refresh };
 }
 
 export type FilterStatus = 'new' | 'edited' | 'applied';

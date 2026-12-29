@@ -1,7 +1,9 @@
 #include <ApiPassword.h>
+#include <Bus.h>
 #include <HomeAssistantBridge.h>
 #include <LittleFsStorage.h>
 #include <Manager.h>
+#include <ScanHistory.h>
 #include <Wifi.h>
 
 #include "FirmwareRollback.h"
@@ -32,7 +34,10 @@ LittleFsStorage storage;
 Wifi wifi;
 HomeAssistantBridge homeAssistantBridge;
 SystemClock systemClock(POSIX_TIMEZONE);
-Manager manager(storage, homeAssistantBridge, systemClock);
+BusDriver busDriver;
+ScanHistory scanHistory(systemClock);
+Bus bus(busDriver, scanHistory);
+Manager manager(bus, storage, homeAssistantBridge, systemClock);
 Sha256PasswordHasher passwordHasher;
 KeyVaultPasswordHashStore passwordHashStore;
 ApiPassword apiPassword(passwordHasher, passwordHashStore);
@@ -121,6 +126,7 @@ extern "C" void app_main()
     // The modules and filters must not wait for Wi-Fi: after a power cut the router may take minutes, or stay away
     homeAssistantBridge.Init(secrets.HaMqttUri, secrets.HaMqttUser, secrets.HaMqttPass, FIRMWARE_VERSION, manager);
     systemClock.Init();
+    busDriver.Init();
     manager.Start();
 
     xTaskCreate(
@@ -149,7 +155,8 @@ extern "C" void app_main()
         systemClock,
         wifi,
         homeAssistantBridge,
-        apiPassword);
+        apiPassword,
+        scanHistory);
 
     if (webServerStarted)
         FirmwareRollback::MarkValid();

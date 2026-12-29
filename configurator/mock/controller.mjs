@@ -286,12 +286,30 @@ export function createMockController({ restartMs = 2000 } = {}) {
     ].join('\n');
   }
 
+  // A day in which one module had a bad connection for a while. Depends on the time only, so a minute keeps its values
+  function scanHistory() {
+    const seconds = Math.floor(Date.now() / 1000);
+    const lastMinute = Math.floor(seconds / 60);
+    const random = (seed) => Math.abs(Math.sin(seed) * 10_000) % 1;
+    const lines = Array.from({ length: 24 * 60 }, (_, i) => {
+      const minutesAgo = 24 * 60 - 1 - i;
+      const minute = lastMinute - minutesAgo;
+      const isBad = minutesAgo >= 380 && minutesAgo < 425;
+      const retries = isBad ? Math.floor(random(minute) * 9) : random(minute) > 0.99 ? 1 : 0;
+      const failures = isBad && random(minute + 0.5) > 0.6 ? 2 : 0;
+      const scans = 6200 + Math.floor(random(minute + 0.25) * 120) - retries * 40 - failures * 150;
+      return `${[scans, retries, failures].join(',').replace(/(,0)+$/, '')}\n`;
+    });
+    return `SecondsAgo=${seconds % 60}\nScans,Retries,Failures\n${lines.join('')}`;
+  }
+
   const routes = {
     'GET /': () => [200, info()],
     'GET /known-filters': () => [200, knownFilters()],
     'GET /configuration/modules': () => [200, moduleDescriptors()],
     'GET /files': () => [200, ['Modules.ini', ...(filters.length ? ['Filter.ini'] : [])].join('\n') + '\n'],
     'GET /diagnostics': () => [200, `Modules not answering: none\n\nLast restart: power on\n\nInternal RAM free: 251648 bytes\nInternal RAM minimum free: 240296 bytes\nInternal RAM largest free block: 155648 bytes\n\nPSRAM free: 8204312 bytes\nPSRAM minimum free: 8190104 bytes\nPSRAM largest free block: 8126464 bytes\n\nTask             Minimum free stack (bytes)\nhttpd            5452\nmock             9999\n`],
+    'GET /diagnostics/scanning': () => [200, scanHistory()],
     'POST /configuration/detect-modules': () => {
       const found = UNDETECTED_MODULES.filter((m) => !modules.some((x) => x.address === m.address));
       modules.push(...structuredClone(found));

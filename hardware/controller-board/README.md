@@ -36,5 +36,5 @@ A high level switches a relay on. **The firmware does not control these two rela
 1. Print `docs/print-1-to-1.pdf` at 100% and measure that the outline is 110 x 72 mm.
 2. Put the ESP32 board on it. The sockets fit two row spacings: 25.4 mm (outer row) and 22.86 mm (inner row).
 3. Put the print in the housing. Pads stay at least 3.6 mm away from the long edges.
-4. Check the height under the cover: the ESP32 board on its sockets is about 16 mm high, and C4 and L1 may be higher.
-5. Check that the coil L1 has a pitch of 5 mm, is at most 12 mm wide and handles 1.2 A.
+4. Check the height under the cover: the ESP32 board on its sockets is about 16 mm high, and C4 may be higher.
+5. Check that the coil L1 is a Neosid Sd75 of 100 uH (7.5 x 4.6 mm, pitch 5 mm). It is rated for 380 mA.

@@ -55,7 +55,7 @@ private:
     const ILocalClock* const m_clock;
     ClimateMode m_mode = ClimateMode::Heat;
     ClimatePreset m_preset = ClimatePreset::Day;
-    std::optional<uint16_t> m_lastSwitchMinute; // Of the week; nothing until the schedule was followed
+    std::optional<WeeklySchedule::SwitchTime> m_lastSwitchTime; // Nothing until the schedule was followed
     std::optional<float> m_overrideTemperature;
     std::optional<float> m_currentTemperature;
     uint16_t m_timeSinceSwitchIn100Ms = MinimumSwitchIntervalIn100Ms;

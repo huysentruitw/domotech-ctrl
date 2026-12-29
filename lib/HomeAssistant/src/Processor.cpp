@@ -3,6 +3,7 @@
 
 #include <LockGuard.h>
 
+#include <utility>
 
 #ifndef NATIVE_BUILD
     #include "esp_log.h"
@@ -145,7 +146,7 @@ void Processor::OnCompleteDeviceRegistration(const BridgeEvent& event) noexcept
     std::string_view id = event.GetDeviceId();
     ESP_LOGI(TAG, "OnCompleteDeviceRegistration (Id: %.*s)", (int)id.length(), id.data());
     if (auto device = TryGetDeviceById(id))
-        PublishDevice(*device, true);
+        PublishDevice(std::move(device), true);
 }
 
 void Processor::OnUnregisterDevice(const BridgeEvent& event) noexcept
@@ -189,7 +190,7 @@ void Processor::OnPublishNextDiscovery() noexcept
     }
 
     if (device)
-        PublishDevice(*device, false);
+        PublishDevice(std::move(device), false);
 
     if (hasMore)
         m_eventBus.EnqueueEvent(BridgeEvent::PublishNextDiscovery());
@@ -215,27 +216,27 @@ void Processor::OnShutdown() noexcept
     ESP_LOGI(TAG, "OnShutdown");
 }
 
-void Processor::PublishDevice(IDevice& device, bool subscribe) noexcept
+void Processor::PublishDevice(std::shared_ptr<IDevice> device, bool subscribe) noexcept
 {
+    std::string discoveryTopic;
+    std::string discoveryPayload;
     std::vector<StateMessage> states;
     m_graph.RunWithGraphLocked([&]
     {
         if (subscribe)
-            device.SubscribeToStateChanges();
+            device->SubscribeToStateChanges();
 
-        states = device.BuildStateMessages();
+        discoveryTopic = device->BuildDiscoveryTopic();
+        discoveryPayload = device->BuildDiscoveryPayload();
+        states = device->BuildStateMessages();
+
+        // When it was replaced meanwhile, this destroys it, which disconnects its pin from a filter that is still in use
+        device.reset();
     });
 
-    PublishDeviceDiscovery(device);
+    ESP_LOGI(TAG, "PublishDevice (Topic: %s)", discoveryTopic.c_str());
+    m_mqttClient.Publish(discoveryTopic.c_str(), discoveryPayload.c_str(), false);
     PublishStates(states);
-}
-
-void Processor::PublishDeviceDiscovery(const IDevice& device) noexcept
-{
-    std::string_view id = device.GetId();
-    ESP_LOGI(TAG, "PublishDeviceDiscovery (Id: %.*s)", (int)id.length(), id.data());
-
-    m_mqttClient.Publish(device.BuildDiscoveryTopic().c_str(), device.BuildDiscoveryPayload().c_str(), false);
 }
 
 void Processor::PublishStates(const std::vector<StateMessage>& states) noexcept

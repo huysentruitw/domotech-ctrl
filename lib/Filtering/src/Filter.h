@@ -6,10 +6,14 @@
 #include "FilterType.h"
 #include "WeeklySchedule.h"
 
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
+
+using PinConnections = std::vector<std::pair<std::shared_ptr<Pin>, std::shared_ptr<Pin>>>; // (input, output)
 
 class Filter : public Node
 {
@@ -39,6 +43,12 @@ public:
     const WeeklySchedule& GetSchedule() const noexcept { return m_schedule; }
     bool TrySetSchedule(std::string_view schedule) noexcept { return m_schedule.TrySet(schedule); }
 
+    // The name, settings, members and schedule of a filter of the same type
+    void CopyConfiguration(const Filter& other) noexcept;
+
+    // Connects it to modules. A connection that stays is not made again: that could switch a relay
+    void SetConnections(const PinConnections& connections) noexcept;
+
 protected:
     void DefineMemberTypes(std::span<const FilterType> types) noexcept;
     void DefineScheduleValues(std::span<const std::string_view> values) noexcept;
@@ -49,4 +59,5 @@ private:
     std::span<const FilterType> m_memberTypes;
     std::vector<std::string> m_members;
     WeeklySchedule m_schedule;
+    std::vector<std::pair<std::weak_ptr<Pin>, std::weak_ptr<Pin>>> m_connections; // Weak, as modules own their pins
 };

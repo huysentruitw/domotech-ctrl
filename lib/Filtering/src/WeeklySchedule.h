@@ -19,6 +19,8 @@ public:
     {
         uint16_t MinuteOfWeek; // Since Monday 00:00
         uint8_t Value; // Index in the values of the schedule
+
+        bool operator==(const SwitchTime&) const noexcept = default;
     };
 
     // The names of the values must outlive the schedule. Without any, it can only be empty.

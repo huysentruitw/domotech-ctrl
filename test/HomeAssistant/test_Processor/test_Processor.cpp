@@ -454,6 +454,12 @@ public:
         return MockDevice::BuildStateMessages();
     }
 
+    std::string BuildDiscoveryPayload() const noexcept override
+    {
+        AllCallsLocked &= m_graph.IsLocked();
+        return MockDevice::BuildDiscoveryPayload();
+    }
+
     void SubscribeToStateChanges() noexcept override
     {
         AllCallsLocked &= m_graph.IsLocked();
@@ -512,6 +518,46 @@ void Processor_RegistrationAndDiscovery_TouchDeviceWithGraphLocked()
     TEST_ASSERT_TRUE(device->AllCallsLocked);
     TEST_ASSERT_TRUE(mockMqttClient.HasPublicationWithTopic("homeassistant/switch/lamp/config"));
     TEST_ASSERT_TRUE(mockMqttClient.HasPublicationWithTopic("domo/dev/lamp/state"));
+}
+
+// Replaces the device right before the graph is locked, like an update of its filter by another task
+class ReplacingGraph final : public IGraphAccess
+{
+public:
+    Processor* Target = nullptr;
+    bool IsLocked = false;
+
+    void RunWithGraphLocked(FunctionRef<void()> action) noexcept override
+    {
+        Target->RegisterDevice(std::make_shared<MockDevice>("lamp"));
+        IsLocked = true;
+        action();
+        IsLocked = false;
+    }
+};
+
+// Test: Destroying a device disconnects its pin, so that needs the lock too
+void Processor_DeviceReplacedWhilePublishing_IsDestroyedWithGraphLocked()
+{
+    // Arrange
+    ReplacingGraph graph;
+    Processor processor(mockMqttClient, mockEventBus, graph);
+    graph.Target = &processor;
+    bool destroyed = false;
+    bool destroyedLocked = false;
+    processor.RegisterDevice(std::shared_ptr<IDevice>(new MockDevice("lamp"), [&](IDevice* device)
+    {
+        destroyed = true;
+        destroyedLocked = graph.IsLocked;
+        delete device;
+    }));
+
+    // Act
+    processor.Process(BridgeEvent::CompleteDeviceRegistration("lamp"));
+
+    // Assert
+    TEST_ASSERT_TRUE(destroyed);
+    TEST_ASSERT_TRUE(destroyedLocked);
 }
 
 // Test: PublishState builds the state messages with the graph locked
@@ -589,6 +635,7 @@ int main(void)
     RUN_TEST(Processor_ProcessPublishNextDiscovery_PublishesEachDeviceOnce);
     RUN_TEST(Processor_ProcessMqttData_RunsCommandWithGraphLocked);
     RUN_TEST(Processor_RegistrationAndDiscovery_TouchDeviceWithGraphLocked);
+    RUN_TEST(Processor_DeviceReplacedWhilePublishing_IsDestroyedWithGraphLocked);
     RUN_TEST(Processor_ProcessPublishState_BuildsStatesWithGraphLocked);
     RUN_TEST(Processor_ProcessMqttData_IgnoresRetainedCommand);
     RUN_TEST(Processor_ProcessMqttData_RetainedHomeAssistantOnline_RepublishesDiscovery);

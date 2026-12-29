@@ -67,8 +67,8 @@ RS-485 bus <-> Module <-pins-> Filter <-pins-> Device <-> MQTT <-> Home Assistan
 - **Filter** (`lib/Filtering`): the logic, for example a light with a toggle button and a timer. Time only comes from
   `Every100Ms()`, and the time of day from `ILocalClock`, which does not know it before the first synchronization.
   Filters connect to modules only, never to each other, except a `Group`: it has other filters as members, by id, and
-  `Manager::LinkGroups` connects it to their pins. Link again after anything that replaces a filter object, as
-  `UpdateFilter` does.
+  `Manager::LinkGroups` connects it to their pins. `UpdateFilter` changes the filter while it runs, so it keeps its state:
+  its name, settings, schedule, members and connections can change at any time.
 - **Device** (`lib/HomeAssistant/src/Devices`): the Home Assistant side of one filter. It listens through its own input pin
   connected to the filter (`m_tap`) and sends commands by calling the filter. `HeatingSource` and `Group` have no device on
   purpose.

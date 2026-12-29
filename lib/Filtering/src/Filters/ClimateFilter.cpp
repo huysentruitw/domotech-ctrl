@@ -108,7 +108,7 @@ void ClimateFilter::SetMode(ClimateMode mode) noexcept
 
     m_mode = mode;
     m_overrideTemperature.reset();
-    m_lastSwitchMinute.reset();
+    m_lastSwitchTime.reset();
 
     // Before regulating, or the valve could first switch for the preset that is about to change
     const bool followed = FollowSchedule();
@@ -182,18 +182,18 @@ bool ClimateFilter::FollowSchedule() noexcept
 
     const auto now = m_clock->TryGetLocalTime();
     const auto last = now ? GetSchedule().TryGetLastSwitchTime(*now) : std::nullopt;
-    if (!last || m_lastSwitchMinute == last->MinuteOfWeek)
+    if (!last || m_lastSwitchTime == last)
         return false;
 
     // An override lasts until the next switch time, and learning the time is not one
-    const bool endsOverride = m_lastSwitchMinute && m_overrideTemperature;
+    const bool endsOverride = m_lastSwitchTime && m_overrideTemperature;
     const auto preset = static_cast<ClimatePreset>(last->Value);
     const bool changed = endsOverride || m_preset != preset;
 
     if (endsOverride)
         m_overrideTemperature.reset();
 
-    m_lastSwitchMinute = last->MinuteOfWeek;
+    m_lastSwitchTime = last;
     m_preset = preset;
     return changed;
 }

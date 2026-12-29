@@ -180,7 +180,8 @@ void ShutterFilter::TrackMovement() noexcept
     if (SupportsPosition())
         m_position = opening ? 100.0f : 0.0f;
 
-    if (m_targetPosition)
+    // Without the times, which can be cleared on the way, it would never get there
+    if (m_targetPosition && SupportsPosition())
         RunTowardsTarget();
     else
         Stop();

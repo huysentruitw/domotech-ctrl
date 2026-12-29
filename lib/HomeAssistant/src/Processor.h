@@ -10,6 +10,7 @@
 #include "IMqttClient.h"
 
 #include <memory>
+#include <string>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
@@ -48,8 +49,7 @@ private:
 
     void RepublishAllDiscovery() noexcept;
 
-    void PublishDevice(IDevice& device, bool subscribe) noexcept;
-    void PublishDeviceDiscovery(const IDevice& device) noexcept;
+    void PublishDevice(std::shared_ptr<IDevice> device, bool subscribe) noexcept;
     void PublishStates(const std::vector<StateMessage>& states) noexcept;
     void PublishDeviceRemoval(const IDevice& device) noexcept;
 

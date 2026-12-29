@@ -15,6 +15,7 @@ public:
 
     // Does nothing for a member that is linked already. A link ends by itself when the member is destroyed
     void LinkMember(const Filter& member) noexcept;
+    void UnlinkMembers() noexcept;
 
     std::weak_ptr<Pin> GetOffInputPin() const noexcept { return OffInputPin(); }
     std::weak_ptr<Pin> GetAnyOnOutputPin() const noexcept { return AnyOnOutputPin(); }

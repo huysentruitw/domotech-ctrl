@@ -58,7 +58,7 @@ public:
     bool RemoveFilter(std::string_view id) noexcept;
     std::vector<std::shared_ptr<Filter>> RemoveFiltersConnectedTo(uint8_t moduleAddress) noexcept;
 
-    std::shared_ptr<Filter> ReplaceFilter(std::unique_ptr<Filter> replacement, std::string_view connections) noexcept;
+    bool UpdateInFile(const Filter& filter, std::string_view connections) const noexcept;
 
     std::shared_ptr<Filter> TryGetFilterById(std::string_view id) const noexcept;
 

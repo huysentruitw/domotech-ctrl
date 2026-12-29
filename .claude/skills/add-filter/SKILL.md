@@ -50,6 +50,8 @@ Start from `DigitalPassthroughFilter` for a simple filter, or `LightFilter` for 
 - The constructor creates the pins with `PinFactory`, then calls `DefineSettings`, then loads its state. Settings and
   connections are applied **after** the constructor: act on loaded state in the first `Every100Ms`, as `ResumeOnTimer` in
   `LightFilter` does.
+- Settings, the schedule and connections can also change later, while the filter runs. Read them when you need them, and do
+  not keep a copy.
 - Time only comes from `Every100Ms()`. Count in steps of 100 ms. For the time of day, take an `ILocalClock*`, which may be null
   and may not know the time yet, as `ClimateFilter` does.
 - With a feedback input connected, the feedback decides what the state is. Without it, assume the command worked.

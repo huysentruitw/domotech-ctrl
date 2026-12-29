@@ -46,6 +46,15 @@ void GroupFilter::Link(const TFilter& member) noexcept
     Pin::Connect(m_memberFeedbackInputPin, member.GetFeedbackOutputPin());
 }
 
+void GroupFilter::UnlinkMembers() noexcept
+{
+    for (const auto& pin : m_memberOffOutputPin->GetConnectedPins())
+        Pin::Disconnect(pin, m_memberOffOutputPin);
+
+    for (const auto& pin : m_memberFeedbackInputPin->GetConnectedPins())
+        Pin::Disconnect(m_memberFeedbackInputPin, pin);
+}
+
 void GroupFilter::OnPinStateChanged(const Pin& pin) noexcept
 {
     if (pin == OffInputPin())

@@ -87,6 +87,9 @@ answered, and the scans that got no answer at all. Zeros at the end of a line ar
 many seconds ago the last minute ended. When a module stops answering, only its first five failures count. The
 configurator shows this as charts. Many retries or failures point to a bad cable or connector.
 
+`GET /diagnostics/scanning/modules` helps to find it: it has the totals of each module for the same 24 hours, one line
+per module. A module that did not answer in that time has no line.
+
 A watchdog restarts the controller when the loop that handles the modules and filters hangs for 30 seconds.
 
 ## Building and Testing

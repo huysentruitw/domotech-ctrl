@@ -3,7 +3,8 @@ import { useMemo, useState, type KeyboardEvent, type PointerEvent } from 'react'
 
 import type { DeviceClient } from '../api/device';
 import type { ScanMinute } from '../api/model';
-import { axisMax, errorsOf, formatDuration, formatTime, minutesIn, rangeOf, selectRange, stepPath, timeTicks, toColumns, worstMinute, type TimeRange } from '../domain/scanChart';
+import { errorsOf } from '../domain/moduleErrors';
+import { axisMax, formatDuration, formatTime, minutesIn, rangeOf, selectRange, stepPath, timeTicks, toColumns, worstMinute, type TimeRange } from '../domain/scanChart';
 import { useDeviceData } from './hooks';
 
 const REFRESH_MS = 60_000;

@@ -303,6 +303,16 @@ export function createMockController({ restartMs = 2000 } = {}) {
     return `SecondsAgo=${seconds % 60}\nScans,Retries,Failures\n${lines.join('')}`;
   }
 
+  // The errors of the history above: nearly all of them come from one module
+  function moduleScans() {
+    const errors = { 5: [14, 0], 11: [180, 36] };
+    const lines = modules.map((m) => {
+      const isInput = m.type === 'Input' || m.type.startsWith('PushButton'); // Polled twice as often
+      return `${[m.address, isInput ? 750_000 : 375_000, ...(errors[m.address] ?? [0, 0])].join(',')}\n`;
+    });
+    return `Address,Scans,Retries,Failures\n${lines.join('')}`;
+  }
+
   const routes = {
     'GET /': () => [200, info()],
     'GET /known-filters': () => [200, knownFilters()],
@@ -310,6 +320,7 @@ export function createMockController({ restartMs = 2000 } = {}) {
     'GET /files': () => [200, ['Modules.ini', ...(filters.length ? ['Filter.ini'] : [])].join('\n') + '\n'],
     'GET /diagnostics': () => [200, `Modules not answering: none\n\nLast restart: power on\n\nInternal RAM free: 251648 bytes\nInternal RAM minimum free: 240296 bytes\nInternal RAM largest free block: 155648 bytes\n\nPSRAM free: 8204312 bytes\nPSRAM minimum free: 8190104 bytes\nPSRAM largest free block: 8126464 bytes\n\nTask             Minimum free stack (bytes)\nhttpd            5452\nmock             9999\n`],
     'GET /diagnostics/scanning': () => [200, scanHistory()],
+    'GET /diagnostics/scanning/modules': () => [200, moduleScans()],
     'POST /configuration/detect-modules': () => {
       const found = UNDETECTED_MODULES.filter((m) => !modules.some((x) => x.address === m.address));
       modules.push(...structuredClone(found));

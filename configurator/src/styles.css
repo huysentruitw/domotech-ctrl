@@ -796,6 +796,10 @@ h1, h2 { margin: 0; }
 .scan-errors .scan-line { stroke: var(--danger); }
 .scan-crosshair { stroke: var(--faint); pointer-events: none; }
 .scan-selection { fill: var(--accent); fill-opacity: 0.15; stroke: var(--accent); pointer-events: none; }
+.module-errors { width: 100%; margin-bottom: 8px; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.module-errors th { padding: 4px 0 4px 10px; font-size: 11.5px; font-weight: 600; text-align: right; vertical-align: bottom; color: var(--muted); }
+.module-errors td { padding: 5px 0 5px 10px; border-top: 1px solid var(--border); text-align: right; }
+.module-errors :is(th, td):first-child { padding-left: 0; text-align: left; overflow-wrap: anywhere; }
 .file-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .file-item {
   display: flex;

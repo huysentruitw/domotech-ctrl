@@ -1,4 +1,5 @@
 import type { ScanMinute } from '../api/model';
+import { errorsOf } from './moduleErrors';
 
 const MINUTE = 60_000;
 
@@ -12,8 +13,6 @@ export interface Tick {
   time: number;
   label: string;
 }
-
-export const errorsOf = (minute: ScanMinute): number => minute.retries + minute.failures;
 
 /** From the start of the first minute to the end of the last, null without any */
 export function rangeOf(minutes: ScanMinute[]): TimeRange | null {

@@ -15,6 +15,7 @@ import {
   irCodeNumber,
   parseLearnedOutput,
   parseModuleDescriptors,
+  parseModuleScans,
   parseScanHistory,
   parseSchedule,
   parseSettings,
@@ -298,6 +299,15 @@ describe('the scan history', () => {
 
   it('is empty in the first minute', () => {
     expect(parseScanHistory('SecondsAgo=40\nScans,Retries,Failures\n', 1_000_000)).toEqual([]);
+  });
+});
+
+describe('the scans per module', () => {
+  it('has the counts by address', () => {
+    expect(parseModuleScans('Address,Scans,Retries,Failures\n3,750000,12,1\n21,370000,0,0\n')).toEqual([
+      { address: 3, scans: 750_000, retries: 12, failures: 1 },
+      { address: 21, scans: 370_000, retries: 0, failures: 0 },
+    ]);
   });
 });
 

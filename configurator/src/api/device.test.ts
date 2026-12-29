@@ -31,3 +31,23 @@ describe('the scan history', () => {
     await expect(client.getScanHistory()).rejects.toThrow('Missing or wrong password');
   });
 });
+
+describe('the scans per module', () => {
+  const client = new DeviceClient('controller');
+
+  beforeEach(() => {
+    vi.mocked(deviceCall).mockReset();
+  });
+
+  it('has the modules of the mock controller', async () => {
+    const controller = createMockController();
+    vi.mocked(deviceCall).mockImplementation(async (_host, path) => controller.handle('GET', path)[1]);
+    const scans = await client.getModuleScans();
+    expect(scans!.map((module) => module.address)).toEqual(controller.modules.map((module) => module.address));
+  });
+
+  it('is null when the firmware does not have it yet', async () => {
+    vi.mocked(deviceCall).mockRejectedValue(new DeviceError('Nothing matches the given URI', 404));
+    await expect(client.getModuleScans()).resolves.toBeNull();
+  });
+});

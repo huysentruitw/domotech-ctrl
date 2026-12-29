@@ -42,7 +42,7 @@ struct WebServerContext
     Wifi* wifi;
     const HomeAssistantBridge* homeAssistantBridge;
     ApiPassword* apiPassword;
-    ScanHistory* scanHistory;
+    const ScanHistory* scanHistory;
 };
 
 static std::string ReadAuthorizationHeader(httpd_req_t *req)
@@ -978,7 +978,7 @@ esp_err_t reset_handler(httpd_req_t *req)
     return ESP_OK;
 }
 
-bool WebServer::Start(std::string_view version, IStorage& storage, Manager& manager, SystemClock& systemClock, Wifi& wifi, const HomeAssistantBridge& homeAssistantBridge, ApiPassword& apiPassword, ScanHistory& scanHistory) noexcept
+bool WebServer::Start(std::string_view version, IStorage& storage, Manager& manager, SystemClock& systemClock, Wifi& wifi, const HomeAssistantBridge& homeAssistantBridge, ApiPassword& apiPassword, const ScanHistory& scanHistory) noexcept
 {
     static WebServerContext context
     {

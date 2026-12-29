@@ -1,84 +1,87 @@
 #include "ScanHistory.h"
 
-#include <LockGuard.h>
-
 #include <cstdio>
-#include <utility>
 
 ScanHistory::ScanHistory(const IUptimeClock& clock) noexcept
     : m_clock(clock)
+    , m_slots(SlotCount)
 {
 }
 
 void ScanHistory::OnAnswered(uint8_t address, uint8_t retries) noexcept
 {
-    LockGuard guard(m_syncRoot);
-    FinishMinutes(m_clock.GetSecondsSinceStart());
-
-    m_current.Scans++;
-    m_current.Retries += retries;
+    auto& minute = StartScan();
+    Add(minute.Retries, retries);
     m_failuresToCount[address] = MaxFailuresInARow;
 }
 
 void ScanHistory::OnNotAnswered(uint8_t address) noexcept
 {
-    LockGuard guard(m_syncRoot);
-    FinishMinutes(m_clock.GetSecondsSinceStart());
-
-    m_current.Scans++;
+    auto& minute = StartScan();
     if (m_failuresToCount[address] == 0)
         return;
 
     m_failuresToCount[address]--;
-    m_current.Failures++;
+    Add(minute.Failures, 1);
 }
 
-void ScanHistory::FinishMinutes(uint32_t secondsSinceStart) noexcept
+ScanHistory::Minute& ScanHistory::StartScan() noexcept
 {
-    // More than one when there were no scans for a while
-    for (; m_finishedMinutes < secondsSinceStart / 60; m_finishedMinutes++)
-        AddMinute(std::exchange(m_current, {}));
-}
+    const uint32_t currentMinute = m_clock.GetSecondsSinceStart() / 60;
+    const uint32_t lastMinute = m_lastMinute.load(std::memory_order_relaxed);
 
-void ScanHistory::AddMinute(const Minute& minute) noexcept
-{
-    if (m_minutes.size() < MaxMinutes)
+    if (currentMinute != lastMinute)
     {
-        m_minutes.push_back(minute);
-        return;
+        // More than one when there were no scans for a while
+        for (uint32_t minute = lastMinute + 1; minute <= currentMinute; minute++)
+        {
+            auto& slot = m_slots[minute % SlotCount];
+            slot.Scans.store(0, std::memory_order_relaxed);
+            slot.Retries.store(0, std::memory_order_relaxed);
+            slot.Failures.store(0, std::memory_order_relaxed);
+        }
+
+        // Only now, so a reader never sees the numbers of a day ago
+        m_lastMinute.store(currentMinute, std::memory_order_release);
     }
 
-    m_minutes[m_oldest] = minute;
-    m_oldest = (m_oldest + 1) % MaxMinutes;
+    auto& slot = m_slots[currentMinute % SlotCount];
+    Add(slot.Scans, 1);
+    return slot;
 }
 
-std::string ScanHistory::Describe() noexcept
+void ScanHistory::Add(std::atomic<uint16_t>& count, uint16_t value) noexcept
+{
+    // Cheaper than an atomic addition, which is only needed with more than one writer
+    count.store(count.load(std::memory_order_relaxed) + value, std::memory_order_relaxed);
+}
+
+std::string ScanHistory::Describe() const noexcept
 {
     constexpr size_t TypicalLineLength = 8;
 
-    std::vector<Minute> minutes;
-    size_t oldest;
-    size_t secondsSinceLast;
-    {
-        // Writing a full day takes a while, so only copy it while the bus has to wait
-        LockGuard guard(m_syncRoot);
-        const uint32_t secondsSinceStart = m_clock.GetSecondsSinceStart();
-        FinishMinutes(secondsSinceStart);
+    const uint32_t secondsSinceStart = m_clock.GetSecondsSinceStart();
+    const uint32_t currentMinute = secondsSinceStart / 60;
+    const uint32_t firstMinute = currentMinute > MaxMinutes ? currentMinute - MaxMinutes : 0;
+    const uint32_t lastMinute = m_lastMinute.load(std::memory_order_acquire);
 
-        minutes = m_minutes;
-        oldest = m_oldest;
-        secondsSinceLast = secondsSinceStart % 60;
-    }
-
-    std::string text = "SecondsAgo=" + std::to_string(secondsSinceLast) + "\nScans,Retries,Failures\n";
-    text.reserve(text.size() + minutes.size() * TypicalLineLength);
+    std::string text = "SecondsAgo=" + std::to_string(secondsSinceStart % 60) + "\nScans,Retries,Failures\n";
+    text.reserve(text.size() + (currentMinute - firstMinute) * TypicalLineLength);
 
     char line[24];
-    for (size_t i = 0; i < minutes.size(); i++)
+    for (uint32_t minute = firstMinute; minute < currentMinute; minute++)
     {
-        const auto& minute = minutes[(oldest + i) % minutes.size()];
-        const char* format = minute.Failures > 0 ? "%u,%u,%u\n" : minute.Retries > 0 ? "%u,%u\n" : "%u\n";
-        const int length = snprintf(line, sizeof(line), format, (unsigned)minute.Scans, (unsigned)minute.Retries, (unsigned)minute.Failures);
+        unsigned scans = 0, retries = 0, failures = 0;
+        if (minute <= lastMinute)
+        {
+            const auto& slot = m_slots[minute % SlotCount];
+            scans = slot.Scans.load(std::memory_order_relaxed);
+            retries = slot.Retries.load(std::memory_order_relaxed);
+            failures = slot.Failures.load(std::memory_order_relaxed);
+        }
+
+        const char* format = failures > 0 ? "%u,%u,%u\n" : retries > 0 ? "%u,%u\n" : "%u\n";
+        const int length = snprintf(line, sizeof(line), format, scans, retries, failures);
         text.append(line, length);
     }
 

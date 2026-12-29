@@ -16,7 +16,7 @@ class WebServer final
 public:
     WebServer() = delete; // Prevent instantiation of static class
 
-    static bool Start(std::string_view version, IStorage& storage, Manager& manager, SystemClock& systemClock, Wifi& wifi, const HomeAssistantBridge& homeAssistantBridge, ApiPassword& apiPassword, ScanHistory& scanHistory) noexcept;
+    static bool Start(std::string_view version, IStorage& storage, Manager& manager, SystemClock& systemClock, Wifi& wifi, const HomeAssistantBridge& homeAssistantBridge, ApiPassword& apiPassword, const ScanHistory& scanHistory) noexcept;
 
 private:
     std::string_view m_version;

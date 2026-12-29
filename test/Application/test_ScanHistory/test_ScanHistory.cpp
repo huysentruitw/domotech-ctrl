@@ -144,6 +144,33 @@ void ScanHistory_MoreThanADay_ForgetsTheOldestMinutes()
     TEST_ASSERT_TRUE(text.ends_with("\n1,40\n1,41\n"));
 }
 
+void ScanHistory_NoScansForMoreThanADay_ForgetsTheMinutesBefore()
+{
+    // Arrange
+    ScanHistory history(uptimeClock);
+    for (size_t i = 0; i < ScanHistory::MaxMinutes + 2; i++)
+    {
+        history.OnAnswered(Address, 1);
+        uptimeClock.SecondsSinceStart += 60;
+    }
+
+    const auto expectOnlyZerosBefore = [&](const std::string& end)
+    {
+        const auto text = history.Describe();
+        TEST_ASSERT_EQUAL(2 + ScanHistory::MaxMinutes, std::count(text.begin(), text.end(), '\n'));
+        TEST_ASSERT_EQUAL(std::string::npos, text.find("1,1"));
+        TEST_ASSERT_TRUE(text.ends_with("\n0\n" + end));
+    };
+
+    // Act & Assert
+    uptimeClock.SecondsSinceStart += (ScanHistory::MaxMinutes + 10) * 60;
+    expectOnlyZerosBefore("");
+
+    history.OnAnswered(Address, 0);
+    uptimeClock.SecondsSinceStart += 60;
+    expectOnlyZerosBefore("1\n");
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -155,6 +182,7 @@ int main()
     RUN_TEST(ScanHistory_ModuleAnswersAgain_CountsItsFailuresAgain);
     RUN_TEST(ScanHistory_AddressThatNeverAnswered_HasNoFailures);
     RUN_TEST(ScanHistory_MoreThanADay_ForgetsTheOldestMinutes);
+    RUN_TEST(ScanHistory_NoScansForMoreThanADay_ForgetsTheMinutesBefore);
 
     return UNITY_END();
 }
